@@ -43,13 +43,16 @@ typedef struct ImageSet {
 struct Character {
     ImageSet     *images;
     CharacterMode mode;
-    uint32_t      direction;
+    double        facing; // Angle on the map, zero is towards the viewer
     double        frame;
+    bool          once;     // Stop at the last frame
+    bool          finished; // Got there
+    bool          acted;    // The hit of the attack was taken
 };
 
 static const char *class_tokens[HERO_CLASS_COUNT]            = {"am", "ai", "ne", "ba", "pa", "so", "dz"};
-static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn"};
-static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn"};
+static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh", "dt", "dd"};
+static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh", "dt", "dd"};
 static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
@@ -58,8 +61,10 @@ static bool Character__IsDirectionCountSupported(uint32_t count) { return count 
 static bool Character__LoadAnimation(Animation *animation, const char *folder, const char *token, const char *mode) {
     // Images are named after the equipment
     // TODO: Choose the parts by equipment; everybody wears light armor for now, and those with a bow a long one
-    static const char *equipment[] = {"lit", "lbw"};
-    char               path[256];
+    static const char *equipment[] = {"lit", "lbw", "axe", "buc"};
+    // Heroes do not show their equipment yet
+    const size_t equipment_count = strcmp(folder, CHARACTER_FOLDER_MONSTERS) == 0 ? 4 : 2;
+    char         path[256];
     snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode);
     if (!FileManager_FileExists(path)) {
         LOG_ERROR("Missing animation '%s'", path);
@@ -87,7 +92,7 @@ static bool Character__LoadAnimation(Animation *animation, const char *folder, c
             weapon_class[ch] = (char)tolower((unsigned char)animation->cof->layers[i].weapon_class[ch]);
         }
         // Shields and the like do not exist without an item
-        for (size_t e = 0; e < sizeof(equipment) / sizeof(equipment[0]) && animation->parts[i].data == NULL; e++) {
+        for (size_t e = 0; e < equipment_count && animation->parts[i].data == NULL; e++) {
             snprintf(path, sizeof(path), CHARACTER_PART_PATH, folder, token, part_tokens[part], token,
                      part_tokens[part], equipment[e], mode, weapon_class);
             if (FileManager_FileExists(path)) {
@@ -126,8 +131,13 @@ Character *Character_CreateHero(HeroClass hero_class, const char *palette_name) 
 
 Character *Character_CreateMonster(const char *token, const char *palette_name) {
     Character *result = Character__CreateEmpty(palette_name);
-    // TODO: Load the other modes, not every monster has all of them
-    for (int i = CHARACTER_MODE_NEUTRAL; i <= CHARACTER_MODE_WALK; i++) {
+    for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
+        char path[256];
+        snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token,
+                 monster_mode_tokens[i]);
+        if (i > CHARACTER_MODE_WALK && !FileManager_FileExists(path)) {
+            continue; // Not every monster can do everything
+        }
         if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_MONSTERS, token,
                                       monster_mode_tokens[i])) {
             Character_Destroy(&result);
@@ -150,6 +160,7 @@ Character *Character_CreateObject(const char *token, const char *mode, uint32_t 
         animation->frame_count = frame_count;
     }
     animation->speed = speed;
+    result->facing   = PI / 4; // The first direction in the file
     return result;
 }
 
@@ -249,9 +260,22 @@ static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, 
     free(pixels);
 }
 
+// The number of directions differs between the animations of a character
+static uint32_t Character__GetDirection(double facing, int count) {
+    // Directions in the files, clockwise on the screen and starting with the one that faces the viewer. Files with
+    // eight directions use every other one.
+    static const uint8_t directions[MAX_DIRECTIONS] = {4, 8, 0, 9, 5, 10, 1, 11, 6, 12, 2, 13, 7, 14, 3, 15};
+    if (count == 1) {
+        return 0;
+    }
+    const int index = ((int)lround(facing / (2 * PI / count)) + (count * 2)) % count;
+    return directions[index * (MAX_DIRECTIONS / count)];
+}
+
 static const Frame *Character__GetFrames(Character *character) {
-    Animation *animation = &character->images->animations[character->mode];
-    Frame    **result    = &animation->directions[character->direction];
+    Animation     *animation = &character->images->animations[character->mode];
+    const uint32_t direction = Character__GetDirection(character->facing, (int)animation->cof->direction_count);
+    Frame        **result    = &animation->directions[direction];
     if (*result != NULL) {
         return *result;
     }
@@ -268,14 +292,14 @@ static const Frame *Character__GetFrames(Character *character) {
             continue;
         }
         part_glows[part] = cof->layers[i].transparent && cof->layers[i].effect == COF_EFFECT_GLOW;
-        images[part] = DCC_DecodeDirection(animation->parts[i].data, animation->parts[i].size, character->direction);
+        images[part]     = DCC_DecodeDirection(animation->parts[i].data, animation->parts[i].size, direction);
         if (images[part] == NULL) {
             LOG_ERROR("Invalid animation of body part '%s'", part_tokens[part]);
         }
     }
 
     for (uint32_t i = 0; i < cof->frame_count; i++) {
-        const uint8_t  *order                 = COF_GetOrder(cof, character->direction, i);
+        const uint8_t  *order                 = COF_GetOrder(cof, direction, i);
         const DCCFrame *parts[COF_MAX_LAYERS] = {NULL};
         bool            glows[COF_MAX_LAYERS] = {false};
         for (uint32_t layer = 0; layer < cof->layer_count; layer++) {
@@ -294,31 +318,55 @@ static const Frame *Character__GetFrames(Character *character) {
     return *result;
 }
 
+bool Character_HasMode(const Character *character, CharacterMode mode) {
+    return character->images->animations[mode].cof != NULL;
+}
+
 void Character_SetMode(Character *character, CharacterMode mode) {
-    if (character->mode != mode && character->images->animations[mode].cof != NULL) {
+    if ((character->mode != mode || character->once) && Character_HasMode(character, mode)) {
         character->mode  = mode;
         character->frame = 0;
+        character->once  = false;
     }
+}
+
+void Character_Play(Character *character, CharacterMode mode) {
+    if (Character_HasMode(character, mode)) {
+        character->mode = mode;
+    }
+    character->frame    = 0;
+    character->once     = true;
+    character->finished = false;
+    character->acted    = false;
+}
+
+bool Character_IsFinished(const Character *character) { return character->once && character->finished; }
+
+bool Character_TakeAction(Character *character) {
+    const uint32_t frame = character->images->animations[character->mode].cof->action_frame;
+    if (!character->once || character->acted || character->frame < frame) {
+        return false;
+    }
+    character->acted = true;
+    return true;
 }
 
 void Character_LookAt(Character *character, double move_x, double move_y) {
-    // Directions in the files, clockwise on the screen and starting with the one that faces the viewer. Files with
-    // eight directions use every other one.
-    static const uint8_t directions[MAX_DIRECTIONS] = {4, 8, 0, 9, 5, 10, 1, 11, 6, 12, 2, 13, 7, 14, 3, 15};
-    const int            count = (int)character->images->animations[CHARACTER_MODE_NEUTRAL].cof->direction_count;
-    if (count == 1 || (move_x == 0 && move_y == 0)) {
-        return;
+    if (move_x != 0 || move_y != 0) {
+        // The viewer is where both map coordinates grow
+        character->facing = atan2(move_y, move_x) - (PI / 4);
     }
-    // The viewer is where both map coordinates grow
-    const double angle   = atan2(move_y, move_x) - (PI / 4);
-    const int    index   = ((int)lround(angle / (2 * PI / count)) + (count * 2)) % count;
-    character->direction = directions[index * (MAX_DIRECTIONS / count)];
 }
 
 void Character_Update(Character *character, uint64_t delta) {
-    const Animation *animation = &character->images->animations[character->mode];
-    const double     step      = (double)delta * TICKS_PER_SECOND * animation->speed / (1000.0 * COF_FULL_SPEED);
-    character->frame           = fmod(character->frame + step, animation->frame_count);
+    const Animation *animation  = &character->images->animations[character->mode];
+    const double     step       = (double)delta * TICKS_PER_SECOND * animation->speed / (1000.0 * COF_FULL_SPEED);
+    character->frame           += step;
+    if (character->once && character->frame >= animation->frame_count) {
+        character->frame    = animation->frame_count - 1;
+        character->finished = true;
+    }
+    character->frame = fmod(character->frame, animation->frame_count);
 }
 
 SDL_Rect Character_GetBounds(Character *character) {

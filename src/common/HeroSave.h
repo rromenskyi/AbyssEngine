@@ -44,6 +44,7 @@ typedef struct HeroSave {
     char      name[HERO_NAME_MAX_LENGTH + 1];
     HeroClass hero_class;
     int       level;
+    int64_t   experience;
     int64_t   modified;  // Time of the last save, filled in by HeroSave_List
     bool      has_items; // False until the hero got the first equipment
     int       item_count;

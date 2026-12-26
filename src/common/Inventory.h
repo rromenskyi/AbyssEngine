@@ -38,6 +38,10 @@ typedef struct ItemKind {
     bool     quiver;
     bool     beltable;
     bool     prefers_belt;
+    int      min_damage;
+    int      max_damage;
+    int      strength_bonus; // Percent of the strength that is added to the damage, in percent
+    int      defense;
 } ItemKind;
 
 typedef struct InventoryItem {
@@ -60,6 +64,8 @@ bool Inventory_PickUp(Inventory *inventory, int index);
 
 // Puts the item in the hand somewhere. If a single item is in the way, it ends up in the hand.
 bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y);
+
+void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 
 // Adds an item at the given position, or anywhere if that is not possible. Returns false if there is no room.
 bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item);

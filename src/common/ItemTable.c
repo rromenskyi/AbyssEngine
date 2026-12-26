@@ -70,6 +70,16 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     kind->two_handed   = DataTable_GetInt(items, row, "2handed") != 0;
     kind->beltable     = DataTable_GetInt(types, type_row, "Beltable") != 0;
     kind->prefers_belt = DataTable_GetInt(items, row, "autobelt") != 0;
+    // Weapons that need both hands have their own columns
+    const char *min_column = kind->two_handed ? "2handmindam" : "mindam";
+    const char *max_column = kind->two_handed ? "2handmaxdam" : "maxdam";
+    if (kind->weapon) {
+        kind->min_damage     = DataTable_GetInt(items, row, min_column);
+        kind->max_damage     = DataTable_GetInt(items, row, max_column);
+        kind->strength_bonus = DataTable_GetInt(items, row, "StrBonus");
+    }
+    // TODO: Roll the defense of each item
+    kind->defense = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
     if (DataTable_GetInt(items, row, "stackable") != 0) {
         const int spawned = DataTable_GetInt(items, row, "spawnstack");
         kind->stack_size  = spawned > 0 ? spawned : DataTable_GetInt(items, row, "minstack");

@@ -16,6 +16,9 @@ void Walker_Place(Walker *walker, PathPoint cell); // Also stops it
 void Walker_Stop(Walker *walker);                  // Frees the path
 void Walker_GoTo(Walker *walker, const PathGrid *grid, PathPoint target);
 
+// Whether the walker can go straight to the center of a cell
+bool Walker_IsWayFree(const Walker *walker, const PathGrid *grid, PathPoint target);
+
 // Moves along the path. Returns false if there was nowhere to go, otherwise the direction of the last step is stored.
 bool Walker_Move(Walker *walker, double distance, double *direction_x, double *direction_y);
 

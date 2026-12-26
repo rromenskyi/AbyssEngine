@@ -73,5 +73,15 @@ int main(void) {
             "......."
             ".......");
     find((PathPoint){0, 0}, (PathPoint){6, 4}, 0);
+
+    // A wall splits the grid
+    const uint8_t  walls[] = {0, 1, 0, 0, 1, 0};
+    const PathGrid split   = {3, 2, walls};
+    bool          *reached = PathFinder_FindReachable(&split, (PathPoint){0, 0});
+    assert(reached != NULL && reached[0] && !reached[1] && !reached[2] && reached[3] && !reached[4] && !reached[5]);
+    free(reached);
+    reached = PathFinder_FindReachable(&split, (PathPoint){1, 0});
+    assert(reached != NULL && !reached[0] && !reached[1]);
+    free(reached);
     return 0;
 }

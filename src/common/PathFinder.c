@@ -202,3 +202,38 @@ PathPoint *PathFinder_Find(const PathGrid *grid, PathPoint start, PathPoint targ
     free(search.heap);
     return result;
 }
+
+bool *PathFinder_FindReachable(const PathGrid *grid, PathPoint start) {
+    const size_t cells  = (size_t)grid->width * (size_t)grid->height;
+    bool        *result = calloc(cells + 1, sizeof(bool));
+    int         *queue  = malloc((cells + 1) * sizeof(int));
+    if (result == NULL || queue == NULL) {
+        free(result);
+        free(queue);
+        return NULL;
+    }
+    size_t count = 0;
+    if (!PathFinder_IsBlocked(grid, start.x, start.y)) {
+        queue[count++]                            = (start.y * grid->width) + start.x;
+        result[(start.y * grid->width) + start.x] = true;
+    }
+    // Diagonal steps need both neighbors to be free, so the straight ones are enough
+    static const int steps[][2] = {
+        {1,  0 },
+        {-1, 0 },
+        {0,  1 },
+        {0,  -1}
+    };
+    for (size_t i = 0; i < count; i++) {
+        for (int step = 0; step < 4; step++) {
+            const int x = (queue[i] % grid->width) + steps[step][0];
+            const int y = (queue[i] / grid->width) + steps[step][1];
+            if (!PathFinder_IsBlocked(grid, x, y) && !result[(y * grid->width) + x]) {
+                result[(y * grid->width) + x] = true;
+                queue[count++]                = (y * grid->width) + x;
+            }
+        }
+    }
+    free(queue);
+    return result;
+}

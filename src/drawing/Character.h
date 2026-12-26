@@ -9,6 +9,10 @@ typedef enum CharacterMode {
     CHARACTER_MODE_NEUTRAL,
     CHARACTER_MODE_WALK,
     CHARACTER_MODE_RUN,
+    CHARACTER_MODE_ATTACK,
+    CHARACTER_MODE_GET_HIT,
+    CHARACTER_MODE_DEATH,
+    CHARACTER_MODE_DEAD,
     CHARACTER_MODE_COUNT
 } CharacterMode;
 
@@ -24,6 +28,10 @@ Character *Character_CreateObject(const char *token, const char *mode, uint32_t 
 Character *Character_Clone(const Character *character); // Shares the images with the original
 void       Character_Destroy(Character **character);
 void       Character_SetMode(Character *character, CharacterMode mode);
+bool       Character_HasMode(const Character *character, CharacterMode mode);
+void       Character_Play(Character *character, CharacterMode mode); // Plays it once and stops at the last frame
+bool       Character_IsFinished(const Character *character);         // The animation that was played once is over
+bool       Character_TakeAction(Character *character);               // True once, when a played attack hits
 void       Character_LookAt(Character *character, double move_x, double move_y); // Direction on the map, not the screen
 void       Character_Update(Character *character, uint64_t delta);
 SDL_Rect   Character_GetBounds(Character *character);          // Of the current image, relative to the feet

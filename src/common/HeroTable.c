@@ -9,16 +9,23 @@
 
 struct HeroTable {
     DataTable *stats;
+    DataTable *experience;
 };
+
+static DataTable *HeroTable__ReadFile(const char *path) {
+    size_t     size;
+    uint8_t   *data   = FileManager_ReadFile(path, &size);
+    DataTable *result = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(result);
+    free(data);
+    return result;
+}
 
 HeroTable *HeroTable_Create(void) {
     HeroTable *result = calloc(1, sizeof(HeroTable));
     FAIL_IF_NULL(result);
-    size_t   size;
-    uint8_t *data = FileManager_ReadFile(TABLE_HERO_STATS, &size);
-    result->stats = DataTable_Parse((const char *)data, size);
-    FAIL_IF_NULL(result->stats);
-    free(data);
+    result->stats      = HeroTable__ReadFile(TABLE_HERO_STATS);
+    result->experience = HeroTable__ReadFile(TABLE_EXPERIENCE);
     return result;
 }
 
@@ -27,6 +34,7 @@ void HeroTable_Destroy(HeroTable **table) {
         return;
     }
     DataTable_Destroy(&(*table)->stats);
+    DataTable_Destroy(&(*table)->experience);
     free(*table);
     *table = NULL;
 }
@@ -42,7 +50,19 @@ HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int l
         .mana = DataTable_GetInt(stats, row, "int") + (gained * DataTable_GetInt(stats, row, "ManaPerLevel") / 4),
         .stamina =
             DataTable_GetInt(stats, row, "stamina") + (gained * DataTable_GetInt(stats, row, "StaminaPerLevel") / 4),
+        .strength     = DataTable_GetInt(stats, row, "str"),
+        .dexterity    = DataTable_GetInt(stats, row, "dex"),
+        .attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor"),
     };
+}
+
+int64_t HeroTable_GetNextLevel(const HeroTable *table, HeroClass hero_class, int level) {
+    char name[16];
+    snprintf(name, sizeof(name), "%d", level);
+    const int       row = DataTable_FindRowByText(table->experience, "Level", name);
+    const long long result =
+        strtoll(DataTable_GetString(table->experience, row, HeroClass_GetName(hero_class)), NULL, 10);
+    return level >= HERO_LEVEL_MAX || result <= 0 ? INT64_MAX : result;
 }
 
 void HeroTable_AddFirstItems(const HeroTable *table, HeroClass hero_class, const ItemTable *items,

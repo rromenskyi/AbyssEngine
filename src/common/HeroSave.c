@@ -92,8 +92,8 @@ static bool HeroSave__CreateDirectory(void) {
 }
 
 static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
-    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\n", hero->name, HeroClass_GetName(hero->hero_class),
-            hero->level);
+    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\n", hero->name,
+            HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience);
     if (hero->has_items) {
         fprintf(file, "items=%d\n", hero->item_count);
         for (int i = 0; i < hero->item_count; i++) {
@@ -235,6 +235,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "level") == 0) {
             const long level = strtol(value, NULL, 10);
             hero->level      = level >= 1 && level <= HERO_LEVEL_MAX ? (int)level : 0;
+        } else if (strcmp(line, "experience") == 0) {
+            const long long experience = strtoll(value, NULL, 10);
+            hero->experience           = experience > 0 ? experience : 0;
         } else if (strcmp(line, "items") == 0) {
             hero->has_items = true;
             saved_items     = strtol(value, NULL, 10);

@@ -32,6 +32,13 @@ COF *COF_Parse(const uint8_t *data, size_t size) {
     result->frame_count     = (uint32_t)frames;
     result->direction_count = (uint32_t)directions;
     result->speed           = (uint32_t)data[24] | (uint32_t)data[25] << 8;
+    result->action_frame    = (uint32_t)frames / 2;
+    for (size_t i = 0; i < frames; i++) {
+        if (data[order - frames + i] != 0) {
+            result->action_frame = (uint32_t)i;
+            break;
+        }
+    }
     for (size_t i = 0; i < layers; i++) {
         const uint8_t *layer          = data + HEADER_SIZE + (i * LAYER_SIZE);
         result->layers[i].part        = layer[0];

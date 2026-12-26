@@ -15,6 +15,7 @@ typedef struct COF {
     uint32_t frame_count;
     uint32_t direction_count;
     uint32_t speed;
+    uint32_t action_frame; // When an attack hits
     struct {
         uint8_t part;
         bool    transparent;

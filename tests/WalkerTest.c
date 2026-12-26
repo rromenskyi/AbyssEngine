@@ -24,6 +24,8 @@ int main(void) {
     assert(Walker_Move(&walker, 0.5, &x, &y));
     assert(fabs(walker.x - 2) < 1e-9 && walker.y == 1.5 && x > 0 && y == 0);
 
+    assert(Walker_IsWayFree(&walker, &grid, (PathPoint){3, 5}) && !Walker_IsWayFree(&walker, &grid, (PathPoint){6, 1}));
+
     // Around the wall, never through it
     Walker_GoTo(&walker, &grid, (PathPoint){6, 1});
     int steps = 0;

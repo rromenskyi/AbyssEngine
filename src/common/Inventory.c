@@ -145,3 +145,13 @@ bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *i
            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BACKPACK) ||
            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_STASH);
 }
+
+void Inventory_Remove(Inventory *inventory, int index) {
+    if (index < 0 || index >= inventory->count) {
+        return;
+    }
+    inventory->count--;
+    for (int i = index; i < inventory->count; i++) {
+        inventory->items[i] = inventory->items[i + 1];
+    }
+}

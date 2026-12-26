@@ -24,11 +24,16 @@ Working:
 - The people, animals and objects of the Act I town; they walk around and show their names, nothing more
 - The Blood Moor around the town, generated from the seed of the hero, with a road to the Den of Evil
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
+- Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
 
-Not implemented: the Blood Moor has no monsters, the Den of Evil cannot be entered and there is no way to the Cold
+Not implemented: the Den of Evil cannot be entered and there is no way to the Cold
 Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, the waypoint does nothing and animated tiles stand still. Items can be moved
-around and equipped, but not used, dropped, bought or sold. They have no stats or requirements, there is no gold, and
-the image of the hero does not change with the equipment. Life, mana and stamina are always full. The character, skill,
+around and equipped, but not dropped, bought or sold, and only healing and rejuvenation potions can be used. Damage and
+defense of items count, their requirements do not. There is no gold, and the image of the hero does not change with the
+equipment. Monsters drop nothing, come back with every new game and are never champions or uniques. All attacks are
+melee, even with bows, and fights are silent. Death costs nothing, levels give no points to spend, and mana and stamina
+are always full. The behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own
+approximations. The character, skill,
 map, quest and menu buttons only say that they are not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
@@ -43,7 +48,7 @@ A rough order, not a contract:
 2. Render the Act I town with a camera (done, animated tiles are missing)
 3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
 4. In-game UI: health and mana, inventory (done), character and skill panels
-5. Monsters, combat, skills, experience and death
+5. Monsters, combat, skills, experience and death (skills, ranged attacks and sounds are missing)
 6. Items, loot, vendors and the stash (the stash is done)
 7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor is done)
 8. All five acts, difficulty levels and complete hero saves
@@ -66,11 +71,11 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, pathfinding and walking, wilderness generator, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, pathfinding and walking, wilderness generator, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams                                                 |
-| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps and their population |
+| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population and monsters |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
 | `tests`         | Unit tests run by CTest                                       |

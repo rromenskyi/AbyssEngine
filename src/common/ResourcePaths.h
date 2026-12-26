@@ -57,6 +57,7 @@
 #define TABLE_MISC_ITEMS "/data/global/excel/misc.txt"
 #define TABLE_ITEM_TYPES "/data/global/excel/itemtypes.txt"
 #define TABLE_INVENTORY  "/data/global/excel/inventory.txt"
+#define TABLE_EXPERIENCE "/data/global/excel/experience.txt"
 #define TABLE_HERO_STATS "/data/global/excel/charstats.txt"
 
 // -- Game Panels

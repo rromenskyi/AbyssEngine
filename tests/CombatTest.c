@@ -1,0 +1,34 @@
+#undef NDEBUG
+#include "../src/common/Combat.h"
+#include <assert.h>
+
+int main(void) {
+    const Fighter hero   = {.level = 1, .attack_rating = 75, .defense = 6, .min_damage = 2, .max_damage = 5};
+    const Fighter zombie = {.level = 1, .attack_rating = 3, .defense = 5, .min_damage = 1, .max_damage = 3};
+    const Fighter nobody = {0};
+    const Fighter giant  = {.level = 99, .attack_rating = 2000000000, .defense = 2000000000};
+    assert(Combat_GetHitChance(&hero, &zombie) == 93);
+    assert(Combat_GetHitChance(&zombie, &hero) == 33);
+    assert(Combat_GetHitChance(&nobody, &nobody) == 5);
+    assert(Combat_GetHitChance(&hero, &giant) == 5);
+    assert(Combat_GetHitChance(&giant, &hero) == 95);
+
+    uint32_t random  = 1;
+    int      hits    = 0;
+    int      seen[6] = {0};
+    for (int i = 0; i < 10000; i++) {
+        const int damage = Combat_Strike(&hero, &zombie, &random);
+        assert(damage == 0 || (damage >= 2 && damage <= 5));
+        hits += damage > 0;
+        seen[damage]++;
+    }
+    assert(hits > 9000 && hits < 9600);
+    assert(seen[2] > 0 && seen[3] > 0 && seen[4] > 0 && seen[5] > 0);
+
+    assert(Combat_IsStaggering(5, 60) && !Combat_IsStaggering(4, 60) && !Combat_IsStaggering(0, 1));
+
+    assert(Combat_ScaleExperience(33, 1, 1) == 33 && Combat_ScaleExperience(33, 1, 50) == 33);
+    assert(Combat_ScaleExperience(100, 7, 1) == 81 && Combat_ScaleExperience(100, 99, 1) == 5);
+    assert(Combat_ScaleExperience(3, 99, 1) == 1 && Combat_ScaleExperience(0, 1, 1) == 0);
+    return 0;
+}

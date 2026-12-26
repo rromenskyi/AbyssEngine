@@ -18,8 +18,7 @@ void Walker_Stop(Walker *walker) {
     walker->path_index  = 0;
 }
 
-// Whether the walker can go straight to the center of a cell
-static bool Walker__IsWayFree(const Walker *walker, const PathGrid *grid, PathPoint target) {
+bool Walker_IsWayFree(const Walker *walker, const PathGrid *grid, PathPoint target) {
     const double move_x = target.x + 0.5 - walker->x;
     const double move_y = target.y + 0.5 - walker->y;
     const int    steps  = (int)ceil(sqrt((move_x * move_x) + (move_y * move_y)) * CHECKS_PER_CELL);
@@ -37,7 +36,7 @@ void Walker_GoTo(Walker *walker, const PathGrid *grid, PathPoint target) {
     const PathPoint start = {(int)floor(walker->x), (int)floor(walker->y)};
     Walker_Stop(walker);
     walker->path = PathFinder_Find(grid, start, target, &walker->path_length);
-    if (walker->path == NULL || Walker__IsWayFree(walker, grid, walker->path[0])) {
+    if (walker->path == NULL || Walker_IsWayFree(walker, grid, walker->path[0])) {
         return;
     }
 

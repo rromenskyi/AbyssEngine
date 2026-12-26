@@ -8,6 +8,7 @@
 #include "Cursor.h"
 #include "Label.h"
 #include "Sprite.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,7 +36,8 @@
 #define MESSAGE_TIME     3000
 #define FRAME_ATTACK     2
 #define FRAME_CLOSE      10
-#define INVENTORY_FRAMES 4 // The first ones are for the smaller screen
+#define HEALING_SPEED    12 // Life per second
+#define INVENTORY_FRAMES 4  // The first ones are for the smaller screen
 
 enum OpenPanel { PANEL_NONE, PANEL_ONLY_INVENTORY, PANEL_STASH_AND_INVENTORY };
 
@@ -105,6 +107,9 @@ struct GamePanels {
     HeroSave         hero; // A copy, the caller may switch to another hero before the last save
     const char      *palette_name;
     HeroStats        stats;
+    double           life;
+    double           healing; // Life that the last potions will still give
+    HeroTable       *hero_table;
     ItemTable       *item_table;
     Inventory        inventory;
     HeroItem         unknown_items[HERO_ITEMS_MAX]; // Kept in the file, but not shown
@@ -136,6 +141,8 @@ struct GamePanels {
     bool             running;
     bool             mouse_was_down;
     bool             key_was_down;
+    bool             right_was_down;
+    bool             belt_was_down[BELT_COLUMNS];
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -238,18 +245,18 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->message_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->message_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
 
-    HeroTable *hero_table = HeroTable_Create();
-    result->item_table    = ItemTable_Create();
-    result->stats         = HeroTable_GetStats(hero_table, hero->hero_class, hero->level);
+    result->hero_table = HeroTable_Create();
+    result->item_table = ItemTable_Create();
+    result->stats      = HeroTable_GetStats(result->hero_table, hero->hero_class, hero->level);
+    result->life       = result->stats.life;
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
         GamePanels__LoadItems(result);
     } else {
-        HeroTable_AddFirstItems(hero_table, hero->hero_class, result->item_table, &result->inventory);
+        HeroTable_AddFirstItems(result->hero_table, hero->hero_class, result->item_table, &result->inventory);
         result->changed = true;
         GamePanels__Save(result);
     }
-    HeroTable_Destroy(&hero_table);
     return result;
 }
 
@@ -282,6 +289,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->hint_labels[1]);
     Label_Destroy(&old->message_label);
     ItemTable_Destroy(&old->item_table);
+    HeroTable_Destroy(&old->hero_table);
     free(old);
     *panels = NULL;
 }
@@ -346,6 +354,103 @@ static void GamePanels__ToggleInventory(GamePanels *panels) {
 void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->running; }
 
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
+
+Fighter GamePanels_GetFighter(const GamePanels *panels) {
+    const HeroStats *stats  = &panels->stats;
+    Fighter          result = {.level         = panels->hero.level,
+                               .attack_rating = (stats->dexterity * 5) - 35 + stats->attack_bonus,
+                               .defense       = stats->dexterity / 4,
+                               .min_damage    = 1, // With bare hands
+                               .max_damage    = 2};
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        if (item->saved.place != ITEM_PLACE_EQUIPMENT) {
+            continue;
+        }
+        result.defense += item->kind->defense;
+        if (item->kind->weapon) {
+            // TODO: Bows and thrown weapons should hit from a distance
+            const int percent = 100 + (stats->strength * item->kind->strength_bonus / 100);
+            result.min_damage = item->kind->min_damage * percent / 100;
+            result.max_damage = item->kind->max_damage * percent / 100;
+        }
+    }
+    return result;
+}
+
+void GamePanels_TakeDamage(GamePanels *panels, int damage) {
+    panels->life = SDL_max(panels->life - damage, 0);
+    if (GamePanels_IsDead(panels)) {
+        panels->life    = 0;
+        panels->healing = 0;
+    }
+}
+
+// Less than one point of life would be shown as zero
+bool GamePanels_IsDead(const GamePanels *panels) { return panels->life < 1; }
+
+int GamePanels_GetMaxLife(const GamePanels *panels) { return panels->stats.life; }
+
+void GamePanels_Revive(GamePanels *panels) {
+    panels->life    = panels->stats.life;
+    panels->healing = 0;
+}
+
+void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level) {
+    HeroSave *hero    = &panels->hero;
+    hero->experience += Combat_ScaleExperience(experience, hero->level, monster_level);
+    panels->changed   = true;
+    const int old     = hero->level;
+    while (hero->experience >= HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level)) {
+        hero->level++;
+    }
+    if (hero->level != old) {
+        char text[64];
+        panels->stats = HeroTable_GetStats(panels->hero_table, hero->hero_class, hero->level);
+        GamePanels_Revive(panels);
+        snprintf(text, sizeof(text), "Welcome to level %d!", hero->level);
+        GamePanels__ShowMessage(panels, text);
+        GamePanels__Save(panels);
+    }
+}
+
+static void GamePanels__UseItem(GamePanels *panels, int index) {
+    // The table of items does not say how much the potions give
+    static const struct {
+        const char *code;
+        int         life;
+        int         percent; // Given at once
+    } potions[] = {
+        {"hp1", 30,  0  },
+        {"hp2", 60,  0  },
+        {"hp3", 100, 0  },
+        {"hp4", 180, 0  },
+        {"hp5", 320, 0  },
+        {"rvs", 0,   35 },
+        {"rvl", 0,   100}
+    };
+    if (index == NO_ITEM || GamePanels_IsDead(panels)) {
+        return;
+    }
+    const ItemKind *kind = panels->inventory.items[index].kind;
+    for (size_t i = 0; i < sizeof(potions) / sizeof(potions[0]); i++) {
+        if (strcmp(kind->code, potions[i].code) != 0) {
+            continue;
+        }
+        if (panels->life >= panels->stats.life) {
+            GamePanels__ShowMessage(panels, "You are not hurt");
+            return;
+        }
+        panels->healing += potions[i].life;
+        panels->life    = SDL_min(panels->life + (panels->stats.life * potions[i].percent / 100.0), panels->stats.life);
+        panels->changed = true;
+        Inventory_Remove(&panels->inventory, index);
+        return;
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "%s: using it is not implemented yet", kind->name);
+    GamePanels__ShowMessage(panels, text);
+}
 
 // Finds the cell below the mouse. If there is an item in the hand, it is centered around the mouse.
 static bool GamePanels__FindCell(const ItemKind *held, SDL_Point grid, int columns, int rows, int x, int y,
@@ -423,6 +528,25 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
     }
 }
 
+// Items are used with the right mouse button, those in the belt also with the number keys
+static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
+    bool     right_down;
+    ItemSpot spot;
+    InputManager_GetMouseButtons(NULL, NULL, &right_down);
+    if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
+        GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
+        GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y));
+    }
+    panels->right_was_down = right_down;
+    for (int i = 0; i < BELT_COLUMNS; i++) {
+        const bool down = InputManager_IsKeyPressed((SDL_Scancode)(SDL_SCANCODE_1 + i));
+        if (down && !panels->belt_was_down[i]) {
+            GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, ITEM_PLACE_BELT, i, 0));
+        }
+        panels->belt_was_down[i] = down;
+    }
+}
+
 static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button) {
     if (button_infos[button].missing) {
         char text[64];
@@ -453,6 +577,11 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     InputManager_GetMousePosition(&x, &y);
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
     panels->message_time -= SDL_min(panels->message_time, delta);
+
+    const double healed = SDL_min(panels->healing, HEALING_SPEED * (double)delta / 1000.0);
+    panels->life        = SDL_min(panels->life + healed, panels->stats.life);
+    panels->healing     = panels->life < panels->stats.life ? panels->healing - healed : 0;
+    GamePanels__UpdateUse(panels, x, y);
 
     const bool key_down = InputManager_IsKeyPressed(SDL_SCANCODE_I) || InputManager_IsKeyPressed(SDL_SCANCODE_B);
     if (key_down && !panels->key_was_down) {
@@ -526,8 +655,15 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
         Sprite_GetFrameSize(panels->control_sprite, (uint8_t)i, &width, &height);
         GamePanels__DrawFrame(panels->control_sprite, i, positions[i], SCREEN_HEIGHT - height);
     }
-    // TODO: Empty the globes once life and mana can be lost
-    GamePanels__DrawFrame(panels->globe_sprite, 0, LIFE_X, GLOBE_Y);
+    // The globe empties from the top
+    const int      empty = (int)(GLOBE_SIZE * (1 - (panels->life / panels->stats.life)));
+    const SDL_Rect full  = {LIFE_X, GLOBE_Y + empty, GLOBE_SIZE, GLOBE_SIZE - empty};
+    if (full.h > 0) {
+        SDL_RenderSetClipRect(sdl_renderer, &full);
+        GamePanels__DrawFrame(panels->globe_sprite, 0, LIFE_X, GLOBE_Y);
+        SDL_RenderSetClipRect(sdl_renderer, NULL);
+    }
+    // TODO: Empty the other globe once mana can be used
     GamePanels__DrawFrame(panels->globe_sprite, 1, MANA_X, GLOBE_Y);
     GamePanels__DrawFrame(panels->overlap_sprite, 0, 28, 507);
     GamePanels__DrawFrame(panels->overlap_sprite, 1, 690, 503);
@@ -536,7 +672,7 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
     GamePanels__DrawFrame(panels->skill_sprite, FRAME_ATTACK, button_infos[BUTTON_RIGHT_SKILL].bounds.x,
                           button_infos[BUTTON_RIGHT_SKILL].bounds.y);
 
-    // Running in a town does not cost any stamina, so the bar is always full
+    // TODO: Running outside of a town should cost stamina
     const SDL_Rect stamina = {273, 573, 100, 15};
     GamePanels__Fill(&stamina, 0xB0, 0x90, 0x38, 0xA0);
 
@@ -619,8 +755,16 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     if (button != BUTTON_NONE) {
         GamePanels__DrawHint(panels, &button_infos[button].bounds, button_infos[button].name, "");
     } else if (GamePanels__Contains(&life, x, y)) {
-        snprintf(text, sizeof(text), "Life: %d / %d", panels->stats.life, panels->stats.life);
-        GamePanels__DrawHint(panels, &life, text, "");
+        char          second[96];
+        const int64_t next = HeroTable_GetNextLevel(panels->hero_table, panels->hero.hero_class, panels->hero.level);
+        snprintf(text, sizeof(text), "Life: %d / %d", (int)ceil(panels->life), panels->stats.life);
+        if (next == INT64_MAX) {
+            snprintf(second, sizeof(second), "Level %d", panels->hero.level);
+        } else {
+            snprintf(second, sizeof(second), "Level %d, experience: %lld / %lld", panels->hero.level,
+                     (long long)panels->hero.experience, (long long)next);
+        }
+        GamePanels__DrawHint(panels, &life, text, second);
     } else if (GamePanels__Contains(&mana, x, y)) {
         snprintf(text, sizeof(text), "Mana: %d / %d", panels->stats.mana, panels->stats.mana);
         GamePanels__DrawHint(panels, &mana, text, "");

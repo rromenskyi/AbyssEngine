@@ -60,12 +60,15 @@ int main(void) {
     assert(!heroes[0].has_items);
     HeroSave hero   = heroes[0];
     hero.has_items  = true;
+    hero.level      = 2;
+    hero.experience = 3837739017;
     hero.item_count = 2;
     hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
     hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
     free(heroes);
     heroes = HeroSave_List(&count);
+    assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(count == 1 && heroes[0].has_items && heroes[0].item_count == 2);
     for (int i = 0; i < 2; i++) {
         const HeroItem *item = &heroes[0].items[i];

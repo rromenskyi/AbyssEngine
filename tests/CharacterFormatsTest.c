@@ -97,11 +97,13 @@ static void test_cof(void) {
     memcpy(data + 33, "HTH", 4);
     data[37] = 1;
     memcpy(data + 42, "1HS", 4);
+    data[47]              = 1; // The second frame hits
     const uint8_t order[] = {5, 1, 1, 5};
     memcpy(data + 48, order, sizeof(order));
 
     COF *cof = COF_Parse(data, size);
     assert(cof != NULL && cof->layer_count == 2 && cof->frame_count == 2 && cof->direction_count == 1);
+    assert(cof->action_frame == 1);
     assert(cof->speed == COF_FULL_SPEED && cof->layers[0].part == 5 && cof->layers[1].part == 1);
     assert(strcmp(cof->layers[1].weapon_class, "1HS") == 0);
     assert(memcmp(COF_GetOrder(cof, 0, 1), order + 2, 2) == 0);

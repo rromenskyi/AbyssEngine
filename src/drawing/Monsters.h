@@ -1,0 +1,28 @@
+#ifndef ABYSS_MONSTERS_H
+#define ABYSS_MONSTERS_H
+
+#include "../common/Combat.h"
+#include "LevelMap.h"
+
+// The monsters of a level. They are referred to by index, or by NOBODY.
+typedef struct Monsters Monsters;
+
+// Spreads monsters over the parts of the Blood Moor that can be reached from the start
+Monsters *Monsters_Create(const LevelMap *map, PathPoint start, const char *palette_name, uint32_t seed);
+void      Monsters_Destroy(Monsters **monsters);
+
+// The monsters go for the hero, who is NULL if there is nobody to attack. Returns the damage done to the hero.
+int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y);
+
+size_t      Monsters_GetCount(const Monsters *monsters);
+void        Monsters_GetMapObjects(Monsters *monsters, MapObject *result); // Has room for all of them
+int         Monsters_FindAt(Monsters *monsters, int world_x, int world_y); // Only finds those alive
+const char *Monsters_GetName(const Monsters *monsters, int index);
+bool        Monsters_IsAlive(const Monsters *monsters, int index);
+double      Monsters_GetLife(const Monsters *monsters, int index); // Between 0 and 1
+int         Monsters_GetLevel(const Monsters *monsters, int index);
+int         Monsters_GetExperience(const Monsters *monsters, int index);
+void        Monsters_GetPosition(const Monsters *monsters, int index, double *x, double *y); // In subtiles
+bool        Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker);         // Returns true if it died
+
+#endif // ABYSS_MONSTERS_H
