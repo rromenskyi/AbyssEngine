@@ -19,6 +19,7 @@ typedef struct AbyssConfiguration {
         char *scale_quality;
         float initial_scale;
         bool  fullscreen;
+        bool  smoothing;
     } graphics;
     struct {
         float master_volume;
@@ -175,6 +176,15 @@ void AbyssConfiguration_SetValue(const char *category, const char *key, const ch
                 LOG_FATAL("Invalid value '%s' for key '%s' in the configuration file!", value, key);
             }
             LOG_DEBUG("Setting fullscreen to '%s'", abyss_configuration.graphics.fullscreen ? "true" : "false");
+        } else if (IS_STR_EQUAL(key, "smoothing")) {
+            if (IS_STR_EQUAL(value, "true")) {
+                abyss_configuration.graphics.smoothing = true;
+            } else if (IS_STR_EQUAL(value, "false")) {
+                abyss_configuration.graphics.smoothing = false;
+            } else {
+                LOG_FATAL("Invalid value '%s' for key '%s' in the configuration file!", value, key);
+            }
+            LOG_DEBUG("Setting smoothing to '%s'", abyss_configuration.graphics.smoothing ? "true" : "false");
         } else {
             LOG_FATAL("Invalid key '%s' in the configuration file!", key);
         }
@@ -327,6 +337,8 @@ float AbyssConfiguration_GetInitialScale(void) { return abyss_configuration.grap
 
 const char *AbyssConfiguration_GetScaleQuality(void) { return abyss_configuration.graphics.scale_quality; }
 
+bool AbyssConfiguration_GetSmoothing(void) { return abyss_configuration.graphics.smoothing; }
+
 bool AbyssConfiguration_GetFullScreen(void) { return abyss_configuration.graphics.fullscreen; }
 
 void AbyssConfiguration_SetFullScreen(const bool fullscreen) { abyss_configuration.graphics.fullscreen = fullscreen; }
@@ -353,6 +365,7 @@ void AbyssConfiguration__SetSaneDefaults(void) {
     SET_PARAM_STR(abyss_configuration.graphics.scale_quality, "nearest");
     abyss_configuration.graphics.initial_scale = 1.0f;
     abyss_configuration.graphics.fullscreen    = false;
+    abyss_configuration.graphics.smoothing     = true;
 
     abyss_configuration.audio.master_volume = 0.8f;
     abyss_configuration.audio.music_volume  = 1.0f;

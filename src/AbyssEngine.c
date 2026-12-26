@@ -15,6 +15,21 @@
 #include "util/Crypto.h"
 #include <libavutil/log.h>
 
+#define SCREEN_WIDTH  800
+#define SCREEN_HEIGHT 600
+
+// Everything is drawn at the original size first. Scaling the finished picture instead of its parts leaves no seams.
+static SDL_Texture *CreateFrame(void) {
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetSmoothing() ? "linear" : "nearest");
+    SDL_Texture *result = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                                            SCREEN_WIDTH, SCREEN_HEIGHT);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
+    if (result == NULL) {
+        LOG_WARN("The picture cannot be smoothed: %s", SDL_GetError());
+    }
+    return result;
+}
+
 int main(int argc, char **argv) {
     Log_SetLevel(LOG_LEVEL_EVERYTHING);
     av_log_set_level(AV_LOG_FATAL);
@@ -59,9 +74,9 @@ int main(int argc, char **argv) {
 
     LOG_DEBUG("Creating window...");
     sdl_window = SDL_CreateWindow("Abyss Engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  (int)((float)800 * AbyssConfiguration_GetInitialScale()),
-                                  (int)((float)600 * AbyssConfiguration_GetInitialScale()),
-                                  SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+                                  (int)((float)SCREEN_WIDTH * AbyssConfiguration_GetInitialScale()),
+                                  (int)((float)SCREEN_HEIGHT * AbyssConfiguration_GetInitialScale()),
+                                  SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 
     if (sdl_window == NULL) {
         FATAL(SDL_GetError());
@@ -74,9 +89,9 @@ int main(int argc, char **argv) {
         FATAL(SDL_GetError());
     }
 
-    SDL_RenderSetLogicalSize(sdl_renderer, 800, 600);
+    SDL_RenderSetLogicalSize(sdl_renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
     Cursor_HideSystemCursor();
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
+    SDL_Texture *frame = CreateFrame();
 
     if (AbyssConfiguration_GetFullScreen()) {
         SDL_SetWindowFullscreen(sdl_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -134,12 +149,18 @@ int main(int argc, char **argv) {
         AudioManager_Update();
         Cursor_Update();
 
+        SDL_SetRenderTarget(sdl_renderer, frame); // The window itself if there is no frame
         SDL_RenderClear(sdl_renderer);
         if (VideoManager_IsPlayingVideo()) {
             VideoManager_Render();
         } else {
             Scene_RenderCurrentScene();
             Cursor_Draw();
+        }
+        if (frame != NULL) {
+            SDL_SetRenderTarget(sdl_renderer, NULL);
+            SDL_RenderClear(sdl_renderer);
+            SDL_RenderCopy(sdl_renderer, frame, NULL, NULL);
         }
         SDL_RenderPresent(sdl_renderer);
     }
@@ -154,6 +175,9 @@ int main(int argc, char **argv) {
     AbyssConfiguration_DestroySingleton();
     FileManager_DestroySingleton();
 
+    if (frame != NULL) {
+        SDL_DestroyTexture(frame);
+    }
     SDL_DestroyRenderer(sdl_renderer);
     SDL_DestroyWindow(sdl_window);
     SDL_Quit();

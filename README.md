@@ -153,4 +153,6 @@ based on the platform:
 - Linux: `~/.config/abyss/abyss.ini`
 - MacOS: `~/Library/Application Support/abyss/abyss.ini`
 
+Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
+
 Please make sure that you have copied the template file into that location, and updated it to match your system.
