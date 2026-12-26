@@ -3,12 +3,13 @@
 #include "../common/Globals.h"
 #include "../common/HeroTable.h"
 #include "../common/Logging.h"
+#include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
 #include "../managers/InputManager.h"
-#include "../types/DataTable.h"
 #include "Cursor.h"
 #include "Label.h"
 #include "QuestPanel.h"
+#include "SkillPanel.h"
 #include "Sprite.h"
 #include <math.h>
 #include <stdlib.h>
@@ -182,6 +183,9 @@ struct GamePanels {
     int              monsters_left;
     bool             right_was_down;
     bool             belt_was_down[BELT_COLUMNS];
+    Skills           skills;
+    SkillPanel      *skill_panel;
+    bool             skill_key_was_down;
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -240,6 +244,7 @@ static void GamePanels__Save(GamePanels *panels) {
         hero->items[hero->item_count++] = panels->unknown_items[i];
     }
     panels->changed = false;
+    Skills_Store(&panels->skills, hero);
     if (HeroSave_Save(hero) != HERO_SAVE_OK) {
         LOG_ERROR("Could not save hero '%s'", hero->name);
         GamePanels__ShowMessage(panels, "The hero could not be saved");
@@ -301,6 +306,17 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->item_table = ItemTable_Create();
     result->stats      = HeroTable_GetStats(result->hero_table, hero->hero_class, hero->level);
     result->life       = result->stats.life;
+
+    {
+        size_t     size;
+        uint8_t   *data  = FileManager_ReadFile(TABLE_SKILLS, &size);
+        DataTable *table = DataTable_Parse((const char *)data, size);
+        FAIL_IF_NULL(table);
+        free(data);
+        Skills_Load(&result->skills, table, hero);
+        DataTable_Destroy(&table);
+        result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, palette_name);
+    }
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
         GamePanels__LoadItems(result);
@@ -348,6 +364,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->hint_labels[1]);
     Label_Destroy(&old->message_label);
     QuestPanel_Destroy(&old->quests);
+    SkillPanel_Destroy(&old->skill_panel);
     ItemTable_Destroy(&old->item_table);
     HeroTable_Destroy(&old->hero_table);
     free(old);
@@ -459,6 +476,20 @@ static void GamePanels__ToggleQuests(GamePanels *panels) {
     const bool visible = panels->open == PANEL_QUESTS;
     GamePanels_Close(panels);
     panels->open = visible ? PANEL_NONE : PANEL_QUESTS;
+}
+
+void GamePanels_ToggleSkills(GamePanels *panels) {
+    SkillPanel_Toggle(panels->skill_panel, &panels->skills, panels->hero.level);
+}
+
+bool GamePanels_IsSkillsOpen(const GamePanels *panels) { return SkillPanel_IsOpen(panels->skill_panel); }
+
+bool GamePanels_UpdateSkills(GamePanels *panels, int *skill_points) {
+    return SkillPanel_Update(panels->skill_panel, &panels->skills, panels->hero.level, skill_points);
+}
+
+void GamePanels_DrawSkills(GamePanels *panels, int skill_points) {
+    SkillPanel_Draw(panels->skill_panel, &panels->skills, panels->hero.level, skill_points);
 }
 
 DenQuest GamePanels_GetDenQuest(const GamePanels *panels) { return panels->hero.den_quest; }
@@ -977,6 +1008,12 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     }
     panels->quest_key_was_down = quest_key_down;
 
+    const bool skill_key_down = InputManager_IsKeyPressed(SDL_SCANCODE_S);
+    if (skill_key_down && !panels->skill_key_was_down) {
+        GamePanels_ToggleSkills(panels);
+    }
+    panels->skill_key_was_down = skill_key_down;
+
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
     if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
@@ -994,6 +1031,12 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     }
     panels->mouse_was_down = mouse_down;
     Cursor_SetVisible(Inventory_FindHeld(&panels->inventory) == NO_ITEM);
+
+    int skill_points = panels->hero.skill_points;
+    if (GamePanels_UpdateSkills(panels, &skill_points)) {
+        panels->hero.skill_points = skill_points;
+        panels->changed           = true;
+    }
 }
 
 // Images are loaded when they are needed for the first time
@@ -1262,6 +1305,7 @@ void GamePanels_Draw(GamePanels *panels) {
     const enum PanelButton pressed = panels->armed == hovered ? hovered : BUTTON_NONE;
 
     GamePanels__DrawOpenPanels(panels, pressed);
+    GamePanels_DrawSkills(panels, panels->hero.skill_points);
     GamePanels__DrawControl(panels, pressed);
     GamePanels__DrawItems(panels);
     if (panels->message_time > 0) {

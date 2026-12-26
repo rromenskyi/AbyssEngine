@@ -241,6 +241,16 @@ const char *Skills_GetObstacle(const Skills *skills, int index, int hero_level, 
     return points <= 0 ? "You have no skill points" : NULL;
 }
 
+bool Skills_Learn(Skills *skills, int index, int hero_level, int *points) {
+    const char *obstacle = Skills_GetObstacle(skills, index, hero_level, *points);
+    if (obstacle != NULL) {
+        return false;
+    }
+    skills->levels[index]++;
+    (*points)--;
+    return true;
+}
+
 bool Skills_CanSelect(const Skills *skills, int index, bool right) {
     if (index == NO_SKILL) {
         return true;

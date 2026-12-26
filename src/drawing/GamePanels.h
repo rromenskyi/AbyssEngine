@@ -4,6 +4,7 @@
 #include "../common/Combat.h"
 #include "../common/HeroLook.h"
 #include "../common/ItemTable.h"
+#include "../common/Skills.h"
 #include <stdint.h>
 
 // The control panel at the bottom of the screen, the inventory, the stash and the shops. Takes care of the items, the
@@ -53,5 +54,11 @@ int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of 
 
 // Takes the item out of the hand. Returns NULL if there is none.
 const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity);
+
+// The skill tree
+void GamePanels_ToggleSkills(GamePanels *panels); // Opens or closes the skill panel
+bool GamePanels_IsSkillsOpen(const GamePanels *panels);
+bool GamePanels_UpdateSkills(GamePanels *panels, int *skill_points); // Call once per frame while open
+void GamePanels_DrawSkills(GamePanels *panels, int skill_points);    // Draw the skill tree
 
 #endif // ABYSS_GAME_PANELS_H

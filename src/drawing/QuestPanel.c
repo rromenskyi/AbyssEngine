@@ -126,8 +126,7 @@ static void QuestPanel__DescribeDen(const HeroSave *hero, int monsters_left, cha
         snprintf(text, size, "%s", GameText_Get("qstsa1q15", "Return to Akara for a reward."));
         break;
     case DEN_QUEST_REWARDED:
-        // TODO: Skill points can be spent once there are skills
-        snprintf(text, size, "%s\n \nSkill points: %d. Skills are not implemented yet.",
+        snprintf(text, size, "%s\n \nSkill points: %d. Press S to spend them.",
                  GameText_Get("qstsComplete", "Quest completed."), hero->skill_points);
         break;
     default:

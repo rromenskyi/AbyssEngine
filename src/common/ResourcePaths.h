@@ -68,6 +68,7 @@
 #define SPEECH_PATH      "/data/local/sfx/%s"
 #define TABLE_EXPERIENCE "/data/global/excel/experience.txt"
 #define TABLE_HERO_STATS "/data/global/excel/charstats.txt"
+#define TABLE_SKILLS     "/data/global/excel/Skills.txt"
 
 // -- Texts
 #define STRINGS_CLASSIC   "/data/local/lng/eng/string.tbl"

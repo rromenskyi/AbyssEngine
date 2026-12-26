@@ -159,8 +159,11 @@ int  Skills_Find(const Skills *skills, int id);
 
 // Returns why a point cannot be spent on a skill, or NULL if it can
 const char *Skills_GetObstacle(const Skills *skills, int index, int hero_level, int points);
-bool        Skills_CanSelect(const Skills *skills, int index, bool right);
-bool        Skills_IsActive(const Skills *skills, int index); // The aura or the buff is working
+
+// Spends one point on the skill. Returns true if the point was spent.
+bool Skills_Learn(Skills *skills, int index, int hero_level, int *points);
+bool Skills_CanSelect(const Skills *skills, int index, bool right);
+bool Skills_IsActive(const Skills *skills, int index); // The aura or the buff is working
 
 int    Skills_GetValue(const SkillInfo *info, int first, int level); // A parameter and the gain in the next one
 int    Skills_GetPart(const SkillInfo *info, int first, int level); // Between a parameter and the limit in the next one
