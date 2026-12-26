@@ -7,6 +7,7 @@ enum CursorType { CURSOR_STANDARD, CURSOR_PRESSED };
 
 void Cursor_CreateSingleton(void);
 void Cursor_Destroy(void);
+void Cursor_Update(void); // Call this once per frame
 void Cursor_Draw(void);
 void Cursor_SetType(enum CursorType cursor_type);
 void Cursor_SetVisible(bool visible);

@@ -87,10 +87,12 @@ if (APPLE)
     find_library(OSX_VIDEOTOOLBOX VideoToolbox)
     find_library(OSX_COREMEDIA CoreMedia)
     find_library(OSX_SECURITY Security)
+    find_library(OSX_COREGRAPHICS CoreGraphics)
     set(ADDITIONAL_LIBRARIES
             ${OSX_VIDEOTOOLBOX}
             ${OSX_COREMEDIA}
             ${OSX_SECURITY}
+            ${OSX_COREGRAPHICS}
     )
 elseif (UNIX)
     set(ADDITIONAL_LIBRARIES "m")

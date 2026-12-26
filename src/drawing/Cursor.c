@@ -3,6 +3,9 @@
 #include "../common/Globals.h"
 #include "../managers/InputManager.h"
 #include "Sprite.h"
+#ifdef __APPLE__
+#include <CoreGraphics/CoreGraphics.h>
+#endif
 
 #define CURSOR_FRAME_NORMAL  0
 #define CURSOR_FRAME_PRESSED 5
@@ -44,8 +47,24 @@ void Cursor_HideSystemCursor(void) {
     SDL_ShowCursor(SDL_DISABLE);
 }
 
+static bool Cursor__IsMouseInWindow(void) { return SDL_GetMouseFocus() == sdl_window; }
+
+void Cursor_Update(void) {
+#ifdef __APPLE__
+    // SDL only makes the cursor transparent, and the system may replace it at any time. So hide it for real, but only
+    // while the mouse belongs to the game. Calls have to be balanced.
+    static bool hidden = false;
+    const bool  hide   = Cursor__IsMouseInWindow() && SDL_GetKeyboardFocus() == sdl_window;
+    if (hide != hidden) {
+        hidden = hide;
+        hide ? CGDisplayHideCursor(kCGDirectMainDisplay) : CGDisplayShowCursor(kCGDirectMainDisplay);
+    }
+#endif
+}
+
 void Cursor_Draw(void) {
-    if (!cursor_visible) {
+    // Outside of the window, for example on its title bar, the system shows its own cursor
+    if (!cursor_visible || !Cursor__IsMouseInWindow()) {
         return;
     }
     int mouse_x;

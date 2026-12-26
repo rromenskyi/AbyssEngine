@@ -132,6 +132,7 @@ int main(int argc, char **argv) {
 
         VideoManager_IsPlayingVideo() ? VideoManager_Update(tick_delta) : Scene_UpdateCurrentScene(tick_delta);
         AudioManager_Update();
+        Cursor_Update();
 
         SDL_RenderClear(sdl_renderer);
         if (VideoManager_IsPlayingVideo()) {
