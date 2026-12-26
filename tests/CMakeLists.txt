@@ -8,3 +8,22 @@ add_executable(hero_save_test ./HeroSaveTest.c ../src/common/HeroSave.c)
 target_compile_definitions(hero_save_test PRIVATE NO_LOGGING)
 
 add_test(NAME hero_save_test COMMAND $<TARGET_FILE:hero_save_test>)
+
+add_executable(map_formats_test ./MapFormatsTest.c ../src/types/DS1.c ../src/types/DT1.c ../src/types/DataTable.c)
+
+add_test(NAME map_formats_test COMMAND $<TARGET_FILE:map_formats_test>)
+
+add_executable(character_formats_test ./CharacterFormatsTest.c ../src/types/COF.c ../src/types/DCC.c)
+
+add_test(NAME character_formats_test COMMAND $<TARGET_FILE:character_formats_test>)
+
+add_executable(path_finder_test ./PathFinderTest.c ../src/common/PathFinder.c)
+
+add_test(NAME path_finder_test COMMAND $<TARGET_FILE:path_finder_test>)
+
+add_executable(walker_test ./WalkerTest.c ../src/common/Walker.c ../src/common/PathFinder.c)
+if (UNIX)
+    target_link_libraries(walker_test m)
+endif ()
+
+add_test(NAME walker_test COMMAND $<TARGET_FILE:walker_test>)

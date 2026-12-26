@@ -7,6 +7,8 @@ target_sources(${PROJECT_NAME}
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         MpqStream.c MpqStream.h
+        PathFinder.c PathFinder.h
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
+        Walker.c Walker.h
 )
