@@ -26,12 +26,15 @@ Working:
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
 - Loot: monsters leave items and gold by the treasure classes of the game files; heroes pick them up and drop items
+- Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
+- Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
 
 Not implemented: the Den of Evil cannot be entered and there is no way to the Cold
-Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, the waypoint does nothing and animated tiles stand still. Items can be moved
-around and equipped, dropped and picked up, but not bought or sold, and only healing and rejuvenation potions can be used. Damage and
-defense of items count, their requirements do not. Gold can be collected, but not
-spent or put into the stash. Found items are always plain, without magic properties, and what lies on the ground is
+Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, traders open their shop at once. They do not repair or gamble, and
+the level at which they offer better items is our own choice. The waypoint does nothing and animated tiles stand still. Items can be moved
+around, equipped, dropped, picked up, bought and sold, but only healing and rejuvenation potions can be used. Damage and
+defense of items count, their requirements do not. Gold can be collected and spent, but not
+put into the stash. Found items are always plain, without magic properties, and what lies on the ground is
 gone when the game is left. The amount of gold in a pile is our own approximation. The image of the hero does not change with the
 equipment. Monsters come back with every new game and are never champions or uniques. All attacks are
 melee, even with bows, and fights are silent. Death costs nothing, levels give no points to spend, and mana and stamina
@@ -52,7 +55,7 @@ A rough order, not a contract:
 3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
 4. In-game UI: health and mana, inventory (done), character and skill panels
 5. Monsters, combat, skills, experience and death (skills, ranged attacks and sounds are missing)
-6. Items, loot, vendors and the stash (vendors and magic items are missing)
+6. Items, loot, vendors and the stash (magic items, repairs and gambling are missing)
 7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor is done)
 8. All five acts, difficulty levels and complete hero saves
 
@@ -74,7 +77,7 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, pathfinding and walking, wilderness generator, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, shops, pathfinding and walking, wilderness generator, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams                                                 |

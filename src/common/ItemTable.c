@@ -10,6 +10,7 @@
 #define MAX_TYPE_DEPTH 8
 #define MAX_ITEM_SIZE  4
 #define GROUP_LEVELS   3
+#define MAX_STOCK      100
 
 struct ItemTable {
     DataTable *types;
@@ -23,6 +24,9 @@ static const char *const slot_codes[EQUIPMENT_SLOT_COUNT] = {
     [EQUIPMENT_SLOT_LEFT_HAND] = "lrin", [EQUIPMENT_SLOT_BELT] = "belt",     [EQUIPMENT_SLOT_FEET] = "feet",
     [EQUIPMENT_SLOT_GLOVES] = "glov",
 };
+
+static const char *const trader_columns[TRADER_COUNT] = {
+    [TRADER_AKARA] = "Akara", [TRADER_GHEED] = "Gheed", [TRADER_CHARSI] = "Charsi"};
 
 int ItemTable_FindSlot(const char *code) {
     for (int slot = 0; slot < EQUIPMENT_SLOT_COUNT; slot++) {
@@ -45,6 +49,11 @@ static bool ItemTable__IsOfType(const DataTable *types, const char *type, const 
     return row != DATA_TABLE_NOT_FOUND &&
            (ItemTable__IsOfType(types, DataTable_GetString(types, row, "Equiv1"), wanted, depth + 1) ||
             ItemTable__IsOfType(types, DataTable_GetString(types, row, "Equiv2"), wanted, depth + 1));
+}
+
+static int ItemTable__GetStock(const DataTable *items, int row, const char *column) {
+    const int result = DataTable_GetInt(items, row, column);
+    return result < 0 ? 0 : (result > MAX_STOCK ? MAX_STOCK : result);
 }
 
 static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, const DataTable *types) {
@@ -86,7 +95,16 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
         kind->strength_bonus = DataTable_GetInt(items, row, "StrBonus");
     }
     // TODO: Roll the defense of each item
-    kind->defense = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
+    kind->defense         = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
+    kind->cost            = DataTable_GetInt(items, row, "cost");
+    kind->always_in_stock = DataTable_GetInt(items, row, "PermStoreItem") != 0;
+    for (int i = 0; i < TRADER_COUNT; i++) {
+        char column[16];
+        snprintf(column, sizeof(column), "%sMin", trader_columns[i]);
+        kind->stock_min[i] = ItemTable__GetStock(items, row, column);
+        snprintf(column, sizeof(column), "%sMax", trader_columns[i]);
+        kind->stock_max[i] = ItemTable__GetStock(items, row, column);
+    }
     if (DataTable_GetInt(items, row, "stackable") != 0) {
         const int spawned = DataTable_GetInt(items, row, "spawnstack");
         kind->stack_size  = spawned > 0 ? spawned : DataTable_GetInt(items, row, "minstack");
@@ -118,6 +136,7 @@ ItemTable *ItemTable_Create(void) {
             ItemKind *kind = &result->kinds[result->count];
             memset(kind, 0, sizeof(ItemKind));
             result->count += ItemTable__Load(kind, items, row, types) ? 1 : 0;
+            kind->armor    = strcmp(paths[i], TABLE_ARMOR) == 0;
         }
         DataTable_Destroy(&items);
     }
@@ -135,6 +154,10 @@ void ItemTable_Destroy(ItemTable **table) {
     free(*table);
     *table = NULL;
 }
+
+int ItemTable_GetCount(const ItemTable *table) { return table->count; }
+
+const ItemKind *ItemTable_GetKind(const ItemTable *table, int index) { return &table->kinds[index]; }
 
 const ItemKind *ItemTable_Find(const ItemTable *table, const char *code) {
     for (int i = 0; i < table->count; i++) {

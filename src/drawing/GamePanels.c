@@ -3,6 +3,7 @@
 #include "../common/Globals.h"
 #include "../common/HeroTable.h"
 #include "../common/Logging.h"
+#include "../common/Shop.h"
 #include "../managers/InputManager.h"
 #include "../types/DataTable.h"
 #include "Cursor.h"
@@ -11,6 +12,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define SCREEN_WIDTH     800
 #define SCREEN_HEIGHT    600
@@ -25,6 +27,13 @@
 #define INVENTORY_X      400
 #define STASH_X          80
 #define CELL_SIZE        29
+#define SHOP_GRID_X      96
+#define SHOP_GRID_Y      123
+#define SHOP_TAB_X       82
+#define SHOP_TAB_WIDTH   79
+#define SHOP_TAB_HEIGHT  31
+#define SHOP_GOLD_X      106
+#define SHOP_GOLD_Y      421
 #define BELT_X           422
 #define BELT_Y           561
 #define BELT_PITCH       31
@@ -41,7 +50,7 @@
 #define GOLD_Y           451
 #define INVENTORY_FRAMES 4 // The first ones are for the smaller screen
 
-enum OpenPanel { PANEL_NONE, PANEL_ONLY_INVENTORY, PANEL_STASH_AND_INVENTORY };
+enum OpenPanel { PANEL_NONE, PANEL_ONLY_INVENTORY, PANEL_STASH_AND_INVENTORY, PANEL_SHOP_AND_INVENTORY };
 
 enum PanelButton {
     BUTTON_RUN,
@@ -85,6 +94,15 @@ static const ButtonInfo button_infos[BUTTON_COUNT] = {
     [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",     14, true },
 };
 
+static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = "Armor",
+                                                      [SHOP_TAB_WEAPONS]      = "Weapons",
+                                                      [SHOP_TAB_MORE_WEAPONS] = "Weapons",
+                                                      [SHOP_TAB_MISC]         = "Misc"};
+
+// Rows of the table of traders
+static const char *const trader_rows[TRADER_COUNT] = {
+    [TRADER_AKARA] = "akara", [TRADER_GHEED] = "gheed", [TRADER_CHARSI] = "charsi"};
+
 // Column prefixes in the inventory table
 static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
     [EQUIPMENT_SLOT_HEAD] = "head",       [EQUIPMENT_SLOT_NECK] = "neck",     [EQUIPMENT_SLOT_TORSO] = "torso",
@@ -120,6 +138,11 @@ struct GamePanels {
     SDL_Rect         slots[EQUIPMENT_SLOT_COUNT];
     SDL_Point        backpack;
     SDL_Point        stash;
+    Shop             shops[TRADER_COUNT];
+    bool             stocked[TRADER_COUNT]; // The wares stay the same until the game is left
+    Trader           trader;
+    ShopTab          tab;
+    uint32_t         random;
     ItemImage       *images;
     int              image_count;
     Sprite          *control_sprite;
@@ -127,6 +150,8 @@ struct GamePanels {
     Sprite          *overlap_sprite;
     Sprite          *inventory_sprite;
     Sprite          *stash_sprite;
+    Sprite          *shop_sprite;
+    Sprite          *tab_sprite;
     Sprite          *border_sprite;
     Sprite          *button_sprite;
     Sprite          *run_sprite;
@@ -136,6 +161,7 @@ struct GamePanels {
     Sprite          *skill_sprite;
     Sprite          *gold_sprite;
     Label           *gold_label;
+    Label           *tab_labels[SHOP_TAB_COUNT];
     Label           *hint_labels[2];
     Label           *message_label;
     uint64_t         message_time;
@@ -228,6 +254,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->hero           = *hero;
     result->palette_name   = palette_name;
     result->armed          = BUTTON_NONE;
+    result->right_was_down = true;
+    result->random         = (uint32_t)time(NULL);
     result->mouse_was_down = true;
     result->key_was_down   = true;
 
@@ -236,6 +264,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->overlap_sprite     = GamePanels__CreateSprite(PANEL_GLOBE_OVERLAP, palette_name);
     result->inventory_sprite   = GamePanels__CreateSprite(PANEL_INVENTORY, palette_name);
     result->stash_sprite       = GamePanels__CreateSprite(PANEL_STASH, palette_name);
+    result->shop_sprite        = GamePanels__CreateSprite(PANEL_SHOP, palette_name);
+    result->tab_sprite         = GamePanels__CreateSprite(PANEL_SHOP_TABS, palette_name);
     result->border_sprite      = GamePanels__CreateSprite(PANEL_BORDER, palette_name);
     result->button_sprite      = GamePanels__CreateSprite(PANEL_BUTTONS, palette_name);
     result->run_sprite         = GamePanels__CreateSprite(PANEL_RUN_BUTTON, palette_name);
@@ -247,6 +277,11 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->gold_label         = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     for (int i = 0; i < 2; i++) {
         result->hint_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    }
+    for (int i = 0; i < SHOP_TAB_COUNT; i++) {
+        result->tab_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+        Label_SetAlignment(result->tab_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
+        Label_SetText(result->tab_labels[i], tab_names[i]);
     }
     result->message_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->message_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
@@ -284,6 +319,8 @@ void GamePanels_Destroy(GamePanels **panels) {
     Sprite_Destroy(&old->overlap_sprite);
     Sprite_Destroy(&old->inventory_sprite);
     Sprite_Destroy(&old->stash_sprite);
+    Sprite_Destroy(&old->shop_sprite);
+    Sprite_Destroy(&old->tab_sprite);
     Sprite_Destroy(&old->border_sprite);
     Sprite_Destroy(&old->button_sprite);
     Sprite_Destroy(&old->run_sprite);
@@ -292,6 +329,9 @@ void GamePanels_Destroy(GamePanels **panels) {
     Sprite_Destroy(&old->mini_button_sprite);
     Sprite_Destroy(&old->skill_sprite);
     Sprite_Destroy(&old->gold_sprite);
+    for (int i = 0; i < SHOP_TAB_COUNT; i++) {
+        Label_Destroy(&old->tab_labels[i]);
+    }
     Label_Destroy(&old->gold_label);
     Label_Destroy(&old->hint_labels[0]);
     Label_Destroy(&old->hint_labels[1]);
@@ -312,7 +352,7 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     case BUTTON_CLOSE_INVENTORY:
         return panels->open != PANEL_NONE;
     case BUTTON_CLOSE_STASH:
-        return panels->open == PANEL_STASH_AND_INVENTORY;
+        return panels->open > PANEL_ONLY_INVENTORY;
     default:
         return button < BUTTON_MINI_FIRST || panels->mini_open;
     }
@@ -334,7 +374,7 @@ bool GamePanels_IsMouseOver(const GamePanels *panels) {
     InputManager_GetMousePosition(&x, &y);
     return y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
-           panels->open == PANEL_STASH_AND_INVENTORY || (panels->open == PANEL_ONLY_INVENTORY && x >= INVENTORY_X) ||
+           panels->open > PANEL_ONLY_INVENTORY || (panels->open == PANEL_ONLY_INVENTORY && x >= INVENTORY_X) ||
            (panels->mini_open && GamePanels__Contains(&mini, x, y));
 }
 
@@ -343,6 +383,42 @@ int GamePanels_GetViewCenter(const GamePanels *panels) {
 }
 
 void GamePanels_OpenStash(GamePanels *panels) { panels->open = PANEL_STASH_AND_INVENTORY; }
+
+void GamePanels_ShowMessage(GamePanels *panels, const char *text) { GamePanels__ShowMessage(panels, text); }
+
+static ShopRates GamePanels__LoadRates(Trader trader) {
+    size_t     size;
+    uint8_t   *data  = FileManager_ReadFile(TABLE_TRADERS, &size);
+    DataTable *table = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(table);
+    free(data);
+    const int row    = DataTable_FindRowByText(table, "npc", trader_rows[trader]);
+    ShopRates result = {DataTable_GetInt(table, row, "buy mult"), DataTable_GetInt(table, row, "sell mult"),
+                        DataTable_GetInt(table, row, "max buy")};
+    DataTable_Destroy(&table);
+    // Nobody may get rich by selling and buying the same thing
+    if (result.buy <= 0 || result.sell < result.buy || result.max_buy <= 0) {
+        LOG_ERROR("No usable prices for '%s'", trader_rows[trader]);
+        result = (ShopRates){512, 1024, 5000};
+    }
+    return result;
+}
+
+void GamePanels_OpenShop(GamePanels *panels, Trader trader) {
+    Shop *shop = &panels->shops[trader];
+    if (!panels->stocked[trader]) {
+        panels->stocked[trader] = true;
+        shop->rates             = GamePanels__LoadRates(trader);
+        for (int i = 0; i < ItemTable_GetCount(panels->item_table); i++) {
+            Shop_Stock(shop, trader, ItemTable_GetKind(panels->item_table, i), panels->hero.level, &panels->random);
+        }
+    }
+    panels->trader = trader;
+    panels->tab    = trader == TRADER_AKARA ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
+    panels->open   = PANEL_SHOP_AND_INVENTORY;
+}
+
+bool GamePanels_IsTrading(const GamePanels *panels) { return panels->open == PANEL_SHOP_AND_INVENTORY; }
 
 bool GamePanels_Close(GamePanels *panels) {
     if (panels->open == PANEL_NONE) {
@@ -458,6 +534,74 @@ const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity) {
     Inventory_Remove(&panels->inventory, held);
     panels->changed = true;
     return result;
+}
+
+// Returns the index of the ware at a position on the screen or NO_WARE
+static int GamePanels__FindWare(const GamePanels *panels, int x, int y) {
+    if (!GamePanels_IsTrading(panels) || x < SHOP_GRID_X || y < SHOP_GRID_Y) {
+        return NO_WARE;
+    }
+    return Shop_FindAt(&panels->shops[panels->trader], panels->tab, (x - SHOP_GRID_X) / CELL_SIZE,
+                       (y - SHOP_GRID_Y) / CELL_SIZE);
+}
+
+static void GamePanels__Buy(GamePanels *panels, int index) {
+    Shop          *shop  = &panels->shops[panels->trader];
+    const ShopWare ware  = shop->wares[index];
+    const int      price = Shop_GetPrice(shop, ware.kind, ware.quantity);
+    if (price > panels->hero.gold) {
+        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        return;
+    }
+    if (GamePanels_PickUp(panels, ware.kind, ware.quantity)) {
+        panels->hero.gold -= price;
+        Shop_Remove(shop, index);
+    }
+}
+
+static void GamePanels__Sell(GamePanels *panels, int index) {
+    if (index == NO_ITEM) {
+        return;
+    }
+    Shop               *shop  = &panels->shops[panels->trader];
+    const InventoryItem item  = panels->inventory.items[index];
+    const int           offer = Shop_GetOffer(shop, item.kind, item.saved.quantity);
+    if (offer > (panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold) {
+        GamePanels__ShowMessage(panels, "You cannot carry more gold");
+        return;
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "%s sold for %d gold", item.kind->name, offer);
+    GamePanels__ShowMessage(panels, text);
+    panels->hero.gold += offer;
+    panels->changed    = true;
+    Inventory_Remove(&panels->inventory, index);
+    // It can be bought back, unless the trader has no room for it
+    Shop_Add(shop, item.kind, item.saved.quantity, false);
+}
+
+// Returns false if the mouse is not over the shop
+static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
+    const SDL_Rect tabs = {SHOP_TAB_X, PANEL_Y, SHOP_TAB_COUNT * SHOP_TAB_WIDTH, SHOP_TAB_HEIGHT};
+    const SDL_Rect grid = {SHOP_GRID_X, SHOP_GRID_Y, SHOP_COLUMNS * CELL_SIZE, SHOP_ROWS * CELL_SIZE};
+    if (!GamePanels_IsTrading(panels)) {
+        return false;
+    }
+    if (GamePanels__Contains(&tabs, x, y)) {
+        panels->tab = (ShopTab)((x - SHOP_TAB_X) / SHOP_TAB_WIDTH);
+        return true;
+    }
+    if (!GamePanels__Contains(&grid, x, y)) {
+        return false;
+    }
+    const int held = Inventory_FindHeld(&panels->inventory);
+    const int ware = GamePanels__FindWare(panels, x, y);
+    if (held != NO_ITEM) {
+        GamePanels__Sell(panels, held);
+    } else if (ware != NO_WARE) {
+        GamePanels__Buy(panels, ware);
+    }
+    return true;
 }
 
 static void GamePanels__UseItem(GamePanels *panels, int index) {
@@ -581,7 +725,12 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     InputManager_GetMouseButtons(NULL, NULL, &right_down);
     if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
         GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
-        GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y));
+        const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
+        if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
+            GamePanels__Sell(panels, index);
+        } else {
+            GamePanels__UseItem(panels, index);
+        }
     }
     panels->right_was_down = right_down;
     for (int i = 0; i < BELT_COLUMNS; i++) {
@@ -638,7 +787,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
     if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
-        if (button == BUTTON_NONE) {
+        if (button == BUTTON_NONE && !GamePanels__ClickShop(panels, x, y)) {
             GamePanels__ClickItem(panels, x, y);
         }
     } else if (!mouse_down) {
@@ -735,7 +884,33 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
     }
 }
 
-static void GamePanels__DrawOpenPanels(const GamePanels *panels, enum PanelButton pressed) {
+static void GamePanels__DrawShop(GamePanels *panels) {
+    const Shop *shop = &panels->shops[panels->trader];
+    char        gold[32];
+    Sprite_DrawMulti(panels->shop_sprite, 0, STASH_X, PANEL_Y, 2, 2);
+    for (int i = 0; i < SHOP_TAB_COUNT; i++) {
+        const int x = SHOP_TAB_X + (i * SHOP_TAB_WIDTH);
+        // The images of the tabs in the background follow those in the foreground
+        GamePanels__DrawFrame(panels->tab_sprite, i + (panels->tab == (ShopTab)i ? 0 : SHOP_TAB_COUNT), x, PANEL_Y);
+        Label_Draw(panels->tab_labels[i], x + (SHOP_TAB_WIDTH / 2), PANEL_Y + 8);
+    }
+    for (int i = 0; i < shop->count; i++) {
+        const ShopWare *ware = &shop->wares[i];
+        if (ware->tab != panels->tab) {
+            continue;
+        }
+        const SDL_Rect area  = {SHOP_GRID_X + (ware->x * CELL_SIZE), SHOP_GRID_Y + (ware->y * CELL_SIZE),
+                                ware->kind->width * CELL_SIZE, ware->kind->height * CELL_SIZE};
+        const bool     cheap = Shop_GetPrice(shop, ware->kind, ware->quantity) <= panels->hero.gold;
+        GamePanels__Fill(&area, cheap ? 0x20 : 0x80, 0x20, cheap ? 0x80 : 0x20, 0x40);
+        GamePanels__DrawItem(panels, ware->kind, area.x + (area.w / 2), area.y + (area.h / 2));
+    }
+    snprintf(gold, sizeof(gold), "Gold: %d", panels->hero.gold);
+    Label_SetText(panels->gold_label, gold);
+    Label_Draw(panels->gold_label, SHOP_GOLD_X, SHOP_GOLD_Y);
+}
+
+static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pressed) {
     if (panels->open == PANEL_NONE) {
         return;
     }
@@ -751,10 +926,14 @@ static void GamePanels__DrawOpenPanels(const GamePanels *panels, enum PanelButto
     GamePanels__DrawFrame(panels->gold_sprite, 0, GOLD_X, GOLD_Y);
     Label_SetText(panels->gold_label, gold);
     Label_Draw(panels->gold_label, GOLD_X + 28, GOLD_Y + 2);
-    if (panels->open != PANEL_STASH_AND_INVENTORY) {
+    if (panels->open == PANEL_ONLY_INVENTORY) {
         return;
     }
-    Sprite_DrawMulti(panels->stash_sprite, 0, STASH_X, PANEL_Y, 2, 2);
+    if (GamePanels_IsTrading(panels)) {
+        GamePanels__DrawShop(panels);
+    } else {
+        Sprite_DrawMulti(panels->stash_sprite, 0, STASH_X, PANEL_Y, 2, 2);
+    }
     Sprite_DrawMulti(panels->border_sprite, 0, 0, 0, 2, 1);
     GamePanels__DrawFrame(panels->border_sprite, 2, 0, 256);
     Sprite_DrawMulti(panels->border_sprite, 3, 0, 487, 2, 1);
@@ -822,6 +1001,18 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     } else if (GamePanels__Contains(&stamina, x, y)) {
         snprintf(text, sizeof(text), "Stamina: %d / %d", panels->stats.stamina, panels->stats.stamina);
         GamePanels__DrawHint(panels, &stamina, text, "");
+    } else if (GamePanels__FindWare(panels, x, y) != NO_WARE) {
+        const Shop     *shop = &panels->shops[panels->trader];
+        const ShopWare *ware = &shop->wares[GamePanels__FindWare(panels, x, y)];
+        const SDL_Rect  area = {SHOP_GRID_X + (ware->x * CELL_SIZE), SHOP_GRID_Y + (ware->y * CELL_SIZE),
+                                ware->kind->width * CELL_SIZE, ware->kind->height * CELL_SIZE};
+        const int       cost = Shop_GetPrice(shop, ware->kind, ware->quantity);
+        if (ware->quantity > 0) {
+            snprintf(text, sizeof(text), "Price: %d, quantity: %d", cost, ware->quantity);
+        } else {
+            snprintf(text, sizeof(text), "Price: %d", cost);
+        }
+        GamePanels__DrawHint(panels, &area, ware->kind->name, text);
     } else if (GamePanels__FindSpot(panels, x, y, &spot)) {
         const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
         if (index == NO_ITEM) {
@@ -830,7 +1021,10 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         const InventoryItem *item = &panels->inventory.items[index];
         const ItemSpot       top  = {item->saved.place, item->saved.x, item->saved.y};
         const SDL_Rect       area = GamePanels__GetArea(panels, &top, item->kind->width, item->kind->height);
-        if (item->saved.quantity > 0) {
+        if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
+            snprintf(text, sizeof(text), "Right click: sell for %d",
+                     Shop_GetOffer(&panels->shops[panels->trader], item->kind, item->saved.quantity));
+        } else if (item->saved.quantity > 0) {
             snprintf(text, sizeof(text), "Quantity: %d", item->saved.quantity);
         }
         GamePanels__DrawHint(panels, &area, item->kind->name, text);

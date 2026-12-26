@@ -313,3 +313,10 @@ PathPoint Population_GetSubtile(const Population *population, int index) {
     const Walker *walker = &population->entities[index].walker;
     return (PathPoint){(int)floor(walker->x), (int)floor(walker->y)};
 }
+
+void Population_Hold(Population *population, int index, double x, double y) {
+    Entity *entity = &population->entities[index];
+    Walker_Stop(&entity->walker);
+    entity->pause = MIN_PAUSE;
+    Character_LookAt(entity->character, x - entity->walker.x, y - entity->walker.y);
+}

@@ -3,6 +3,7 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
+#include "../common/Shop.h"
 #include "../common/Treasure.h"
 #include "../common/Walker.h"
 #include "../drawing/Character.h"
@@ -58,7 +59,8 @@ typedef struct SceneGame {
     bool        dead;
     int         hovered; // Whoever is below the mouse, or NOBODY
     int         named;   // Whoever the name label is for, or NOBODY
-    int         visited; // The stash the hero is walking to, or NOBODY
+    int         visited; // The stash or trader the hero is walking to, or NOBODY
+    int         trader;  // Whoever the hero trades with, or NOBODY
     int         name_x;  // In the world
     int         name_y;
     int         level; // Id of the level the hero is in
@@ -134,6 +136,7 @@ void *Game_Create(void) {
     result->hovered         = NOBODY;
     result->named           = NOBODY;
     result->visited         = NOBODY;
+    result->trader          = NOBODY;
     result->foe             = NOBODY;
     result->named_foe       = NOBODY;
     result->victim          = NOBODY;
@@ -341,17 +344,32 @@ static void Game__UpdateFoeLabel(SceneGame *scene) {
     scene->named_foe = shown;
 }
 
-static void Game__VisitStash(SceneGame *scene, int index) {
+static Trader Game__GetTrader(const SceneGame *scene, int index) {
+    return Shop_FindTrader(Population_GetName(scene->population, index));
+}
+
+static void Game__Visit(SceneGame *scene, int index) {
     const PathGrid grid = LevelMap_GetCollision(scene->map);
     scene->target       = Population_GetSubtile(scene->population, index);
     scene->visited      = index;
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
-// Opens the stash as soon as the hero is close to it
+// Opens the stash or the shop as soon as the hero is close to it
 static void Game__UpdateVisit(SceneGame *scene) {
+    if (scene->trader != NOBODY) {
+        if (GamePanels_IsTrading(scene->panels)) {
+            Population_Hold(scene->population, scene->trader, scene->walker.x, scene->walker.y);
+        } else {
+            scene->trader = NOBODY;
+        }
+    }
     if (scene->visited == NOBODY) {
         return;
+    }
+    const Trader trader = Game__GetTrader(scene, scene->visited);
+    if (trader != NO_TRADER) {
+        Population_Hold(scene->population, scene->visited, scene->walker.x, scene->walker.y); // Wait for the hero
     }
     const PathPoint stash    = Population_GetSubtile(scene->population, scene->visited);
     const double    x        = stash.x + 0.5 - scene->walker.x;
@@ -360,7 +378,12 @@ static void Game__UpdateVisit(SceneGame *scene) {
     if (in_range) {
         Walker_Stop(&scene->walker);
         Character_LookAt(scene->hero, x, y);
-        GamePanels_OpenStash(scene->panels);
+        if (trader != NO_TRADER) {
+            scene->trader = scene->visited;
+            GamePanels_OpenShop(scene->panels, trader);
+        } else {
+            GamePanels_OpenStash(scene->panels);
+        }
     }
     if (in_range || scene->walker.path == NULL) {
         scene->visited = NOBODY;
@@ -450,8 +473,14 @@ static void Game__UpdateMouse(SceneGame *scene) {
             scene->target      = (PathPoint){-1, -1};
         } else if (scene->found != NO_LOOT) {
             Game__GoToLoot(scene, scene->found);
-        } else if (scene->hovered != NOBODY && Population_IsStash(scene->population, scene->hovered)) {
-            Game__VisitStash(scene, scene->hovered);
+        } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
+                                                Game__GetTrader(scene, scene->hovered) != NO_TRADER)) {
+            Game__Visit(scene, scene->hovered);
+        } else if (scene->hovered != NOBODY) {
+            char text[80];
+            snprintf(text, sizeof(text), "%s: talking is not implemented yet",
+                     Population_GetName(scene->population, scene->hovered));
+            GamePanels_ShowMessage(scene->panels, text);
         } else {
             scene->following = true;
         }

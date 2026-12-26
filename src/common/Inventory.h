@@ -24,6 +24,8 @@ typedef enum EquipmentSlot {
     EQUIPMENT_SLOT_COUNT
 } EquipmentSlot;
 
+typedef enum Trader { TRADER_AKARA, TRADER_GHEED, TRADER_CHARSI, TRADER_COUNT, NO_TRADER } Trader;
+
 // What all items with the same code have in common
 typedef struct ItemKind {
     char     code[HERO_ITEM_CODE_MAX_LENGTH + 1];
@@ -46,6 +48,11 @@ typedef struct ItemKind {
     int      max_damage;
     int      strength_bonus; // Percent of the strength that is added to the damage, in percent
     int      defense;
+    bool     armor; // Listed in the table of armor
+    int      cost;
+    bool     always_in_stock;
+    int      stock_min[TRADER_COUNT]; // How many of them the traders have
+    int      stock_max[TRADER_COUNT];
 } ItemKind;
 
 typedef struct InventoryItem {

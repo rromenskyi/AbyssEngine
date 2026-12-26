@@ -8,6 +8,8 @@ typedef struct ItemTable ItemTable;
 
 ItemTable      *ItemTable_Create(void);
 void            ItemTable_Destroy(ItemTable **table);
+int             ItemTable_GetCount(const ItemTable *table);
+const ItemKind *ItemTable_GetKind(const ItemTable *table, int index);
 const ItemKind *ItemTable_Find(const ItemTable *table, const char *code); // Returns NULL if there is no such item
 int             ItemTable_FindSlot(const char *code);                     // Returns an equipment slot or NO_ITEM
 

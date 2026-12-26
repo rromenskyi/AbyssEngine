@@ -5,8 +5,8 @@
 #include "../common/ItemTable.h"
 #include <stdint.h>
 
-// The control panel at the bottom of the screen, the inventory and the stash. Takes care of the items, the life and the
-// experience of the hero.
+// The control panel at the bottom of the screen, the inventory, the stash and the shops. Takes care of the items, the
+// life and the experience of the hero.
 typedef struct GamePanels GamePanels;
 
 // New heroes get their first items. Changes are written to the file of the hero.
@@ -17,6 +17,9 @@ void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draw
 
 bool GamePanels_IsMouseOver(const GamePanels *panels); // The mouse is not over the map
 void GamePanels_OpenStash(GamePanels *panels);
+void GamePanels_OpenShop(GamePanels *panels, Trader trader);
+bool GamePanels_IsTrading(const GamePanels *panels);
+void GamePanels_ShowMessage(GamePanels *panels, const char *text);
 bool GamePanels_Close(GamePanels *panels);               // Returns false if nothing was open
 int  GamePanels_GetViewCenter(const GamePanels *panels); // The middle of the visible part of the map
 void GamePanels_ToggleRunning(GamePanels *panels);

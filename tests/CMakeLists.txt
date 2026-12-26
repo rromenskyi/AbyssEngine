@@ -43,3 +43,7 @@ add_test(NAME combat_test COMMAND $<TARGET_FILE:combat_test>)
 add_executable(treasure_test ./TreasureTest.c ../src/common/Treasure.c ../src/common/Combat.c ../src/types/DataTable.c)
 
 add_test(NAME treasure_test COMMAND $<TARGET_FILE:treasure_test>)
+
+add_executable(shop_test ./ShopTest.c ../src/common/Shop.c ../src/common/Combat.c)
+
+add_test(NAME shop_test COMMAND $<TARGET_FILE:shop_test>)
