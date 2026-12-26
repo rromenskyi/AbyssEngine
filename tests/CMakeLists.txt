@@ -32,6 +32,10 @@ add_executable(inventory_test ./InventoryTest.c ../src/common/Inventory.c)
 
 add_test(NAME inventory_test COMMAND $<TARGET_FILE:inventory_test>)
 
+add_executable(blur_test ./BlurTest.c ../src/util/Blur.c)
+
+add_test(NAME blur_test COMMAND $<TARGET_FILE:blur_test>)
+
 add_executable(wilderness_test ./WildernessTest.c ../src/common/Wilderness.c)
 
 add_test(NAME wilderness_test COMMAND $<TARGET_FILE:wilderness_test>)

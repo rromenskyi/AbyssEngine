@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "../common/AbyssConfiguration.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
@@ -6,6 +7,7 @@
 #include "../types/COF.h"
 #include "../types/DCC.h"
 #include "../types/Palette.h"
+#include "../util/Blur.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -248,6 +250,7 @@ static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, 
         }
     }
 
+    Blur_Apply(pixels, bounds.w, bounds.h, AbyssConfiguration_GetTextureBlur(), true);
     frame->bounds = bounds;
     frame->texture =
         SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, bounds.w, bounds.h);

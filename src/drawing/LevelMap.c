@@ -1,4 +1,5 @@
 #include "LevelMap.h"
+#include "../common/AbyssConfiguration.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
@@ -7,6 +8,7 @@
 #include "../types/DT1.h"
 #include "../types/DataTable.h"
 #include "../types/Palette.h"
+#include "../util/Blur.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,6 +192,9 @@ static void LevelMap__CreateTexture(LevelMap *map, MapTile *map_tile, const Pale
             pixels[i] = tile->orientation == ORIENTATION_SHADOW ? SHADOW_ALPHA : palette->entries[tile->pixels[i]];
         }
     }
+
+    // Neighboring tiles have to fit together, so their edges stay as they are
+    Blur_Apply(pixels, (int)tile->width, (int)tile->height, AbyssConfiguration_GetTextureBlur(), false);
 
     map_tile->texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
                                           (int)tile->width, (int)tile->height);

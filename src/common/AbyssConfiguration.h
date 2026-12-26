@@ -14,7 +14,8 @@ const char *AbyssConfiguration_GetMpqFileName(size_t index);
 float       AbyssConfiguration_GetInitialScale(void);
 const char *AbyssConfiguration_GetScaleQuality(void);
 bool        AbyssConfiguration_GetFullScreen(void);
-bool        AbyssConfiguration_GetSmoothing(void); // Of the whole picture when the window is stretched
+float       AbyssConfiguration_GetTextureBlur(void); // Of the map and the characters, from 0 to 1
+bool        AbyssConfiguration_GetSmoothing(void);   // Of the whole picture when the window is stretched
 void        AbyssConfiguration_SetFullScreen(bool fullscreen);
 float       AbyssConfiguration_GetMasterVolume(void);
 float       AbyssConfiguration_GetMusicVolume(void);

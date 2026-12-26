@@ -28,6 +28,7 @@ Working:
 - Loot: monsters leave items and gold by the treasure classes of the game files; heroes pick them up and drop items
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
+- Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
 
 Not implemented: the Den of Evil cannot be entered and there is no way to the Cold
 Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, traders open their shop at once. They do not repair or gamble, and

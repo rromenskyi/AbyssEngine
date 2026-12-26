@@ -154,5 +154,7 @@ based on the platform:
 - MacOS: `~/Library/Application Support/abyss/abyss.ini`
 
 Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
+`TextureBlur` in the same section softens the images of the map and the characters, from `0.0` (sharp) to `1.0`. It is
+`0.75` if it is not set.
 
 Please make sure that you have copied the template file into that location, and updated it to match your system.
