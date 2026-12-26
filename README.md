@@ -62,11 +62,12 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 
 | Input                | Action                                                        |
 |----------------------|---------------------------------------------------------------|
-| Left mouse button    | Walk, attack a monster, open the stash; hold it to keep going |
+| Left mouse button    | Walk, attack, pick up or drop an item, open the stash         |
 | Right mouse button   | Drink a potion in the belt or the inventory                   |
 | `1` - `4`            | Drink a potion from the belt                                  |
 | `I` or `B`           | Inventory                                                     |
 | `R`                  | Walk or run                                                   |
+| `Alt`                | Show the names of all items on the ground while held          |
 | `Esc`                | Close a panel, return to the town after death, or exit        |
 | Left `Alt` + `Enter` | Full screen                                                   |
 

@@ -14,6 +14,7 @@ target_sources(${PROJECT_NAME}
         PathFinder.c PathFinder.h
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
+        Treasure.c Treasure.h
         Walker.c Walker.h
         Wilderness.c Wilderness.h
 )

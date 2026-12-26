@@ -29,7 +29,11 @@ typedef struct ItemKind {
     char     code[HERO_ITEM_CODE_MAX_LENGTH + 1];
     char     name[48];
     char     image[16];
-    int      width; // In cells
+    char     ground_image[16]; // Of it falling to the ground
+    char     type[8];
+    int      level;     // Of the monsters that start to leave it behind
+    bool     spawnable; // May be found at random
+    int      width;     // In cells
     int      height;
     int      stack_size; // Of new items, zero if they have no quantity
     unsigned slots;      // One bit for each equipment slot it fits into
@@ -69,5 +73,8 @@ void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 
 // Adds an item at the given position, or anywhere if that is not possible. Returns false if there is no room.
 bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
+
+// Adds an item to the belt or the backpack, whatever its position says. Returns false if there is no room.
+bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
 
 #endif // ABYSS_INVENTORY_H

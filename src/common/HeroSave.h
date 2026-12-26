@@ -9,6 +9,7 @@
 #define HERO_NAME_MAX_LENGTH 15
 #define HERO_LEVEL_MAX       99
 #define HERO_ITEMS_MAX       128
+#define HERO_GOLD_PER_LEVEL  10000 // What a hero can carry
 
 #define HERO_ITEM_CODE_MAX_LENGTH 4
 
@@ -45,6 +46,7 @@ typedef struct HeroSave {
     HeroClass hero_class;
     int       level;
     int64_t   experience;
+    int       gold;
     int64_t   modified;  // Time of the last save, filled in by HeroSave_List
     bool      has_items; // False until the hero got the first equipment
     int       item_count;

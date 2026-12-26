@@ -1,5 +1,6 @@
 #include "ItemTable.h"
 #include "../types/DataTable.h"
+#include "Combat.h"
 #include "FileManager.h"
 #include "Logging.h"
 #include "ResourcePaths.h"
@@ -8,10 +9,12 @@
 
 #define MAX_TYPE_DEPTH 8
 #define MAX_ITEM_SIZE  4
+#define GROUP_LEVELS   3
 
 struct ItemTable {
-    ItemKind *kinds;
-    int       count;
+    DataTable *types;
+    ItemKind  *kinds;
+    int        count;
 };
 
 static const char *const slot_codes[EQUIPMENT_SLOT_COUNT] = {
@@ -58,6 +61,10 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     // TODO: Read the names from the string tables of the game
     snprintf(kind->name, sizeof(kind->name), "%s", DataTable_GetString(items, row, "name"));
     snprintf(kind->image, sizeof(kind->image), "%s", DataTable_GetString(items, row, "invfile"));
+    snprintf(kind->ground_image, sizeof(kind->ground_image), "%s", DataTable_GetString(items, row, "flippyfile"));
+    snprintf(kind->type, sizeof(kind->type), "%s", type);
+    kind->level     = DataTable_GetInt(items, row, "level");
+    kind->spawnable = DataTable_GetInt(items, row, "spawnable") != 0;
 
     kind->slots = 0;
     if (DataTable_GetInt(types, type_row, "Body") != 0) {
@@ -114,7 +121,7 @@ ItemTable *ItemTable_Create(void) {
         }
         DataTable_Destroy(&items);
     }
-    DataTable_Destroy(&types);
+    result->types = types;
     LOG_DEBUG("%d kinds of items loaded", result->count);
     return result;
 }
@@ -123,6 +130,7 @@ void ItemTable_Destroy(ItemTable **table) {
     if (*table == NULL) {
         return;
     }
+    DataTable_Destroy(&(*table)->types);
     free((*table)->kinds);
     free(*table);
     *table = NULL;
@@ -135,4 +143,24 @@ const ItemKind *ItemTable_Find(const ItemTable *table, const char *code) {
         }
     }
     return NULL;
+}
+
+const ItemKind *ItemTable_Pick(const ItemTable *table, const char *code, uint32_t *random) {
+    const ItemKind *result = ItemTable_Find(table, code);
+    const size_t    length = strcspn(code, "0123456789");
+    char            type[8];
+    if (result != NULL || code[length] == '\0' || length >= sizeof(type)) {
+        return result;
+    }
+    snprintf(type, sizeof(type), "%.*s", (int)length, code);
+    const long level = strtol(code + length, NULL, 10);
+    uint32_t   found = 0;
+    for (int i = 0; i < table->count; i++) {
+        const ItemKind *kind = &table->kinds[i];
+        if (kind->spawnable && kind->level <= level && kind->level > level - GROUP_LEVELS &&
+            ItemTable__IsOfType(table->types, kind->type, type, 0) && Combat_Random(random, ++found) == 0) {
+            result = kind; // Each one ends up here with the same chance
+        }
+    }
+    return result;
 }

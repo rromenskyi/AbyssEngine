@@ -70,5 +70,13 @@ int main(void) {
     while (Inventory_Add(&full, &potion, &item)) {
     }
     assert(full.count == BELT_COLUMNS + (BACKPACK_COLUMNS * BACKPACK_ROWS) + (STASH_COLUMNS * STASH_ROWS));
+
+    // What is picked up never goes to the stash
+    static Inventory carried;
+    const HeroItem   found = {.place = ITEM_PLACE_STASH};
+    while (Inventory_Carry(&carried, &potion, &found)) {
+    }
+    assert(carried.count == BELT_COLUMNS + (BACKPACK_COLUMNS * BACKPACK_ROWS));
+    assert(Inventory_FindAt(&carried, ITEM_PLACE_STASH, 0, 0) == NO_ITEM);
     return 0;
 }

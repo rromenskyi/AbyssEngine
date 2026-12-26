@@ -31,6 +31,7 @@
 // What all monsters with the same name have in common
 typedef struct MonsterKind {
     char       name[48];
+    char       treasure[32];
     Character *images;
     Fighter    fighter;
     int        min_life;
@@ -112,6 +113,7 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
         return;
     }
     Monsters__SetName(kind, DataTable_GetString(table, row, "Class"));
+    snprintf(kind->treasure, sizeof(kind->treasure), "%s", DataTable_GetString(table, row, "TreasureClass1"));
     // The chance to hit in the table is what the attack rating of the hero is called
     kind->fighter    = (Fighter){.level         = SDL_max(DataTable_GetInt(table, row, "Level"), 1),
                                  .attack_rating = DataTable_GetInt(table, row, "A1ToHit"),
@@ -458,6 +460,10 @@ double Monsters_GetLife(const Monsters *monsters, int index) {
 }
 
 int Monsters_GetLevel(const Monsters *monsters, int index) { return monsters->monsters[index].kind->fighter.level; }
+
+const char *Monsters_GetTreasure(const Monsters *monsters, int index) {
+    return monsters->monsters[index].kind->treasure;
+}
 
 int Monsters_GetExperience(const Monsters *monsters, int index) { return monsters->monsters[index].kind->experience; }
 

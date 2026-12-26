@@ -2,7 +2,7 @@
 #define ABYSS_GAME_PANELS_H
 
 #include "../common/Combat.h"
-#include "../common/HeroSave.h"
+#include "../common/ItemTable.h"
 #include <stdint.h>
 
 // The control panel at the bottom of the screen, the inventory and the stash. Takes care of the items, the life and the
@@ -28,5 +28,12 @@ bool    GamePanels_IsDead(const GamePanels *panels);
 int     GamePanels_GetMaxLife(const GamePanels *panels);
 void    GamePanels_Revive(GamePanels *panels);
 void    GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
+
+const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
+bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity); // Returns false if there is no room
+int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of it the hero could take
+
+// Takes the item out of the hand. Returns NULL if there is none.
+const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity);
 
 #endif // ABYSS_GAME_PANELS_H

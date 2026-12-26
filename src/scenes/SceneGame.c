@@ -1,11 +1,15 @@
 #include "SceneGame.h"
+#include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "../common/ResourcePaths.h"
+#include "../common/Treasure.h"
 #include "../common/Walker.h"
 #include "../drawing/Character.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
+#include "../drawing/Loot.h"
 #include "../drawing/Monsters.h"
 #include "../drawing/Population.h"
 #include "../managers/AudioManager.h"
@@ -13,6 +17,8 @@
 #include "SceneHeroList.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 #define VIEW_WIDTH  800
 #define VIEW_HEIGHT 600
@@ -20,20 +26,29 @@
 #define RUN_SPEED   11
 #define STASH_RANGE 3 // Subtiles
 #define DEN_RANGE   8
+#define LOOT_RANGE  2
+#define GOLD_CODE   "gld"
 #define HIT_RANGE   2.6
-#define HELP_TEXT   "I: inventory. R: run. 1-4: potions. Esc: exit"
+#define HELP_TEXT   "I: inventory. R: run. 1-4: potions. Alt: items. Esc: exit"
 
 typedef struct SceneGame {
     LevelMap   *map;
     Population *population;
     Monsters   *monsters;
-    MapObject  *objects; // The population, the monsters and the hero, sorted by depth
+    Loot       *loot;
+    DataTable  *treasures;
+    uint32_t    random;
+    MapObject  *objects; // The population, the monsters, the loot and the hero, sorted by depth
+    size_t      object_capacity;
     Character  *hero;
     GamePanels *panels;
     Label      *level_label;
     Label      *help_label;
     Label      *name_label;
     Label      *foe_label;
+    Label      *loot_label;
+    int         found;     // The loot below the mouse, or NO_LOOT
+    int         wanted;    // The loot the hero is walking to, or NO_LOOT
     int         foe;       // The monster below the mouse, or NOBODY
     int         named_foe; // The monster the label is for, or NOBODY
     int         victim;    // The monster the hero attacks, or NOBODY
@@ -122,6 +137,8 @@ void *Game_Create(void) {
     result->foe             = NOBODY;
     result->named_foe       = NOBODY;
     result->victim          = NOBODY;
+    result->found           = NO_LOOT;
+    result->wanted          = NO_LOOT;
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
@@ -134,6 +151,9 @@ void *Game_Create(void) {
     result->foe_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->foe_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
 
+    result->loot_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    Label_SetAlignment(result->loot_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
+
     result->map  = LevelMap_CreateAct1(PALETTE_ACT_1, Game__GetSeed());
     result->hero = result->map == NULL ? NULL : Character_CreateHero(current_hero.hero_class, PALETTE_ACT_1);
     if (result->hero == NULL) {
@@ -145,9 +165,13 @@ void *Game_Create(void) {
     result->population    = Population_Create(result->map, PALETTE_ACT_1, Game__GetSeed());
     const PathPoint start = Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map));
     result->monsters      = Monsters_Create(result->map, start, PALETTE_ACT_1, Game__GetSeed());
-    result->objects =
-        calloc(Population_GetCount(result->population) + Monsters_GetCount(result->monsters) + 1, sizeof(MapObject));
-    FAIL_IF_NULL(result->objects);
+    result->loot          = Loot_Create(result->map, PALETTE_ACT_1);
+    result->random        = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
+    size_t   size;
+    uint8_t *data     = FileManager_ReadFile(TABLE_TREASURE, &size);
+    result->treasures = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(result->treasures);
+    free(data);
     Game__SetHeroPosition(result, start);
     Label_SetText(result->help_label, HELP_TEXT);
 
@@ -191,16 +215,56 @@ static void Game__DrawFoe(const SceneGame *scene) {
     Label_Draw(scene->foe_label, VIEW_WIDTH / 2, back.y + 2);
 }
 
+static void Game__DrawLootName(const SceneGame *scene, int index, int camera_x, int camera_y) {
+    const PathPoint cell = Loot_GetCell(scene->loot, index);
+    const ItemKind *kind = Loot_GetKind(scene->loot, index);
+    double          x;
+    double          y;
+    char            text[80];
+    LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
+    x -= camera_x;
+    y -= camera_y;
+    if (x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT) {
+        return;
+    }
+    if (strcmp(kind->code, GOLD_CODE) == 0) {
+        snprintf(text, sizeof(text), "%d Gold", Loot_GetQuantity(scene->loot, index));
+    } else {
+        snprintf(text, sizeof(text), "%s", kind->name);
+    }
+    Label_SetText(scene->loot_label, text);
+    Label_Draw(scene->loot_label, (int)x, (int)y - 30);
+}
+
+// All names are shown while Alt is held
+static void Game__DrawLootNames(const SceneGame *scene, int camera_x, int camera_y) {
+    const bool all = InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT);
+    for (int i = 0; all && i < (int)Loot_GetCount(scene->loot); i++) {
+        Game__DrawLootName(scene, i, camera_x, camera_y);
+    }
+    if (!all && scene->found != NO_LOOT) {
+        Game__DrawLootName(scene, scene->found, camera_x, camera_y);
+    }
+}
+
 void Game_Render(void *scene_ref) {
-    const SceneGame *scene = (SceneGame *)scene_ref;
+    SceneGame *scene = (SceneGame *)scene_ref;
 
     if (scene->map != NULL) {
         const size_t people = Population_GetCount(scene->population);
-        const size_t count  = people + Monsters_GetCount(scene->monsters);
-        int          x;
-        int          y;
+        const size_t alive  = people + Monsters_GetCount(scene->monsters);
+        const size_t count  = alive + Loot_GetCount(scene->loot);
+        if (count + 1 > scene->object_capacity) {
+            scene->object_capacity = (count + 1) * 2;
+            free(scene->objects);
+            scene->objects = calloc(scene->object_capacity, sizeof(MapObject));
+            FAIL_IF_NULL(scene->objects);
+        }
+        int x;
+        int y;
         Population_GetMapObjects(scene->population, scene->objects);
         Monsters_GetMapObjects(scene->monsters, scene->objects + people);
+        Loot_GetMapObjects(scene->loot, scene->objects + alive);
         scene->objects[count] = (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false};
         qsort(scene->objects, count + 1, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
@@ -208,6 +272,7 @@ void Game_Render(void *scene_ref) {
         if (scene->hovered != NOBODY) {
             Label_Draw(scene->name_label, scene->name_x - x, scene->name_y - y - 5);
         }
+        Game__DrawLootNames(scene, x, y);
         Game__DrawFoe(scene);
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
@@ -242,7 +307,8 @@ static void Game__UpdateHovered(SceneGame *scene) {
     int mouse_y;
     int camera_x;
     int camera_y;
-    scene->foe = NOBODY;
+    scene->foe   = NOBODY;
+    scene->found = NO_LOOT;
     if (GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
@@ -251,6 +317,11 @@ static void Game__UpdateHovered(SceneGame *scene) {
     Game__GetCamera(scene, &camera_x, &camera_y);
     scene->foe = Monsters_FindAt(scene->monsters, camera_x + mouse_x, camera_y + mouse_y);
     if (scene->foe != NOBODY) {
+        scene->hovered = NOBODY;
+        return;
+    }
+    scene->found = Loot_FindAt(scene->loot, camera_x + mouse_x, camera_y + mouse_y);
+    if (scene->found != NO_LOOT) {
         scene->hovered = NOBODY;
         return;
     }
@@ -297,16 +368,88 @@ static void Game__UpdateVisit(SceneGame *scene) {
     }
 }
 
+static void Game__GoToLoot(SceneGame *scene, int index) {
+    const PathGrid grid = LevelMap_GetCollision(scene->map);
+    scene->wanted       = index;
+    scene->target       = Loot_GetCell(scene->loot, index);
+    Walker_GoTo(&scene->walker, &grid, scene->target);
+}
+
+static void Game__TakeLoot(SceneGame *scene, int index) {
+    const ItemKind *kind     = Loot_GetKind(scene->loot, index);
+    const int       quantity = Loot_GetQuantity(scene->loot, index);
+    if (strcmp(kind->code, GOLD_CODE) == 0) {
+        const int left = quantity - GamePanels_AddGold(scene->panels, quantity);
+        if (left > 0) {
+            Loot_SetQuantity(scene->loot, index, left);
+            return;
+        }
+    } else if (!GamePanels_PickUp(scene->panels, kind, quantity)) {
+        return;
+    }
+    Loot_Remove(scene->loot, index);
+    scene->found = NO_LOOT;
+}
+
+// Picks something up as soon as the hero is close to it
+static void Game__UpdateWanted(SceneGame *scene) {
+    if (scene->wanted == NO_LOOT || scene->busy) {
+        return;
+    }
+    const PathPoint cell     = Loot_GetCell(scene->loot, scene->wanted);
+    const double    x        = cell.x + 0.5 - scene->walker.x;
+    const double    y        = cell.y + 0.5 - scene->walker.y;
+    const PathGrid  grid     = LevelMap_GetCollision(scene->map);
+    const bool      in_range = hypot(x, y) <= LOOT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell);
+    if (in_range) {
+        Walker_Stop(&scene->walker);
+        Game__TakeLoot(scene, scene->wanted);
+    }
+    if (in_range || scene->walker.path == NULL) {
+        scene->wanted = NO_LOOT;
+        scene->target = (PathPoint){-1, -1};
+    }
+}
+
+// What a monster leaves behind
+static void Game__DropTreasure(SceneGame *scene, int monster) {
+    TreasureDrop drops[TREASURE_DROPS_MAX];
+    const int    count =
+        Treasure_Roll(scene->treasures, Monsters_GetTreasure(scene->monsters, monster), &scene->random, drops);
+    double x;
+    double y;
+    Monsters_GetPosition(scene->monsters, monster, &x, &y);
+    for (int i = 0; i < count; i++) {
+        const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), drops[i].code, &scene->random);
+        if (kind == NULL) {
+            LOG_WARN("Unknown treasure '%s'", drops[i].code);
+            continue;
+        }
+        const int quantity =
+            strcmp(kind->code, GOLD_CODE) == 0
+                ? Treasure_RollGold(Monsters_GetLevel(scene->monsters, monster), drops[i].multiplier, &scene->random)
+                : kind->stack_size;
+        Loot_Drop(scene->loot, kind, quantity, x, y);
+    }
+}
+
 static void Game__UpdateMouse(SceneGame *scene) {
     bool mouse_down;
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
     if (mouse_down && !scene->mouse_was_down && !GamePanels_IsMouseOver(scene->panels)) {
         Game__UpdateHovered(scene);
-        scene->visited = NOBODY;
-        scene->victim  = scene->foe;
-        if (scene->victim != NOBODY) {
+        int             quantity = 0;
+        const ItemKind *dropped  = GamePanels_TakeHeld(scene->panels, &quantity);
+        scene->visited           = NOBODY;
+        scene->wanted            = NO_LOOT;
+        scene->victim            = dropped == NULL ? scene->foe : NOBODY;
+        if (dropped != NULL) {
+            Loot_Drop(scene->loot, dropped, quantity, scene->walker.x, scene->walker.y);
+        } else if (scene->victim != NOBODY) {
             scene->victim_cell = (PathPoint){-1, -1};
             scene->target      = (PathPoint){-1, -1};
+        } else if (scene->found != NO_LOOT) {
+            Game__GoToLoot(scene, scene->found);
         } else if (scene->hovered != NOBODY && Population_IsStash(scene->population, scene->hovered)) {
             Game__VisitStash(scene, scene->hovered);
         } else {
@@ -341,6 +484,7 @@ static void Game__UpdateFight(SceneGame *scene) {
             distance <= HIT_RANGE + 1) {
             const Fighter hero = GamePanels_GetFighter(scene->panels);
             if (Monsters_Strike(scene->monsters, scene->victim, &hero)) {
+                Game__DropTreasure(scene, scene->victim);
                 GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, scene->victim),
                                          Monsters_GetLevel(scene->monsters, scene->victim));
             }
@@ -387,6 +531,7 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
         scene->following = false;
         scene->victim    = NOBODY;
         scene->visited   = NOBODY;
+        scene->wanted    = NO_LOOT;
         Game__PlayHero(scene, CHARACTER_MODE_DEATH);
         Label_SetText(scene->help_label, "You have died. Esc: return to the town");
     } else if (Combat_IsStaggering(damage, GamePanels_GetMaxLife(scene->panels))) {
@@ -448,6 +593,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateLevel(scene);
     }
     Population_Update(scene->population, step);
+    Loot_Update(scene->loot, step);
 
     // Nobody is attacked in the town
     const bool    safe = scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN;
@@ -461,6 +607,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     } else {
         Game__UpdateFight(scene);
         Game__UpdateVisit(scene);
+        Game__UpdateWanted(scene);
         Game__HurtHero(scene, damage);
     }
     Game__UpdateHovered(scene);
@@ -482,7 +629,10 @@ void Game_Free(void **scene_ref) {
     Walker_Stop(&scene->walker);
     Population_Destroy(&scene->population);
     Monsters_Destroy(&scene->monsters);
+    Loot_Destroy(&scene->loot);
+    DataTable_Destroy(&scene->treasures);
     free(scene->objects);
+    Label_Destroy(&scene->loot_label);
     Label_Destroy(&scene->foe_label);
     Label_Destroy(&scene->name_label);
     Character_Destroy(&scene->hero);

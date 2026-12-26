@@ -26,6 +26,7 @@
 #define HERO_FILE_EXTENSION ".hero"
 #define HERO_FILE_HEADER    "abyss-hero 1"
 #define MAX_DIRECTORY_LEN   4096
+#define HERO_GOLD_MAX       (HERO_LEVEL_MAX * HERO_GOLD_PER_LEVEL)
 #define MAX_PATH_LEN        (MAX_DIRECTORY_LEN + 300)
 
 typedef struct HeroList {
@@ -92,8 +93,8 @@ static bool HeroSave__CreateDirectory(void) {
 }
 
 static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
-    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\n", hero->name,
-            HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience);
+    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
+            HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
     if (hero->has_items) {
         fprintf(file, "items=%d\n", hero->item_count);
         for (int i = 0; i < hero->item_count; i++) {
@@ -238,6 +239,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "experience") == 0) {
             const long long experience = strtoll(value, NULL, 10);
             hero->experience           = experience > 0 ? experience : 0;
+        } else if (strcmp(line, "gold") == 0) {
+            const long gold = strtol(value, NULL, 10);
+            hero->gold      = gold < 0 ? 0 : (int)(gold > HERO_GOLD_MAX ? HERO_GOLD_MAX : gold);
         } else if (strcmp(line, "items") == 0) {
             hero->has_items = true;
             saved_items     = strtol(value, NULL, 10);

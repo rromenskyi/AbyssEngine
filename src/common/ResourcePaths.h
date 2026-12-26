@@ -55,6 +55,7 @@
 #define TABLE_WEAPONS    "/data/global/excel/weapons.txt"
 #define TABLE_ARMOR      "/data/global/excel/armor.txt"
 #define TABLE_MISC_ITEMS "/data/global/excel/misc.txt"
+#define TABLE_TREASURE   "/data/global/excel/TreasureClassEx.txt"
 #define TABLE_ITEM_TYPES "/data/global/excel/itemtypes.txt"
 #define TABLE_INVENTORY  "/data/global/excel/inventory.txt"
 #define TABLE_EXPERIENCE "/data/global/excel/experience.txt"
@@ -72,6 +73,7 @@
 #define PANEL_MENU_BUTTON   "/data/global/ui/PANEL/menubutton.dc6"
 #define PANEL_MINI          "/data/global/ui/PANEL/minipanel_s.dc6"
 #define PANEL_MINI_BUTTONS  "/data/global/ui/PANEL/minipanelbtn.dc6"
+#define PANEL_GOLD_BUTTON   "/data/global/ui/PANEL/goldcoinbtn.dc6"
 #define PANEL_SKILL_ICONS   "/data/global/ui/SPELLS/Skillicon.dc6"
 
 // -- Palettes

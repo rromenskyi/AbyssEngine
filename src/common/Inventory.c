@@ -146,6 +146,12 @@ bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *i
            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_STASH);
 }
 
+bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem *item) {
+    return inventory->count < HERO_ITEMS_MAX &&
+           ((kind->prefers_belt && Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BELT)) ||
+            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BACKPACK));
+}
+
 void Inventory_Remove(Inventory *inventory, int index) {
     if (index < 0 || index >= inventory->count) {
         return;

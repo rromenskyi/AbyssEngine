@@ -37,7 +37,9 @@
 #define FRAME_ATTACK     2
 #define FRAME_CLOSE      10
 #define HEALING_SPEED    12 // Life per second
-#define INVENTORY_FRAMES 4  // The first ones are for the smaller screen
+#define GOLD_X           484
+#define GOLD_Y           451
+#define INVENTORY_FRAMES 4 // The first ones are for the smaller screen
 
 enum OpenPanel { PANEL_NONE, PANEL_ONLY_INVENTORY, PANEL_STASH_AND_INVENTORY };
 
@@ -132,6 +134,8 @@ struct GamePanels {
     Sprite          *mini_sprite;
     Sprite          *mini_button_sprite;
     Sprite          *skill_sprite;
+    Sprite          *gold_sprite;
+    Label           *gold_label;
     Label           *hint_labels[2];
     Label           *message_label;
     uint64_t         message_time;
@@ -239,6 +243,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->mini_sprite        = GamePanels__CreateSprite(PANEL_MINI, palette_name);
     result->mini_button_sprite = GamePanels__CreateSprite(PANEL_MINI_BUTTONS, palette_name);
     result->skill_sprite       = GamePanels__CreateSprite(PANEL_SKILL_ICONS, palette_name);
+    result->gold_sprite        = GamePanels__CreateSprite(PANEL_GOLD_BUTTON, palette_name);
+    result->gold_label         = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     for (int i = 0; i < 2; i++) {
         result->hint_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     }
@@ -285,6 +291,8 @@ void GamePanels_Destroy(GamePanels **panels) {
     Sprite_Destroy(&old->mini_sprite);
     Sprite_Destroy(&old->mini_button_sprite);
     Sprite_Destroy(&old->skill_sprite);
+    Sprite_Destroy(&old->gold_sprite);
+    Label_Destroy(&old->gold_label);
     Label_Destroy(&old->hint_labels[0]);
     Label_Destroy(&old->hint_labels[1]);
     Label_Destroy(&old->message_label);
@@ -412,6 +420,44 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
         GamePanels__ShowMessage(panels, text);
         GamePanels__Save(panels);
     }
+}
+
+const ItemTable *GamePanels_GetItemTable(const GamePanels *panels) { return panels->item_table; }
+
+bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity) {
+    HeroItem item = {.quantity = quantity};
+    snprintf(item.code, sizeof(item.code), "%s", kind->code);
+    // Unknown items need room in the file, too
+    if (panels->inventory.count + panels->unknown_count >= HERO_ITEMS_MAX ||
+        !Inventory_Carry(&panels->inventory, kind, &item)) {
+        GamePanels__ShowMessage(panels, "There is no room for it");
+        return false;
+    }
+    panels->changed = true;
+    return true;
+}
+
+int GamePanels_AddGold(GamePanels *panels, int amount) {
+    const int room  = SDL_max((panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold, 0);
+    const int taken = SDL_min(amount, room);
+    if (taken < amount) {
+        GamePanels__ShowMessage(panels, "You cannot carry more gold");
+    }
+    panels->hero.gold += taken;
+    panels->changed   |= taken > 0;
+    return taken;
+}
+
+const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity) {
+    const int held = Inventory_FindHeld(&panels->inventory);
+    if (held == NO_ITEM) {
+        return NULL;
+    }
+    const ItemKind *result = panels->inventory.items[held].kind;
+    *quantity              = panels->inventory.items[held].saved.quantity;
+    Inventory_Remove(&panels->inventory, held);
+    panels->changed = true;
+    return result;
 }
 
 static void GamePanels__UseItem(GamePanels *panels, int index) {
@@ -700,6 +746,11 @@ static void GamePanels__DrawOpenPanels(const GamePanels *panels, enum PanelButto
     GamePanels__DrawFrame(panels->border_sprite, 9, INVENTORY_X - 1, 487);
     GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == BUTTON_CLOSE_INVENTORY),
                           button_infos[BUTTON_CLOSE_INVENTORY].bounds.x, button_infos[BUTTON_CLOSE_INVENTORY].bounds.y);
+    char gold[16];
+    snprintf(gold, sizeof(gold), "%d", panels->hero.gold);
+    GamePanels__DrawFrame(panels->gold_sprite, 0, GOLD_X, GOLD_Y);
+    Label_SetText(panels->gold_label, gold);
+    Label_Draw(panels->gold_label, GOLD_X + 28, GOLD_Y + 2);
     if (panels->open != PANEL_STASH_AND_INVENTORY) {
         return;
     }

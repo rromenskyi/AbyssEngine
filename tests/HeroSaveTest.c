@@ -62,6 +62,7 @@ int main(void) {
     hero.has_items  = true;
     hero.level      = 2;
     hero.experience = 3837739017;
+    hero.gold       = 1234;
     hero.item_count = 2;
     hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
     hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
@@ -69,6 +70,7 @@ int main(void) {
     free(heroes);
     heroes = HeroSave_List(&count);
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
+    assert(heroes[0].gold == 1234);
     assert(count == 1 && heroes[0].has_items && heroes[0].item_count == 2);
     for (int i = 0; i < 2; i++) {
         const HeroItem *item = &heroes[0].items[i];
@@ -85,6 +87,15 @@ int main(void) {
     assert(count_heroes() == 0);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
     assert(count_heroes() == 1);
+
+    // Files without gold or with a nonsensical amount
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].gold == 0);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\ngold=-5\n");
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].gold == 0);
+    free(heroes);
 
     // Invalid files are skipped
     write_file(TEST_DIRECTORY "/broken.hero", "garbage\n");

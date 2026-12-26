@@ -21,6 +21,7 @@ const char *Monsters_GetName(const Monsters *monsters, int index);
 bool        Monsters_IsAlive(const Monsters *monsters, int index);
 double      Monsters_GetLife(const Monsters *monsters, int index); // Between 0 and 1
 int         Monsters_GetLevel(const Monsters *monsters, int index);
+const char *Monsters_GetTreasure(const Monsters *monsters, int index); // Name of its treasure class
 int         Monsters_GetExperience(const Monsters *monsters, int index);
 void        Monsters_GetPosition(const Monsters *monsters, int index, double *x, double *y); // In subtiles
 bool        Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker);         // Returns true if it died
