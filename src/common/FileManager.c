@@ -124,6 +124,7 @@ MpqStream *FileManager_OpenFile(const char *file_path) {
 
             file_entry->hash = file_hash;
             file_entry->MPQ  = file_manager->mpqs[mpq_idx];
+            break; // Earlier archives take precedence
         }
 
         if (file_entry == NULL) {
