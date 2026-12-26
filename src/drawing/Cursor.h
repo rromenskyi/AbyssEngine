@@ -11,4 +11,7 @@ void Cursor_Draw(void);
 void Cursor_SetType(enum CursorType cursor_type);
 void Cursor_SetVisible(bool visible);
 
+// The system may bring its cursor back, call this again when the window gets the focus
+void Cursor_HideSystemCursor(void);
+
 #endif // ABYSS_CURSOR_H

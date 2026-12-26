@@ -12,6 +12,8 @@ struct Sprite  *cursor_sprite;
 enum CursorType cursor_sprite_type;
 bool            cursor_visible;
 
+static SDL_Cursor *blank_cursor;
+
 void Cursor_CreateSingleton(void) {
     cursor_sprite  = Sprite_Create(CURSOR_DEFAULT, PALETTE_UNITS);
     cursor_visible = true;
@@ -20,7 +22,27 @@ void Cursor_CreateSingleton(void) {
     Sprite_SetBlendMode(cursor_sprite, SDL_BLENDMODE_BLEND);
 }
 
-void Cursor_Destroy(void) { Sprite_Destroy(&cursor_sprite); }
+void Cursor_Destroy(void) {
+    Sprite_Destroy(&cursor_sprite);
+    if (blank_cursor != NULL) {
+        SDL_FreeCursor(blank_cursor);
+        blank_cursor = NULL;
+    }
+}
+
+void Cursor_HideSystemCursor(void) {
+    // Even if the system shows the cursor against our will, there is nothing to see
+    if (blank_cursor == NULL) {
+        static const Uint8 empty[8] = {0};
+        blank_cursor                = SDL_CreateCursor(empty, empty, 8, 8, 0, 0);
+    }
+    if (blank_cursor != NULL) {
+        SDL_SetCursor(blank_cursor);
+    }
+    // SDL does nothing if it believes that the cursor is hidden already
+    SDL_ShowCursor(SDL_ENABLE);
+    SDL_ShowCursor(SDL_DISABLE);
+}
 
 void Cursor_Draw(void) {
     if (!cursor_visible) {

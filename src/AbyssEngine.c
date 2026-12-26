@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
     }
 
     SDL_RenderSetLogicalSize(sdl_renderer, 800, 600);
-    SDL_ShowCursor(false);
+    Cursor_HideSystemCursor();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
 
     if (AbyssConfiguration_GetFullScreen()) {
@@ -105,6 +105,13 @@ int main(int argc, char **argv) {
             switch (sdl_event.type) {
             case SDL_QUIT:
                 running = false;
+                break;
+            case SDL_WINDOWEVENT:
+                if (sdl_event.window.event == SDL_WINDOWEVENT_ENTER ||
+                    sdl_event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
+                    sdl_event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                    Cursor_HideSystemCursor();
+                }
                 break;
             }
         }
