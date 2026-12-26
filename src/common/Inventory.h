@@ -10,6 +10,9 @@
 #define STASH_ROWS       8
 #define BELT_COLUMNS     4
 
+#define ITEM_LOOK_MAX_LENGTH 4
+#define ITEM_ARMOR_PARTS     6 // Arms, torso, legs and shoulders
+
 typedef enum EquipmentSlot {
     EQUIPMENT_SLOT_HEAD,
     EQUIPMENT_SLOT_NECK,
@@ -38,7 +41,8 @@ typedef struct ItemKind {
     int      width;     // In cells
     int      height;
     int      stack_size; // Of new items, zero if they have no quantity
-    unsigned slots;      // One bit for each equipment slot it fits into
+    int      max_stack;
+    unsigned slots; // One bit for each equipment slot it fits into
     bool     weapon;
     bool     two_handed;
     bool     quiver;
@@ -48,7 +52,11 @@ typedef struct ItemKind {
     int      max_damage;
     int      strength_bonus; // Percent of the strength that is added to the damage, in percent
     int      defense;
-    bool     armor; // Listed in the table of armor
+    bool     armor;                           // Listed in the table of armor
+    char     look[ITEM_LOOK_MAX_LENGTH + 1];  // Name of the images that show it on a hero
+    int      component;                       // The body part these images are for
+    int      armor_weights[ITEM_ARMOR_PARTS]; // Zero is light, 2 is heavy; only for body armor
+    char     weapon_class[4];
     int      cost;
     bool     always_in_stock;
     int      stock_min[TRADER_COUNT]; // How many of them the traders have
@@ -73,8 +81,13 @@ int Inventory_FindHeld(const Inventory *inventory);
 // Puts an item into the hand, which has to be empty
 bool Inventory_PickUp(Inventory *inventory, int index);
 
-// Puts the item in the hand somewhere. If a single item is in the way, it ends up in the hand.
+// Puts the item in the hand somewhere. If a single item is in the way, it ends up in the hand. Stacks of the same kind
+// are joined and scrolls go into their book instead.
 bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y);
+
+// Puts on something from the backpack or the stash. What was worn before takes its place or goes to the backpack.
+// Returns false and changes nothing if that is not possible.
+bool Inventory_Equip(Inventory *inventory, int index);
 
 void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 

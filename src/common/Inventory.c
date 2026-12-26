@@ -1,4 +1,5 @@
 #include "Inventory.h"
+#include <string.h>
 
 static const int place_columns[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND]      = 1,
@@ -95,6 +96,36 @@ bool Inventory_PickUp(Inventory *inventory, int index) {
     return true;
 }
 
+static bool Inventory__IsBookFor(const ItemKind *book, const ItemKind *scroll) {
+    return (strcmp(book->code, "tbk") == 0 && strcmp(scroll->code, "tsc") == 0) ||
+           (strcmp(book->code, "ibk") == 0 && strcmp(scroll->code, "isc") == 0);
+}
+
+// Moves as much as possible from one stack to another. Returns false if nothing was moved.
+static bool Inventory__Join(Inventory *inventory, int from, int to) {
+    InventoryItem *source = &inventory->items[from];
+    InventoryItem *target = &inventory->items[to];
+    const int      room   = target->kind->max_stack - target->saved.quantity;
+    if (room <= 0) {
+        return false;
+    }
+    if (Inventory__IsBookFor(target->kind, source->kind)) {
+        target->saved.quantity++;
+        Inventory_Remove(inventory, from);
+        return true;
+    }
+    if (target->kind != source->kind) {
+        return false;
+    }
+    const int moved         = source->saved.quantity < room ? source->saved.quantity : room;
+    target->saved.quantity += moved;
+    source->saved.quantity -= moved;
+    if (source->saved.quantity <= 0) {
+        Inventory_Remove(inventory, from);
+    }
+    return true;
+}
+
 bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
     const int held = Inventory_FindHeld(inventory);
     if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y)) {
@@ -104,6 +135,9 @@ bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
     const int count = Inventory__CountInTheWay(inventory, inventory->items[held].kind, place, x, y, &other);
     if (count > 1) {
         return false;
+    }
+    if (count == 1 && Inventory__Join(inventory, held, other)) {
+        return true;
     }
     Inventory__Move(&inventory->items[held], place, x, y);
     if (count == 1) {
@@ -150,6 +184,47 @@ bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem 
     return inventory->count < HERO_ITEMS_MAX &&
            ((kind->prefers_belt && Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BELT)) ||
             Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BACKPACK));
+}
+
+bool Inventory_Equip(Inventory *inventory, int index) {
+    if (index < 0 || index >= inventory->count || inventory->items[index].saved.place == ITEM_PLACE_EQUIPMENT) {
+        return false;
+    }
+    const InventoryItem item   = inventory->items[index];
+    int                 slot   = NO_ITEM;
+    int                 fewest = 0;
+    int                 other  = NO_ITEM;
+    for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
+        const int count = Inventory__CountInTheWay(inventory, item.kind, ITEM_PLACE_EQUIPMENT, i, 0, &other);
+        if (Inventory__Fits(item.kind, ITEM_PLACE_EQUIPMENT, i, 0) && (slot == NO_ITEM || count < fewest)) {
+            slot   = i;
+            fewest = count;
+        }
+    }
+    if (slot == NO_ITEM) {
+        return false;
+    }
+
+    Inventory     copy = *inventory;
+    InventoryItem worn[2]; // A two-handed weapon may replace a weapon and a shield
+    int           worn_count = 0;
+    Inventory_Remove(&copy, index);
+    while (worn_count < 2 && Inventory__CountInTheWay(&copy, item.kind, ITEM_PLACE_EQUIPMENT, slot, 0, &other) > 0) {
+        worn[worn_count++] = copy.items[other];
+        Inventory_Remove(&copy, other);
+    }
+    if (!Inventory__AddAt(&copy, item.kind, &item.saved, ITEM_PLACE_EQUIPMENT, slot, 0)) {
+        return false;
+    }
+    for (int i = 0; i < worn_count; i++) {
+        const InventoryItem *old = &worn[i];
+        if (!Inventory__AddAt(&copy, old->kind, &old->saved, item.saved.place, item.saved.x, item.saved.y) &&
+            !Inventory__AddAnywhere(&copy, old->kind, &old->saved, ITEM_PLACE_BACKPACK)) {
+            return false;
+        }
+    }
+    *inventory = copy;
+    return true;
 }
 
 void Inventory_Remove(Inventory *inventory, int index) {

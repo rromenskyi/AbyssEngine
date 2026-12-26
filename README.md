@@ -63,7 +63,7 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 | Input                | Action                                                        |
 |----------------------|---------------------------------------------------------------|
 | Left mouse button    | Walk, attack, pick up or drop an item, open the stash, trade  |
-| Right mouse button   | Drink a potion, or sell an item while trading                 |
+| Right mouse button   | Use or put on an item, or sell it while trading               |
 | `1` - `4`            | Drink a potion from the belt                                  |
 | `I` or `B`           | Inventory                                                     |
 | `R`                  | Walk or run                                                   |

@@ -135,6 +135,8 @@ struct GamePanels {
     HeroItem         unknown_items[HERO_ITEMS_MAX]; // Kept in the file, but not shown
     int              unknown_count;
     bool             changed;
+    bool             in_town;
+    bool             portal_used;
     SDL_Rect         slots[EQUIPMENT_SLOT_COUNT];
     SDL_Point        backpack;
     SDL_Point        stash;
@@ -462,6 +464,16 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
     return result;
 }
 
+HeroLook GamePanels_GetLook(const GamePanels *panels) { return HeroLook_Create(&panels->inventory); }
+
+void GamePanels_SetInTown(GamePanels *panels, bool in_town) { panels->in_town = in_town; }
+
+bool GamePanels_TakePortal(GamePanels *panels) {
+    const bool result   = panels->portal_used;
+    panels->portal_used = false;
+    return result;
+}
+
 void GamePanels_TakeDamage(GamePanels *panels, int damage) {
     panels->life = SDL_max(panels->life - damage, 0);
     if (GamePanels_IsDead(panels)) {
@@ -604,6 +616,56 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
     return true;
 }
 
+static void GamePanels__Equip(GamePanels *panels, int index) {
+    if (Inventory_Equip(&panels->inventory, index)) {
+        panels->changed = true;
+    } else {
+        GamePanels__ShowMessage(panels, "There is no room for what you wear now");
+    }
+}
+
+// Books hold several scrolls and stay when they are empty
+static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
+    HeroItem *item = &panels->inventory.items[index].saved;
+    if (panels->in_town) {
+        GamePanels__ShowMessage(panels, "You are already in the town");
+        return;
+    }
+    if (book && item->quantity <= 0) {
+        GamePanels__ShowMessage(panels, "The book is empty");
+        return;
+    }
+    if (book) {
+        item->quantity--;
+    } else {
+        Inventory_Remove(&panels->inventory, index);
+    }
+    panels->portal_used = true;
+    panels->changed     = true;
+}
+
+// Returns why an item is of no use now, or NULL
+// TODO: Mana, stamina, poison and cold do not exist yet, and all items are identified
+static const char *GamePanels__GetObstacle(const ItemKind *kind) {
+    static const struct {
+        const char *type;
+        const char *text;
+    } obstacles[] = {
+        {"mpot", "Your mana is full"         },
+        {"spot", "You are not tired"         },
+        {"apot", "You are not poisoned"      },
+        {"wpot", "You are not frozen"        },
+        {"key",  "There is nothing to unlock"}
+    };
+    for (size_t i = 0; i < sizeof(obstacles) / sizeof(obstacles[0]); i++) {
+        if (strcmp(kind->type, obstacles[i].type) == 0) {
+            return obstacles[i].text;
+        }
+    }
+    const bool identifies = strcmp(kind->code, "isc") == 0 || strcmp(kind->code, "ibk") == 0;
+    return identifies ? "There is nothing to identify" : NULL;
+}
+
 static void GamePanels__UseItem(GamePanels *panels, int index) {
     // The table of items does not say how much the potions give
     static const struct {
@@ -623,6 +685,19 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         return;
     }
     const ItemKind *kind = panels->inventory.items[index].kind;
+    if (kind->slots != 0) {
+        GamePanels__Equip(panels, index);
+        return;
+    }
+    if (strcmp(kind->code, "tsc") == 0 || strcmp(kind->code, "tbk") == 0) {
+        GamePanels__OpenPortal(panels, index, strcmp(kind->code, "tbk") == 0);
+        return;
+    }
+    const char *obstacle = GamePanels__GetObstacle(kind);
+    if (obstacle != NULL) {
+        GamePanels__ShowMessage(panels, obstacle);
+        return;
+    }
     for (size_t i = 0; i < sizeof(potions) / sizeof(potions[0]); i++) {
         if (strcmp(kind->code, potions[i].code) != 0) {
             continue;
@@ -638,7 +713,7 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         return;
     }
     char text[96];
-    snprintf(text, sizeof(text), "%s: using it is not implemented yet", kind->name);
+    snprintf(text, sizeof(text), "%s cannot be used", kind->name);
     GamePanels__ShowMessage(panels, text);
 }
 
@@ -1026,6 +1101,10 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
                      Shop_GetOffer(&panels->shops[panels->trader], item->kind, item->saved.quantity));
         } else if (item->saved.quantity > 0) {
             snprintf(text, sizeof(text), "Quantity: %d", item->saved.quantity);
+        } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT) {
+            snprintf(text, sizeof(text), "Right click: put on");
+        } else if (item->kind->beltable) {
+            snprintf(text, sizeof(text), "Right click: use");
         }
         GamePanels__DrawHint(panels, &area, item->kind->name, text);
     }

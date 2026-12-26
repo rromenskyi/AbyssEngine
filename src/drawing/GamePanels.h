@@ -2,6 +2,7 @@
 #define ABYSS_GAME_PANELS_H
 
 #include "../common/Combat.h"
+#include "../common/HeroLook.h"
 #include "../common/ItemTable.h"
 #include <stdint.h>
 
@@ -25,12 +26,15 @@ int  GamePanels_GetViewCenter(const GamePanels *panels); // The middle of the vi
 void GamePanels_ToggleRunning(GamePanels *panels);
 bool GamePanels_IsRunning(const GamePanels *panels);
 
-Fighter GamePanels_GetFighter(const GamePanels *panels); // The hero with everything that is equipped
-void    GamePanels_TakeDamage(GamePanels *panels, int damage);
-bool    GamePanels_IsDead(const GamePanels *panels);
-int     GamePanels_GetMaxLife(const GamePanels *panels);
-void    GamePanels_Revive(GamePanels *panels);
-void    GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
+Fighter  GamePanels_GetFighter(const GamePanels *panels); // The hero with everything that is equipped
+HeroLook GamePanels_GetLook(const GamePanels *panels);
+void     GamePanels_SetInTown(GamePanels *panels, bool in_town); // Portals only lead to the town
+bool     GamePanels_TakePortal(GamePanels *panels);              // True once after the hero used a town portal
+void     GamePanels_TakeDamage(GamePanels *panels, int damage);
+bool     GamePanels_IsDead(const GamePanels *panels);
+int      GamePanels_GetMaxLife(const GamePanels *panels);
+void     GamePanels_Revive(GamePanels *panels);
+void     GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
 bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity); // Returns false if there is no room

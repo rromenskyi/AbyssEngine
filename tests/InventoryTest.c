@@ -78,5 +78,52 @@ int main(void) {
     }
     assert(carried.count == BELT_COLUMNS + (BACKPACK_COLUMNS * BACKPACK_ROWS));
     assert(Inventory_FindAt(&carried, ITEM_PLACE_STASH, 0, 0) == NO_ITEM);
+
+    // Putting something on replaces what is in the way
+    static Inventory worn;
+    add(&worn, &sword, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    assert(Inventory_Equip(&worn, add(&worn, &shield, ITEM_PLACE_BACKPACK, 0, 0)));
+    assert(Inventory_FindAt(&worn, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) != NO_ITEM);
+    assert(!Inventory_Equip(&worn, 0));
+    assert(Inventory_Equip(&worn, add(&worn, &staff, ITEM_PLACE_BACKPACK, 5, 0)));
+    assert(worn.count == 3);
+    assert(worn.items[Inventory_FindAt(&worn, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0)].kind == &staff);
+    assert(Inventory_FindAt(&worn, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) == NO_ITEM);
+    assert(!Inventory_Equip(&worn, add(&worn, &potion, ITEM_PLACE_BACKPACK, 9, 3)));
+
+    // Nothing changes without room for the old items
+    static Inventory packed;
+    add(&packed, &sword, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    add(&packed, &shield, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0);
+    const int next = add(&packed, &staff, ITEM_PLACE_BACKPACK, 0, 0);
+    for (int i = 0; i < BACKPACK_COLUMNS * BACKPACK_ROWS; i++) {
+        if (Inventory_FindAt(&packed, ITEM_PLACE_BACKPACK, i % BACKPACK_COLUMNS, i / BACKPACK_COLUMNS) == NO_ITEM) {
+            add(&packed, &potion, ITEM_PLACE_BACKPACK, i % BACKPACK_COLUMNS, i / BACKPACK_COLUMNS);
+        }
+    }
+    const int count = packed.count;
+    assert(!Inventory_Equip(&packed, next));
+    assert(packed.count == count && packed.items[next].saved.place == ITEM_PLACE_BACKPACK);
+
+    // Scrolls go into their book until it is full, stacks are joined
+    static const ItemKind scroll = {.code = "tsc", .width = 1, .height = 1, .beltable = true};
+    static const ItemKind book   = {.code = "tbk", .width = 1, .height = 2, .stack_size = 5, .max_stack = 20};
+    static const ItemKind keys   = {.code = "key", .width = 1, .height = 1, .stack_size = 6, .max_stack = 12};
+    static Inventory      stacks;
+    add(&stacks, &book, ITEM_PLACE_BACKPACK, 0, 0);
+    stacks.items[0].saved.quantity = 19;
+    assert(Inventory_PickUp(&stacks, add(&stacks, &scroll, ITEM_PLACE_BACKPACK, 1, 0)));
+    assert(Inventory_PutDown(&stacks, ITEM_PLACE_BACKPACK, 0, 1));
+    assert(stacks.count == 1 && stacks.items[0].saved.quantity == 20);
+    assert(Inventory_PickUp(&stacks, add(&stacks, &scroll, ITEM_PLACE_BACKPACK, 1, 0)));
+    assert(Inventory_PutDown(&stacks, ITEM_PLACE_BACKPACK, 0, 0)); // Swapped
+    assert(stacks.count == 2 && stacks.items[Inventory_FindHeld(&stacks)].kind == &book);
+
+    static Inventory ring;
+    ring.items[add(&ring, &keys, ITEM_PLACE_BACKPACK, 0, 0)].saved.quantity = 10;
+    ring.items[add(&ring, &keys, ITEM_PLACE_BACKPACK, 1, 0)].saved.quantity = 6;
+    assert(Inventory_PickUp(&ring, 1));
+    assert(Inventory_PutDown(&ring, ITEM_PLACE_BACKPACK, 0, 0));
+    assert(ring.items[0].saved.quantity == 12 && ring.items[Inventory_FindHeld(&ring)].saved.quantity == 4);
     return 0;
 }

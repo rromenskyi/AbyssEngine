@@ -1,7 +1,7 @@
 #ifndef ABYSS_CHARACTER_H
 #define ABYSS_CHARACTER_H
 
-#include "../common/HeroSave.h"
+#include "../common/HeroLook.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 
@@ -21,12 +21,13 @@ typedef struct Character Character;
 
 // These return NULL if the images cannot be loaded. Tokens are the short names used by the files. Objects have a single
 // animation; a frame count of zero stands for all frames.
-Character *Character_CreateHero(HeroClass hero_class, const char *palette_name);
+Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, const char *palette_name);
 Character *Character_CreateMonster(const char *token, const char *palette_name);
 Character *Character_CreateObject(const char *token, const char *mode, uint32_t frame_count, uint32_t speed,
                                   const char *palette_name);
 Character *Character_Clone(const Character *character); // Shares the images with the original
 void       Character_Destroy(Character **character);
+void       Character_CopyState(Character *character, const Character *source); // Goes on with what the source does
 void       Character_SetMode(Character *character, CharacterMode mode);
 bool       Character_HasMode(const Character *character, CharacterMode mode);
 void       Character_Play(Character *character, CharacterMode mode); // Plays it once and stops at the last frame

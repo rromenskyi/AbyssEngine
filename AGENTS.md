@@ -29,15 +29,18 @@ Working:
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
 - Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
+- Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
+- Using items with a right click: putting them on, healing potions, town portal scrolls and books
 
 Not implemented: the Den of Evil cannot be entered and there is no way to the Cold
 Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, traders open their shop at once. They do not repair or gamble, and
 the level at which they offer better items is our own choice. The waypoint does nothing and animated tiles stand still. Items can be moved
-around, equipped, dropped, picked up, bought and sold, but only healing and rejuvenation potions can be used. Damage and
+around, equipped, dropped, picked up, bought and sold. Potions for mana, stamina, poison and cold, keys and identify
+scrolls only say that there is no need for them, because what they are for does not exist yet. A town portal is gone when
+the game is left. Damage and
 defense of items count, their requirements do not. Gold can be collected and spent, but not
 put into the stash. Found items are always plain, without magic properties, and what lies on the ground is
-gone when the game is left. The amount of gold in a pile is our own approximation. The image of the hero does not change with the
-equipment. Monsters come back with every new game and are never champions or uniques. All attacks are
+gone when the game is left. The amount of gold in a pile is our own approximation. Monsters come back with every new game and are never champions or uniques. All attacks are
 melee, even with bows, and fights are silent. Death costs nothing, levels give no points to spend, and mana and stamina
 are always full. The behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own
 approximations. The character, skill,

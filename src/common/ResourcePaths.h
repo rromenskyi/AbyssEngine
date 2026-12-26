@@ -45,7 +45,7 @@
 #define CHARACTER_FOLDER_HEROES   "chars"
 #define CHARACTER_FOLDER_MONSTERS "monsters"
 #define CHARACTER_FOLDER_OBJECTS  "objects"
-#define CHARACTER_COF_PATH        "/data/global/%s/%s/cof/%s%shth.cof"
+#define CHARACTER_COF_PATH        "/data/global/%s/%s/cof/%s%s%s.cof"
 #define CHARACTER_PART_PATH       "/data/global/%s/%s/%s/%s%s%s%s%s.dcc"
 #define TABLE_OBJECTS             "/data/global/excel/Objects.txt"
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"

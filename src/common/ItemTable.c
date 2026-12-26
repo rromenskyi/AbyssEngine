@@ -56,6 +56,24 @@ static int ItemTable__GetStock(const DataTable *items, int row, const char *colu
     return result < 0 ? 0 : (result > MAX_STOCK ? MAX_STOCK : result);
 }
 
+static void ItemTable__LoadLook(ItemKind *kind, const DataTable *items, int row) {
+    static const char *const columns[ITEM_ARMOR_PARTS] = {"rArm", "lArm", "Torso", "Legs", "rSPad", "lSPad"};
+    // The tables do not agree on the name of this column
+    const char *look = DataTable_GetString(items, row, "alternategfx");
+    if (look[0] == '\0') {
+        look = DataTable_GetString(items, row, "alternateGfx");
+    }
+    snprintf(kind->look, sizeof(kind->look), "%s", look);
+    kind->component = DataTable_GetInt(items, row, "component");
+    for (int i = 0; i < ITEM_ARMOR_PARTS; i++) {
+        kind->armor_weights[i] = DataTable_GetInt(items, row, columns[i]);
+    }
+    if (kind->weapon) {
+        snprintf(kind->weapon_class, sizeof(kind->weapon_class), "%s",
+                 DataTable_GetString(items, row, kind->two_handed ? "2handedwclass" : "wclass"));
+    }
+}
+
 static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, const DataTable *types) {
     const char *code     = DataTable_GetString(items, row, "code");
     const char *type     = DataTable_GetString(items, row, "type");
@@ -108,7 +126,9 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     if (DataTable_GetInt(items, row, "stackable") != 0) {
         const int spawned = DataTable_GetInt(items, row, "spawnstack");
         kind->stack_size  = spawned > 0 ? spawned : DataTable_GetInt(items, row, "minstack");
+        kind->max_stack   = DataTable_GetInt(items, row, "maxstack");
     }
+    ItemTable__LoadLook(kind, items, row);
     return true;
 }
 

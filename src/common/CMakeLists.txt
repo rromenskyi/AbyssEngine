@@ -4,6 +4,7 @@ target_sources(${PROJECT_NAME}
         Combat.c Combat.h
         FileManager.c FileManager.h
         Globals.c Globals.h
+        HeroLook.c HeroLook.h
         HeroSave.c HeroSave.h
         HeroTable.c HeroTable.h
         Inventory.c Inventory.h
