@@ -18,16 +18,25 @@ Working:
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
 - Intro videos and main menu
 - Hero creation, hero list, saving and deleting heroes
+- Data tables, map tiles (DT1) and map layouts (DS1)
+- The Act I town, drawn from the user's own game files
+- An animated hero (COF/DCC) that walks and runs around the town, with collision and pathfinding
+- The people, animals and objects of the Act I town; they walk around and show their names, nothing more
 
-Not implemented: the game itself. Choosing a hero in the list only shows a "not implemented yet" message.
+Not implemented: everything beyond walking. Nobody can be talked to, the stash and the waypoint do nothing, the hero
+always wears light armor and carries no weapon, and animated tiles stand still.
+
+The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
+and has to be written from observation. The numbers of the things on a map are not explained by the files either; the
+ones we know are listed in `src/drawing/Population.c`.
 
 ## Roadmap
 
 A rough order, not a contract:
 
-1. Load game data tables, map tiles (DT1) and map layouts (DS1)
-2. Render the Act I town with a camera
-3. Animated characters (DCC/COF), walking, collision and pathfinding
+1. Load game data tables, map tiles (DT1) and map layouts (DS1) (done)
+2. Render the Act I town with a camera (done, animated tiles are missing)
+3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
 4. In-game UI: health and mana, inventory, character and skill panels
 5. Monsters, combat, skills, experience and death
 6. Items, loot, vendors and the stash
@@ -52,11 +61,11 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, resource paths |
-| `src/types`     | Game file formats: MPQ, DC6, palettes, fonts                  |
+| `src/common`    | Configuration, file access, logging, hero saves, pathfinding and walking, resource paths |
+| `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams                                                 |
-| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor                  |
+| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, characters, level maps and their population |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
 | `tests`         | Unit tests run by CTest                                       |
@@ -77,6 +86,7 @@ On macOS every local build runs `clang-format` on `src/`. Elsewhere, run
 `cmake --build build-ninja --target clang-format` before committing.
 
 Running the game requires the original MPQ files and a configured `abyss.ini`; see `README.md`.
+Pass `--nointro` to skip the intro videos.
 
 ## Code conventions
 

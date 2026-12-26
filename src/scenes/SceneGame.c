@@ -1,0 +1,238 @@
+#include "SceneGame.h"
+#include "../common/Globals.h"
+#include "../common/Logging.h"
+#include "../common/Walker.h"
+#include "../drawing/Character.h"
+#include "../drawing/Label.h"
+#include "../drawing/LevelMap.h"
+#include "../drawing/Population.h"
+#include "../managers/AudioManager.h"
+#include "../managers/InputManager.h"
+#include "SceneHeroList.h"
+#include <math.h>
+#include <stdlib.h>
+
+#define VIEW_WIDTH  800
+#define VIEW_HEIGHT 600
+#define WALK_SPEED  7 // Subtiles per second
+#define RUN_SPEED   11
+
+typedef struct SceneGame {
+    LevelMap   *map;
+    Population *population;
+    MapObject  *objects; // The population and the hero, sorted by depth
+    Character  *hero;
+    Label      *level_label;
+    Label      *help_label;
+    Label      *name_label;
+    const char *shown_name; // Of whoever is below the mouse, or NULL
+    int         name_x;     // In the world
+    int         name_y;
+    Walker      walker; // The hero, in subtiles
+    PathPoint   target; // The subtile the current path was made for
+    bool        running;
+    bool        escape_was_down;
+    bool        run_was_down;
+} SceneGame;
+
+static HeroSave current_hero;
+
+DEFINE_SCENE_CALLBACKS(Game);
+
+void Game_SetHero(const HeroSave *hero) { current_hero = *hero; }
+
+// The same hero always gets the same map
+static uint32_t Game__GetSeed(void) {
+    uint32_t seed = 5381;
+    for (const char *ch = current_hero.name; *ch != '\0'; ch++) {
+        seed = (seed * 33) ^ (uint8_t)*ch;
+    }
+    return seed;
+}
+
+static void Game__SetHeroPosition(SceneGame *scene, PathPoint subtile) {
+    Walker_Place(&scene->walker, subtile);
+    scene->target = subtile;
+}
+
+// The entrance itself may be blocked, use the closest free subtile then
+static PathPoint Game__FindFreeSubtile(const LevelMap *map, PathPoint origin) {
+    const PathGrid grid   = LevelMap_GetCollision(map);
+    PathPoint      result = origin;
+    int            best   = -1;
+    for (int y = 0; y < grid.height; y++) {
+        for (int x = 0; x < grid.width; x++) {
+            const int distance = ((x - origin.x) * (x - origin.x)) + ((y - origin.y) * (y - origin.y));
+            if (!PathFinder_IsBlocked(&grid, x, y) && (best < 0 || distance < best)) {
+                best   = distance;
+                result = (PathPoint){x, y};
+            }
+        }
+    }
+    return result;
+}
+
+void *Game_Create(void) {
+    SceneGame *result = calloc(1, sizeof(SceneGame));
+    FAIL_IF_NULL(result);
+    result->escape_was_down = true;
+    result->run_was_down    = true;
+
+    result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
+    result->help_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    Label_SetAlignment(result->help_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
+
+    result->name_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    Label_SetAlignment(result->name_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
+
+    result->map  = LevelMap_Create(LEVEL_ID_ACT_1_TOWN, PALETTE_ACT_1, Game__GetSeed());
+    result->hero = result->map == NULL ? NULL : Character_CreateHero(current_hero.hero_class, PALETTE_ACT_1);
+    if (result->hero == NULL) {
+        LevelMap_Destroy(&result->map);
+        Label_SetText(result->help_label, "The game could not be loaded. Esc: exit");
+        return result;
+    }
+
+    result->population = Population_Create(result->map, PALETTE_ACT_1, Game__GetSeed());
+    result->objects    = calloc(Population_GetCount(result->population) + 1, sizeof(MapObject));
+    FAIL_IF_NULL(result->objects);
+    Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
+    Label_SetText(result->level_label, LevelMap_GetName(result->map));
+    Label_SetText(result->help_label, "Left mouse button: move. R: walk or run. Esc: exit");
+
+    AudioManager_PlayMusic(MUSIC_ACT1_TOWN1, true);
+    return result;
+}
+
+// Returns the world position of the top left corner of the view, the hero is in the center
+static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
+    double world_x;
+    double world_y;
+    LevelMap_SubtileToWorld(scene->walker.x, scene->walker.y, &world_x, &world_y);
+    *x = (int)floor(world_x) - (VIEW_WIDTH / 2);
+    *y = (int)floor(world_y) - (VIEW_HEIGHT / 2);
+}
+
+static void Game__DrawHero(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
+
+static int Game__CompareDepth(const void *left, const void *right) {
+    const MapObject *a          = left;
+    const MapObject *b          = right;
+    const double     difference = (a->x + a->y) - (b->x + b->y);
+    return (difference > 0) - (difference < 0);
+}
+
+void Game_Render(void *scene_ref) {
+    const SceneGame *scene = (SceneGame *)scene_ref;
+
+    if (scene->map != NULL) {
+        const size_t count = Population_GetCount(scene->population);
+        int          x;
+        int          y;
+        Population_GetMapObjects(scene->population, scene->objects);
+        scene->objects[count] = (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false};
+        qsort(scene->objects, count + 1, sizeof(MapObject), Game__CompareDepth);
+        Game__GetCamera(scene, &x, &y);
+        LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count + 1);
+        if (scene->shown_name != NULL) {
+            Label_Draw(scene->name_label, scene->name_x - x, scene->name_y - y - 5);
+        }
+    }
+    Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
+    Label_Draw(scene->help_label, VIEW_WIDTH / 2, VIEW_HEIGHT - 25);
+}
+
+static void Game__WalkToMouse(SceneGame *scene) {
+    int    mouse_x;
+    int    mouse_y;
+    int    camera_x;
+    int    camera_y;
+    double x;
+    double y;
+    InputManager_GetMousePosition(&mouse_x, &mouse_y);
+    Game__GetCamera(scene, &camera_x, &camera_y);
+    LevelMap_WorldToSubtile(camera_x + mouse_x, camera_y + mouse_y, &x, &y);
+
+    const PathPoint target = {(int)floor(x), (int)floor(y)};
+    if (target.x == scene->target.x && target.y == scene->target.y) {
+        return;
+    }
+    const PathGrid grid = LevelMap_GetCollision(scene->map);
+    Walker_GoTo(&scene->walker, &grid, target);
+    scene->target = target;
+}
+
+static void Game__UpdateName(SceneGame *scene) {
+    int mouse_x;
+    int mouse_y;
+    int camera_x;
+    int camera_y;
+    InputManager_GetMousePosition(&mouse_x, &mouse_y);
+    Game__GetCamera(scene, &camera_x, &camera_y);
+    const char *name =
+        Population_FindName(scene->population, camera_x + mouse_x, camera_y + mouse_y, &scene->name_x, &scene->name_y);
+    if (name != NULL && name != scene->shown_name) {
+        Label_SetText(scene->name_label, name);
+    }
+    scene->shown_name = name;
+}
+
+void Game_Update(void *scene_ref, uint64_t delta) {
+    SceneGame *scene = (SceneGame *)scene_ref;
+
+    const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
+    const bool escape_hit  = escape_down && !scene->escape_was_down;
+    scene->escape_was_down = escape_down;
+    if (escape_hit) {
+        Scene_Set(SCENE_REF(HeroList));
+        return;
+    }
+    if (scene->map == NULL) {
+        return;
+    }
+
+    const bool run_down = InputManager_IsKeyPressed(SDL_SCANCODE_R);
+    if (run_down && !scene->run_was_down) {
+        scene->running = !scene->running;
+    }
+    scene->run_was_down = run_down;
+
+    bool mouse_down;
+    InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
+    if (mouse_down) {
+        Game__WalkToMouse(scene);
+    }
+
+    // Limit the step, the first frame after loading may take long
+    const uint64_t step   = SDL_min(delta, 100);
+    double         move_x = 0;
+    double         move_y = 0;
+    Walker_Move(&scene->walker, (scene->running ? RUN_SPEED : WALK_SPEED) * (double)step / 1000.0, &move_x, &move_y);
+    Character_LookAt(scene->hero, move_x, move_y);
+    Population_Update(scene->population, step);
+    Game__UpdateName(scene);
+
+    CharacterMode mode = CHARACTER_MODE_NEUTRAL;
+    if (scene->walker.path != NULL) {
+        mode = scene->running ? CHARACTER_MODE_RUN : CHARACTER_MODE_WALK;
+    }
+    Character_SetMode(scene->hero, mode);
+    Character_Update(scene->hero, step);
+}
+
+void Game_Free(void **scene_ref) {
+    SceneGame *scene = *((SceneGame **)scene_ref);
+
+    Walker_Stop(&scene->walker);
+    Population_Destroy(&scene->population);
+    free(scene->objects);
+    Label_Destroy(&scene->name_label);
+    Character_Destroy(&scene->hero);
+    LevelMap_Destroy(&scene->map);
+    Label_Destroy(&scene->level_label);
+    Label_Destroy(&scene->help_label);
+
+    free(*scene_ref);
+    *scene_ref = NULL;
+}

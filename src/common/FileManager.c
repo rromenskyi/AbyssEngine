@@ -84,6 +84,19 @@ void FileManager_AddMpq(const char *mpq_path) {
     file_manager->mpqs[file_manager->mpq_count - 1] = MPQ_Load(mpq_path);
 }
 
+bool FileManager_FileExists(const char *file_path) {
+    assert(file_manager != NULL);
+    assert(file_path != NULL);
+
+    char *path_fixed = fix_path(file_path);
+    bool  result     = false;
+    for (uint32_t i = 0; i < file_manager->mpq_count && !result; i++) {
+        result = MPQ_FileExists(file_manager->mpqs[i], path_fixed);
+    }
+    free(path_fixed);
+    return result;
+}
+
 MpqStream *FileManager_OpenFile(const char *file_path) {
     assert(file_manager != NULL);
     assert(file_path != NULL);
@@ -121,4 +134,16 @@ MpqStream *FileManager_OpenFile(const char *file_path) {
     MpqStream *MpqStream = MpqStream_Create(file_entry->MPQ, path_fixed);
     free(path_fixed);
     return MpqStream;
+}
+
+uint8_t *FileManager_ReadFile(const char *file_path, size_t *size) {
+    MpqStream *stream = FileManager_OpenFile(file_path);
+    *size             = MpqStream_GetSize(stream);
+    uint8_t *result   = malloc(*size + 1);
+    FAIL_IF_NULL(result);
+    if (*size > 0) {
+        *size = MpqStream_Read(stream, result, 0, (uint32_t)*size);
+    }
+    MpqStream_Destroy(&stream);
+    return result;
 }

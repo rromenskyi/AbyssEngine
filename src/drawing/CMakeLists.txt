@@ -1,8 +1,11 @@
 target_sources(${PROJECT_NAME}
         PRIVATE
         Button.c Button.h
+        Character.c Character.h
         Cursor.c Cursor.h
         Label.c Label.h
+        LevelMap.c LevelMap.h
+        Population.c Population.h
         Sprite.c Sprite.h
         TextBox.c TextBox.h
 )

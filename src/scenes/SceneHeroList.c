@@ -5,7 +5,9 @@
 #include "../drawing/Button.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
+#include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
+#include "SceneGame.h"
 #include "SceneMainMenu.h"
 #include "SceneSelectHero.h"
 #include <stdlib.h>
@@ -148,6 +150,8 @@ void *HeroList_Create(void) {
     memset(result->keys_were_down, true, sizeof(result->keys_were_down));
     result->last_clicked = NO_HERO;
 
+    AudioManager_PlayMusic(MUSIC_TITLE, true); // Keeps playing unless we return from the game
+
     result->background_sprite = Sprite_Create(CHARACTER_SELECT_SCREEN, PALETTE_SKY);
     result->selection_sprite  = Sprite_Create(CHARACTER_SELECT_BOX, PALETTE_SKY);
     result->popup_sprite      = Sprite_Create(POPUP_OK_CANCEL, PALETTE_FECHAR);
@@ -283,9 +287,10 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
 
     play |= Button_Update(scene->ok_button);
     if (play) {
-        // TODO: Enter the game
         LOG_INFO("Hero chosen: %s", scene->heroes[scene->selected].name);
-        Label_SetText(scene->status_label, "The game itself is not implemented yet");
+        Game_SetHero(&scene->heroes[scene->selected]);
+        Scene_Set(SCENE_REF(Game));
+        return;
     }
 
     const bool delete_clicked = Button_Update(scene->delete_button);

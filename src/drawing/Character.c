@@ -1,0 +1,334 @@
+#include "Character.h"
+#include "../common/FileManager.h"
+#include "../common/Globals.h"
+#include "../common/Logging.h"
+#include "../common/ResourcePaths.h"
+#include "../types/COF.h"
+#include "../types/DCC.h"
+#include "../types/Palette.h"
+#include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_DIRECTIONS   16
+#define TICKS_PER_SECOND 25
+#define PI               3.14159265358979323846
+
+typedef struct Frame {
+    SDL_Texture *texture; // NULL if the frame is empty
+    SDL_Rect     bounds;  // Relative to the feet
+} Frame;
+
+typedef struct Part {
+    uint8_t *data; // NULL if there is nothing to show
+    size_t   size;
+} Part;
+
+typedef struct Animation {
+    COF     *cof;         // NULL if there is no such animation
+    uint32_t frame_count; // May be less than in the file
+    uint32_t speed;
+    Part     parts[COF_MAX_LAYERS];      // In the order of the layers
+    Frame   *directions[MAX_DIRECTIONS]; // Decoded on first use
+} Animation;
+
+// Shared by all characters that look the same
+typedef struct ImageSet {
+    uint32_t       user_count;
+    const Palette *palette;
+    Animation      animations[CHARACTER_MODE_COUNT];
+} ImageSet;
+
+struct Character {
+    ImageSet     *images;
+    CharacterMode mode;
+    uint32_t      direction;
+    double        frame;
+};
+
+static const char *class_tokens[HERO_CLASS_COUNT]            = {"am", "ai", "ne", "ba", "pa", "so", "dz"};
+static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn"};
+static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn"};
+static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
+                                                                "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
+
+static bool Character__IsDirectionCountSupported(uint32_t count) { return count == 1 || count == 8 || count == 16; }
+
+static bool Character__LoadAnimation(Animation *animation, const char *folder, const char *token, const char *mode) {
+    // Images are named after the equipment
+    // TODO: Choose the parts by equipment; everybody wears light armor for now, and those with a bow a long one
+    static const char *equipment[] = {"lit", "lbw"};
+    char               path[256];
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode);
+    if (!FileManager_FileExists(path)) {
+        LOG_ERROR("Missing animation '%s'", path);
+        return false;
+    }
+    size_t   size;
+    uint8_t *data  = FileManager_ReadFile(path, &size);
+    animation->cof = COF_Parse(data, size);
+    free(data);
+    if (animation->cof == NULL || !Character__IsDirectionCountSupported(animation->cof->direction_count)) {
+        LOG_ERROR("Invalid animation '%s'", path);
+        return false;
+    }
+
+    animation->frame_count = animation->cof->frame_count;
+    animation->speed       = animation->cof->speed;
+
+    for (uint32_t i = 0; i < animation->cof->layer_count; i++) {
+        const uint8_t part = animation->cof->layers[i].part;
+        if (part >= COF_MAX_LAYERS) {
+            continue;
+        }
+        char weapon_class[4];
+        for (int ch = 0; ch < 4; ch++) {
+            weapon_class[ch] = (char)tolower((unsigned char)animation->cof->layers[i].weapon_class[ch]);
+        }
+        // Shields and the like do not exist without an item
+        for (size_t e = 0; e < sizeof(equipment) / sizeof(equipment[0]) && animation->parts[i].data == NULL; e++) {
+            snprintf(path, sizeof(path), CHARACTER_PART_PATH, folder, token, part_tokens[part], token,
+                     part_tokens[part], equipment[e], mode, weapon_class);
+            if (FileManager_FileExists(path)) {
+                animation->parts[i].data = FileManager_ReadFile(path, &animation->parts[i].size);
+            }
+        }
+    }
+    return true;
+}
+
+static Character *Character__CreateEmpty(const char *palette_name) {
+    Character *result = calloc(1, sizeof(Character));
+    FAIL_IF_NULL(result);
+    result->images = calloc(1, sizeof(ImageSet));
+    FAIL_IF_NULL(result->images);
+    result->images->user_count = 1;
+    result->images->palette    = Palette_Get(palette_name);
+    return result;
+}
+
+Character *Character_CreateHero(HeroClass hero_class, const char *palette_name) {
+    if ((int)hero_class < 0 || hero_class >= HERO_CLASS_COUNT) {
+        return NULL;
+    }
+    Character *result = Character__CreateEmpty(palette_name);
+    for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
+        if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_HEROES, class_tokens[hero_class],
+                                      hero_mode_tokens[i])) {
+            Character_Destroy(&result);
+            return NULL;
+        }
+    }
+    Character_LookAt(result, 1, 1);
+    return result;
+}
+
+Character *Character_CreateMonster(const char *token, const char *palette_name) {
+    Character *result = Character__CreateEmpty(palette_name);
+    // TODO: Load the other modes, not every monster has all of them
+    for (int i = CHARACTER_MODE_NEUTRAL; i <= CHARACTER_MODE_WALK; i++) {
+        if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_MONSTERS, token,
+                                      monster_mode_tokens[i])) {
+            Character_Destroy(&result);
+            return NULL;
+        }
+    }
+    Character_LookAt(result, 1, 1);
+    return result;
+}
+
+Character *Character_CreateObject(const char *token, const char *mode, uint32_t frame_count, uint32_t speed,
+                                  const char *palette_name) {
+    Character *result    = Character__CreateEmpty(palette_name);
+    Animation *animation = &result->images->animations[CHARACTER_MODE_NEUTRAL];
+    if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_OBJECTS, token, mode)) {
+        Character_Destroy(&result);
+        return NULL;
+    }
+    if (frame_count > 0 && frame_count < animation->frame_count) {
+        animation->frame_count = frame_count;
+    }
+    animation->speed = speed;
+    return result;
+}
+
+Character *Character_Clone(const Character *character) {
+    Character *result = malloc(sizeof(Character));
+    FAIL_IF_NULL(result);
+    *result = *character;
+    result->images->user_count++;
+    return result;
+}
+
+static void Character__DestroyImages(ImageSet *images) {
+    for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
+        Animation *animation = &images->animations[i];
+        for (int direction = 0; direction < MAX_DIRECTIONS; direction++) {
+            Frame *frames = animation->directions[direction];
+            for (uint32_t frame = 0; frames != NULL && frame < animation->cof->frame_count; frame++) {
+                if (frames[frame].texture != NULL) {
+                    SDL_DestroyTexture(frames[frame].texture);
+                }
+            }
+            free(frames);
+        }
+        for (int part = 0; part < COF_MAX_LAYERS; part++) {
+            free(animation->parts[part].data);
+        }
+        COF_Destroy(&animation->cof);
+    }
+    free(images);
+}
+
+void Character_Destroy(Character **character) {
+    if (*character == NULL) {
+        return;
+    }
+    if (--(*character)->images->user_count == 0) {
+        Character__DestroyImages((*character)->images);
+    }
+    free(*character);
+    *character = NULL;
+}
+
+// Adds light to a pixel. Where nothing is behind it, bright colors are more opaque than dark ones.
+static uint32_t Character__AddGlow(uint32_t base, uint32_t light) {
+    const uint32_t opacity = SDL_max(light >> 24, SDL_max((light >> 16) & 0xFF, (light >> 8) & 0xFF));
+    const bool     solid   = (base & 0xFF) == 0xFF;
+    if (opacity == 0) {
+        return base;
+    }
+    uint32_t result = solid ? 0xFF : opacity;
+    for (int shift = 8; shift <= 24; shift += 8) {
+        const uint32_t channel  = (light >> shift) & 0xFF;
+        const uint32_t sum      = ((base >> shift) & 0xFF) + channel;
+        result                 |= (solid ? SDL_min(sum, 0xFFU) : channel * 0xFF / opacity) << shift;
+    }
+    return result;
+}
+
+// Draws the body parts of a frame on top of each other. Entries of parts without an image are NULL.
+static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, const bool *glows, uint32_t count,
+                                    const Palette *palette) {
+    SDL_Rect bounds = {0, 0, 0, 0};
+    for (uint32_t i = 0; i < count; i++) {
+        if (parts[i] != NULL) {
+            const SDL_Rect part = {parts[i]->left, parts[i]->top, parts[i]->width, parts[i]->height};
+            SDL_UnionRect(&bounds, &part, &bounds);
+        }
+    }
+    if (bounds.w == 0 || bounds.h == 0) {
+        return;
+    }
+
+    uint32_t *pixels = calloc((size_t)bounds.w * (size_t)bounds.h, sizeof(uint32_t));
+    FAIL_IF_NULL(pixels);
+    for (uint32_t i = 0; i < count; i++) {
+        const DCCFrame *part = parts[i];
+        for (int y = 0; part != NULL && y < part->height; y++) {
+            uint32_t *row = pixels + ((size_t)(part->top - bounds.y + y) * (size_t)bounds.w) + (part->left - bounds.x);
+            for (int x = 0; x < part->width; x++) {
+                const uint8_t color = part->pixels[((size_t)y * (size_t)part->width) + (size_t)x];
+                if (color != 0) {
+                    row[x] = glows[i] ? Character__AddGlow(row[x], palette->entries[color]) : palette->entries[color];
+                }
+            }
+        }
+    }
+
+    frame->bounds = bounds;
+    frame->texture =
+        SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, bounds.w, bounds.h);
+    if (frame->texture == NULL) {
+        LOG_ERROR("Could not create a character texture: %s", SDL_GetError());
+    } else {
+        SDL_UpdateTexture(frame->texture, NULL, pixels, bounds.w * (int)sizeof(uint32_t));
+        SDL_SetTextureBlendMode(frame->texture, SDL_BLENDMODE_BLEND);
+    }
+    free(pixels);
+}
+
+static const Frame *Character__GetFrames(Character *character) {
+    Animation *animation = &character->images->animations[character->mode];
+    Frame    **result    = &animation->directions[character->direction];
+    if (*result != NULL) {
+        return *result;
+    }
+
+    const COF *cof = animation->cof;
+    *result        = calloc(cof->frame_count, sizeof(Frame));
+    FAIL_IF_NULL(*result);
+
+    DCCDirection *images[COF_MAX_LAYERS]     = {NULL}; // By body part
+    bool          part_glows[COF_MAX_LAYERS] = {false};
+    for (uint32_t i = 0; i < cof->layer_count; i++) {
+        const uint8_t part = cof->layers[i].part;
+        if (animation->parts[i].data == NULL || images[part] != NULL) {
+            continue;
+        }
+        part_glows[part] = cof->layers[i].transparent && cof->layers[i].effect == COF_EFFECT_GLOW;
+        images[part] = DCC_DecodeDirection(animation->parts[i].data, animation->parts[i].size, character->direction);
+        if (images[part] == NULL) {
+            LOG_ERROR("Invalid animation of body part '%s'", part_tokens[part]);
+        }
+    }
+
+    for (uint32_t i = 0; i < cof->frame_count; i++) {
+        const uint8_t  *order                 = COF_GetOrder(cof, character->direction, i);
+        const DCCFrame *parts[COF_MAX_LAYERS] = {NULL};
+        bool            glows[COF_MAX_LAYERS] = {false};
+        for (uint32_t layer = 0; layer < cof->layer_count; layer++) {
+            const DCCDirection *image = order[layer] < COF_MAX_LAYERS ? images[order[layer]] : NULL;
+            if (image != NULL && i < image->frame_count) {
+                parts[layer] = &image->frames[i];
+                glows[layer] = part_glows[order[layer]];
+            }
+        }
+        Character__ComposeFrame(&(*result)[i], parts, glows, cof->layer_count, character->images->palette);
+    }
+
+    for (int i = 0; i < COF_MAX_LAYERS; i++) {
+        DCC_DestroyDirection(&images[i]);
+    }
+    return *result;
+}
+
+void Character_SetMode(Character *character, CharacterMode mode) {
+    if (character->mode != mode && character->images->animations[mode].cof != NULL) {
+        character->mode  = mode;
+        character->frame = 0;
+    }
+}
+
+void Character_LookAt(Character *character, double move_x, double move_y) {
+    // Directions in the files, clockwise on the screen and starting with the one that faces the viewer. Files with
+    // eight directions use every other one.
+    static const uint8_t directions[MAX_DIRECTIONS] = {4, 8, 0, 9, 5, 10, 1, 11, 6, 12, 2, 13, 7, 14, 3, 15};
+    const int            count = (int)character->images->animations[CHARACTER_MODE_NEUTRAL].cof->direction_count;
+    if (count == 1 || (move_x == 0 && move_y == 0)) {
+        return;
+    }
+    // The viewer is where both map coordinates grow
+    const double angle   = atan2(move_y, move_x) - (PI / 4);
+    const int    index   = ((int)lround(angle / (2 * PI / count)) + (count * 2)) % count;
+    character->direction = directions[index * (MAX_DIRECTIONS / count)];
+}
+
+void Character_Update(Character *character, uint64_t delta) {
+    const Animation *animation = &character->images->animations[character->mode];
+    const double     step      = (double)delta * TICKS_PER_SECOND * animation->speed / (1000.0 * COF_FULL_SPEED);
+    character->frame           = fmod(character->frame + step, animation->frame_count);
+}
+
+SDL_Rect Character_GetBounds(Character *character) {
+    return Character__GetFrames(character)[(uint32_t)character->frame].bounds;
+}
+
+void Character_Draw(Character *character, int x, int y) {
+    const Frame *frame = &Character__GetFrames(character)[(uint32_t)character->frame];
+    if (frame->texture != NULL) {
+        const SDL_Rect dest = {x + frame->bounds.x, y + frame->bounds.y, frame->bounds.w, frame->bounds.h};
+        SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
+    }
+}

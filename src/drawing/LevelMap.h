@@ -1,0 +1,45 @@
+#ifndef ABYSS_LEVEL_MAP_H
+#define ABYSS_LEVEL_MAP_H
+
+#include "../common/PathFinder.h"
+#include "../types/DS1.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+#define LEVEL_ID_ACT_1_TOWN 1
+#define SUBTILES_PER_TILE   5 // Subtiles are the units of movement and collision
+
+typedef struct LevelMap LevelMap;
+
+// Something that stands on the map and may be hidden by walls
+typedef struct MapObject {
+    double x; // In subtiles
+    double y;
+    void (*draw)(void *context, int screen_x, int screen_y);
+    void *context;
+    bool  flat; // Lies on the ground, everything else is in front of it
+} MapObject;
+
+// Loads a level with a fixed layout. The seed picks the layout and the tile variations.
+// Returns NULL if the level cannot be loaded.
+LevelMap   *LevelMap_Create(int level_id, const char *palette_name, uint32_t seed);
+void        LevelMap_Destroy(LevelMap **map);
+const char *LevelMap_GetName(const LevelMap *map);
+PathGrid    LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
+void        LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
+int         LevelMap_GetAct(const LevelMap *map);                               // Starts at 1
+PathPoint   LevelMap_GetStart(const LevelMap *map); // The subtile where heroes enter the level
+
+// The things placed on the map by its layout, valid as long as the map
+const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count);
+
+// Converts between subtiles and world pixels
+void LevelMap_SubtileToWorld(double x, double y, double *world_x, double *world_y);
+void LevelMap_WorldToSubtile(double world_x, double world_y, double *x, double *y);
+
+// Draws the part of the map whose top left corner is at the given world position. Objects on the same tile are drawn in
+// the given order.
+void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width, int view_height,
+                   const MapObject *objects, size_t object_count);
+
+#endif // ABYSS_LEVEL_MAP_H

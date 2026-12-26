@@ -35,6 +35,21 @@
 
 #define LOADING_SCREEN "/data/global/ui/loading/loadingscreen.DC6"
 
+// -- Levels
+#define TILES_PATH          "/data/global/tiles/%s"
+#define TABLE_LEVELS        "/data/global/excel/Levels.txt"
+#define TABLE_LEVEL_TYPES   "/data/global/excel/LvlTypes.txt"
+#define TABLE_LEVEL_PRESETS "/data/global/excel/LvlPrest.txt"
+
+// -- Characters
+#define CHARACTER_FOLDER_HEROES   "chars"
+#define CHARACTER_FOLDER_MONSTERS "monsters"
+#define CHARACTER_FOLDER_OBJECTS  "objects"
+#define CHARACTER_COF_PATH        "/data/global/%s/%s/cof/%s%shth.cof"
+#define CHARACTER_PART_PATH       "/data/global/%s/%s/%s/%s%s%s%s%s.dcc"
+#define TABLE_OBJECTS             "/data/global/excel/Objects.txt"
+#define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
+
 // -- Palettes
 #define PALETTE_PATH       "/data/global/Palette/%s/pal.dat"
 #define PALETTE_ACT_1      "act1"

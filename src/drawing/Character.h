@@ -1,0 +1,32 @@
+#ifndef ABYSS_CHARACTER_H
+#define ABYSS_CHARACTER_H
+
+#include "../common/HeroSave.h"
+#include <SDL2/SDL.h>
+#include <stdint.h>
+
+typedef enum CharacterMode {
+    CHARACTER_MODE_NEUTRAL,
+    CHARACTER_MODE_WALK,
+    CHARACTER_MODE_RUN,
+    CHARACTER_MODE_COUNT
+} CharacterMode;
+
+// The animated image of a hero, a monster or an object, put together from separate body parts
+typedef struct Character Character;
+
+// These return NULL if the images cannot be loaded. Tokens are the short names used by the files. Objects have a single
+// animation; a frame count of zero stands for all frames.
+Character *Character_CreateHero(HeroClass hero_class, const char *palette_name);
+Character *Character_CreateMonster(const char *token, const char *palette_name);
+Character *Character_CreateObject(const char *token, const char *mode, uint32_t frame_count, uint32_t speed,
+                                  const char *palette_name);
+Character *Character_Clone(const Character *character); // Shares the images with the original
+void       Character_Destroy(Character **character);
+void       Character_SetMode(Character *character, CharacterMode mode);
+void       Character_LookAt(Character *character, double move_x, double move_y); // Direction on the map, not the screen
+void       Character_Update(Character *character, uint64_t delta);
+SDL_Rect   Character_GetBounds(Character *character);          // Of the current image, relative to the feet
+void       Character_Draw(Character *character, int x, int y); // Position of the feet
+
+#endif // ABYSS_CHARACTER_H
