@@ -3,14 +3,70 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Walker.h"
+#include "../managers/AudioManager.h"
+#include "../types/DataTable.h"
 #include "Sprite.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define FRAME_TIME  40 // Milliseconds
-#define DROP_RADIUS 6  // Subtiles
-#define MIN_TARGET  14 // Half the size of the area that can be clicked, small items are hard to hit
+#define FRAME_TIME  40                // Milliseconds
+#define LAND_TIME   (12 * FRAME_TIME) // Most images reach the ground at this frame, the others at most four away
+#define DROP_RADIUS 6                 // Subtiles
+#define MIN_TARGET  14                // Half the size of the area that can be clicked, small items are hard to hit
+
+#define FALLING_SOUND 0
+#define SOUND_COUNT   43
+
+// The item tables refer to sounds by number. The numbers were matched with the names by the items that use them.
+static const char *const sound_names[SOUND_COUNT] = {"FLIPPY",
+                                                     "AMULET",
+                                                     "BELT",
+                                                     "BOOK",
+                                                     "BOOTS",
+                                                     "BOW",
+                                                     "CAP",
+                                                     "CHAINARMOR",
+                                                     "CROSSBOW",
+                                                     "GEM",
+                                                     "GLOVES",
+                                                     "GOLD",
+                                                     "HELM",
+                                                     "HERB",
+                                                     "JAVELINS",
+                                                     "KEY",
+                                                     "LARGEMETALWEAPON",
+                                                     "LIGHTARMOR",
+                                                     "METALSHIELD",
+                                                     "MONSTERBONE",
+                                                     "MONSTERGUTS",
+                                                     "PLATEARMOR",
+                                                     "POTION",
+                                                     "QUIVER",
+                                                     "RARE",
+                                                     "RING",
+                                                     "SCROLL",
+                                                     "SMALLMETALWEAPON",
+                                                     "STAFF",
+                                                     "SWORD",
+                                                     "WAND",
+                                                     "WHIP",
+                                                     "WOODSHIELD",
+                                                     "BOOTSCHAIN",
+                                                     "BOOTSMETAL",
+                                                     "GLOVESCHAIN",
+                                                     "GLOVESMETAL",
+                                                     "CHARM",
+                                                     "JEWEL",
+                                                     "RUNE",
+                                                     "WOODWEAPONLARGE",
+                                                     "HEAD",
+                                                     "ORB"};
+
+typedef struct ItemSound {
+    char  path[128]; // Empty if there is no such sound
+    float volume;
+} ItemSound;
 
 typedef struct GroundImage {
     char    name[16];
@@ -33,13 +89,45 @@ struct Loot {
     size_t          capacity;
     GroundImage    *images;
     size_t          image_count;
+    ItemSound       sounds[SOUND_COUNT];
 };
+
+static void Loot__LoadSounds(Loot *loot) {
+    size_t     size;
+    uint8_t   *data  = FileManager_ReadFile(TABLE_SOUNDS, &size);
+    DataTable *table = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(table);
+    free(data);
+    for (int i = 0; i < SOUND_COUNT; i++) {
+        char handle[48];
+        snprintf(handle, sizeof(handle), "ESOUND_ITEM_%s", sound_names[i]);
+        const int row = DataTable_FindRowByText(table, "Handle", handle);
+        if (row == DATA_TABLE_NOT_FOUND) {
+            LOG_WARN("Unknown sound '%s'", handle);
+            continue;
+        }
+        ItemSound *sound = &loot->sounds[i];
+        snprintf(sound->path, sizeof(sound->path), SOUND_PATH, DataTable_GetString(table, row, "FileName"));
+        for (char *ch = sound->path; *ch != '\0'; ch++) {
+            *ch = *ch == '\\' ? '/' : *ch;
+        }
+        sound->volume = (float)SDL_clamp(DataTable_GetInt(table, row, "Volume"), 0, 255) / 255.0F;
+    }
+    DataTable_Destroy(&table);
+}
+
+static void Loot__PlaySound(const Loot *loot, int sound) {
+    if (sound >= 0 && sound < SOUND_COUNT && loot->sounds[sound].path[0] != '\0') {
+        AudioManager_PlaySound(loot->sounds[sound].path, loot->sounds[sound].volume);
+    }
+}
 
 Loot *Loot_Create(const LevelMap *map, const char *palette_name) {
     Loot *result = calloc(1, sizeof(Loot));
     FAIL_IF_NULL(result);
     result->map          = map;
     result->palette_name = palette_name;
+    Loot__LoadSounds(result);
     return result;
 }
 
@@ -124,6 +212,7 @@ void Loot_Drop(Loot *loot, const ItemKind *kind, int quantity, double x, double 
                                   .quantity = quantity,
                                   .cell     = Loot__FindPlace(loot, center)};
     loot->items[loot->count++] = item;
+    Loot__PlaySound(loot, FALLING_SOUND);
 }
 
 void Loot_SetQuantity(Loot *loot, int index, int quantity) { loot->items[index].quantity = quantity; }
@@ -142,8 +231,13 @@ static uint8_t Loot__GetFrame(const GroundItem *item) {
 
 void Loot_Update(Loot *loot, uint64_t delta) {
     for (size_t i = 0; i < loot->count; i++) {
+        GroundItem *item    = &loot->items[i];
+        const bool  falling = item->age < LAND_TIME;
         // Stop counting long after the end of the animation
-        loot->items[i].age = SDL_min(loot->items[i].age + (uint32_t)delta, 60000U);
+        item->age = SDL_min(item->age + (uint32_t)delta, 60000U);
+        if (falling && item->age >= LAND_TIME && item->kind->sound != FALLING_SOUND) {
+            Loot__PlaySound(loot, item->kind->sound);
+        }
     }
 }
 

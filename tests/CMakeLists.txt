@@ -40,6 +40,10 @@ add_executable(blur_test ./BlurTest.c ../src/util/Blur.c)
 
 add_test(NAME blur_test COMMAND $<TARGET_FILE:blur_test>)
 
+add_executable(sound_mixer_test ./SoundMixerTest.c ../src/audio/SoundMixer.c)
+
+add_test(NAME sound_mixer_test COMMAND $<TARGET_FILE:sound_mixer_test>)
+
 add_executable(wilderness_test ./WildernessTest.c ../src/common/Wilderness.c)
 
 add_test(NAME wilderness_test COMMAND $<TARGET_FILE:wilderness_test>)

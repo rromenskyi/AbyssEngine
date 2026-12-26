@@ -36,6 +36,7 @@ typedef struct ItemKind {
     char     image[16];
     char     ground_image[16]; // Of it falling to the ground
     char     type[8];
+    int      sound;     // Number of the sound it makes, zero if there is none
     int      level;     // Of the monsters that start to leave it behind
     bool     spawnable; // May be found at random
     int      width;     // In cells

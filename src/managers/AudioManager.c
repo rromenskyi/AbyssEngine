@@ -1,7 +1,15 @@
 #include "AudioManager.h"
+#include "../audio/SoundMixer.h"
 #include "../common/AbyssConfiguration.h"
+#include "../common/FileManager.h"
 #include "../common/Logging.h"
 #include "../managers/VideoManager.h"
+
+typedef struct Sound {
+    char    *path;
+    int16_t *samples; // In the format of the audio device, NULL if the sound could not be loaded
+    size_t   count;
+} Sound;
 
 typedef struct AudioManager {
     bool                audio_available;
@@ -12,6 +20,9 @@ typedef struct AudioManager {
     AVChannelLayout     channel_layout;
     struct AudioStream *background_music;
     char               *background_music_path;
+    SoundMixer          mixer;
+    Sound              *sounds; // Everything that was played so far
+    size_t              sound_count;
     float               volume[AUDIO_SET_VOLUME_TYPE_MAX];
     float               volume_actual[AUDIO_SET_VOLUME_TYPE_MAX];
 } AudioManager;
@@ -33,6 +44,7 @@ void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
     }
 
     float volume_bgm    = audio_manager->volume_actual[AUDIO_SET_VOLUME_TYPE_MUSIC];
+    float volume_sfx    = audio_manager->volume_actual[AUDIO_SET_VOLUME_TYPE_SFX];
     float volume_master = audio_manager->volume_actual[AUDIO_SET_VOLUME_TYPE_MASTER];
 
     for (int i = 0; i < len; i += 2) {
@@ -44,6 +56,7 @@ void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
             if (manager->background_music != NULL) {
                 sample += (int32_t)((double)AudioStream_GetSample(manager->background_music) * volume_bgm);
             }
+            sample += (int32_t)((float)SoundMixer_GetSample(&manager->mixer) * volume_sfx);
         }
 
         if (sample < -32768) {
@@ -124,6 +137,11 @@ void AudioManager_DestroySingleton(void) {
         AudioStream_Destroy(&audio_manager->background_music);
     }
 
+    for (size_t i = 0; i < audio_manager->sound_count; i++) {
+        free(audio_manager->sounds[i].path);
+        free(audio_manager->sounds[i].samples);
+    }
+    free(audio_manager->sounds);
     free(audio_manager->background_music_path);
     free(audio_manager);
 }
@@ -155,6 +173,76 @@ void AudioManager_PlayMusic(const char *path, const bool loop) {
     free(audio_manager->background_music_path);
     audio_manager->background_music_path = loop ? strdup(path) : NULL;
 }
+
+// Decodes a WAV file and converts it to the format of the audio device
+static bool AudioManager__DecodeSound(Sound *sound, const uint8_t *data, size_t size) {
+    const SDL_AudioSpec *out = &audio_manager->audio_spec;
+    SDL_AudioSpec        spec;
+    Uint8               *wav = NULL;
+    Uint32               length;
+    SDL_AudioCVT         convert;
+    if (size > INT32_MAX || SDL_LoadWAV_RW(SDL_RWFromConstMem(data, (int)size), 1, &spec, &wav, &length) == NULL) {
+        return false;
+    }
+    if (SDL_BuildAudioCVT(&convert, spec.format, spec.channels, spec.freq, AUDIO_S16SYS, out->channels, out->freq) <
+            0 ||
+        length == 0 || length > (Uint32)(INT32_MAX / convert.len_mult)) {
+        SDL_FreeWAV(wav);
+        return false;
+    }
+    convert.len = (int)length;
+    convert.buf = malloc((size_t)length * (size_t)convert.len_mult);
+    FAIL_IF_NULL(convert.buf);
+    memcpy(convert.buf, wav, length);
+    SDL_FreeWAV(wav);
+    convert.len_cvt = convert.len; // Stays like this if there is nothing to convert
+    if (convert.needed && SDL_ConvertAudio(&convert) < 0) {
+        free(convert.buf);
+        return false;
+    }
+    sound->samples  = (int16_t *)convert.buf;
+    sound->count    = (size_t)convert.len_cvt / sizeof(int16_t);
+    sound->count   -= sound->count % out->channels; // Keep left and right in their places
+    return true;
+}
+
+// Sounds are loaded when they are needed for the first time
+static const Sound *AudioManager__GetSound(const char *path) {
+    for (size_t i = 0; i < audio_manager->sound_count; i++) {
+        if (strcmp(audio_manager->sounds[i].path, path) == 0) {
+            return &audio_manager->sounds[i];
+        }
+    }
+    Sound sound = {.path = strdup(path)};
+    FAIL_IF_NULL(sound.path);
+    bool loaded = false;
+    if (FileManager_FileExists(path)) {
+        size_t   size;
+        uint8_t *data = FileManager_ReadFile(path, &size);
+        loaded        = AudioManager__DecodeSound(&sound, data, size);
+        free(data);
+    }
+    if (!loaded) {
+        LOG_WARN("The sound '%s' could not be loaded", path);
+    }
+    Sound *sounds = realloc(audio_manager->sounds, (audio_manager->sound_count + 1) * sizeof(Sound));
+    FAIL_IF_NULL(sounds);
+    audio_manager->sounds                               = sounds;
+    audio_manager->sounds[audio_manager->sound_count++] = sound;
+    return &audio_manager->sounds[audio_manager->sound_count - 1];
+}
+
+void AudioManager_PlaySound(const char *path, float volume) {
+    if (!audio_manager->audio_available) {
+        return;
+    }
+    const Sound *sound = AudioManager__GetSound(path);
+    // The audio callback uses the mixer from another thread
+    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SoundMixer_Play(&audio_manager->mixer, sound->samples, sound->count, volume);
+    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+}
+
 void AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume) {
     audio_manager->volume[audio_set_volume_type]        = volume;
     audio_manager->volume_actual[audio_set_volume_type] = powf(volume, 2.0f);

@@ -17,6 +17,7 @@ void                AudioManager_InitSingleton(void);
 void                AudioManager_DestroySingleton(void);
 void                AudioManager_Update(void);
 void                AudioManager_PlayMusic(const char *path, bool loop);
+void                AudioManager_PlaySound(const char *path, float volume); // Volume from 0 to 1
 void                AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume);
 void                AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len);
 SDL_AudioSpec       AudioManager_GetAudioSpec(void);

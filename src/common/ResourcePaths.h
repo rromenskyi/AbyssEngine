@@ -59,6 +59,8 @@
 #define TABLE_ITEM_TYPES "/data/global/excel/itemtypes.txt"
 #define TABLE_TRADERS    "/data/global/excel/npc.txt"
 #define TABLE_INVENTORY  "/data/global/excel/inventory.txt"
+#define TABLE_SOUNDS     "/data/global/excel/Sounds.txt"
+#define SOUND_PATH       "/data/global/sfx/%s"
 #define TABLE_EXPERIENCE "/data/global/excel/experience.txt"
 #define TABLE_HERO_STATS "/data/global/excel/charstats.txt"
 

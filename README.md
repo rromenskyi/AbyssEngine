@@ -153,8 +153,24 @@ based on the platform:
 - Linux: `~/.config/abyss/abyss.ini`
 - MacOS: `~/Library/Application Support/abyss/abyss.ini`
 
-Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
-`TextureBlur` in the same section softens the images of the map and the characters, from `0.0` (sharp) to `1.0`. It is
-`0.75` if it is not set.
-
 Please make sure that you have copied the template file into that location, and updated it to match your system.
+
+Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
+
+### Texture blur
+
+`TextureBlur` in the `[Graphics]` section of `abyss.ini` sets how soft the map, the hero, the people and the monsters
+look. Panels, items and text always stay sharp.
+
+```ini
+[Graphics]
+TextureBlur = 0.75
+```
+
+- `0.0` is sharp, `1.0` is the softest.
+- Without this line the game uses `0.75`. An `abyss.ini` from an older version does not have it, so add it yourself.
+- Restart the game after changing it.
+
+### Volume
+
+`SfxVolume` in the `[Audio]` section sets the volume of sounds such as falling items, from `0.0` to `1.0`.

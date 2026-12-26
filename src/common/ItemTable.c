@@ -90,6 +90,7 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     snprintf(kind->image, sizeof(kind->image), "%s", DataTable_GetString(items, row, "invfile"));
     snprintf(kind->ground_image, sizeof(kind->ground_image), "%s", DataTable_GetString(items, row, "flippyfile"));
     snprintf(kind->type, sizeof(kind->type), "%s", type);
+    kind->sound     = DataTable_GetInt(items, row, "sound");
     kind->level     = DataTable_GetInt(items, row, "level");
     kind->spawnable = DataTable_GetInt(items, row, "spawnable") != 0;
 

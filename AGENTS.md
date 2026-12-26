@@ -26,6 +26,7 @@ Working:
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
 - Loot: monsters leave items and gold by the treasure classes of the game files; heroes pick them up and drop items
+- Sounds of items that fall and land on the ground, as named and set in the game files
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
 - Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
@@ -41,7 +42,7 @@ the game is left. Damage and
 defense of items count, their requirements do not. Gold can be collected and spent, but not
 put into the stash. Found items are always plain, without magic properties, and what lies on the ground is
 gone when the game is left. The amount of gold in a pile is our own approximation. Monsters come back with every new game and are never champions or uniques. All attacks are
-melee, even with bows, and fights are silent. Death costs nothing, levels give no points to spend, and mana and stamina
+melee, even with bows, and fights are silent, as is everything but music and falling items. Death costs nothing, levels give no points to spend, and mana and stamina
 are always full. The behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own
 approximations. The character, skill,
 map, quest and menu buttons only say that they are not implemented.
@@ -84,7 +85,7 @@ Update this section and "Current state" when a milestone lands.
 | `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, shops, pathfinding and walking, wilderness generator, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
-| `src/audio`     | Audio streams                                                 |
+| `src/audio`     | Audio streams and the mixer for short sounds                  |
 | `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population, monsters and loot |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
