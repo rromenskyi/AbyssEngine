@@ -55,18 +55,8 @@ ones we know are listed in `src/drawing/Population.c`.
 
 ## Roadmap
 
-A rough order, not a contract:
-
-1. Load game data tables, map tiles (DT1) and map layouts (DS1) (done)
-2. Render the Act I town with a camera (done, animated tiles are missing)
-3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
-4. In-game UI: health and mana, inventory (done), character and skill panels
-5. Monsters, combat, skills, experience and death (skills, thrown weapons and most sounds are missing)
-6. Items, loot, vendors and the stash (magic items, repairs and gambling are missing)
-7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor and the Den of Evil are done)
-8. All five acts, difficulty levels and complete hero saves
-
-Update this section and "Current state" when a milestone lands.
+The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something lands, tick it off there and update
+"Current state" above.
 
 ## Hard rules
 

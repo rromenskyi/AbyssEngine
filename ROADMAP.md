@@ -1,0 +1,112 @@
+# Roadmap
+
+The goal is the complete game: Diablo II + Lord of Destruction, from the main menu through all five acts.
+See [AGENTS.md](AGENTS.md) for the rules of the project and the details of what works today.
+
+The order is a plan, not a contract. Each milestone ends with something that can be played, and is done when
+everything under "Done when" can be done in the running game.
+
+## Done
+
+- [x] Main menu, hero creation, hero list and saves
+- [x] Act I town with its people, animals and objects
+- [x] Walking, running, collision and pathfinding
+- [x] Control panel, inventory, belt and stash
+- [x] Blood Moor and Den of Evil, generated for each hero
+- [x] Monsters, melee combat, bows and crossbows, experience and levels
+- [x] Loot, gold and trading
+- [x] Equipment shown on the hero, town portals
+
+## M1: The first quest
+
+The first complete piece of the game, from accepting a quest to its reward.
+
+- [ ] Read names and texts from the string tables of the game
+- [ ] Talking to people: a menu with talk and trade, texts and speech
+- [ ] Quest states, saved with the hero, and the quest panel
+- [ ] The Den of Evil quest with Corpsefire and the counter of remaining monsters
+- [ ] Unique monsters and champions
+
+**Done when** Akara gives the quest, the cave can be cleared, and she gives the reward, also after a restart.
+
+## M2: Growing heroes
+
+Levels start to matter, and classes start to play differently.
+
+- [ ] Character panel with strength, dexterity, vitality and energy, and points to spend
+- [ ] Mana and stamina that are used up and come back, and the potions for them
+- [ ] Requirements of items
+- [ ] Skill panel, skill points and skills on the left and right mouse button
+- [ ] The first working skills of each class
+- [ ] Fallen shamans that cast and raise the dead
+- [ ] Thrown weapons, and two weapons for barbarians and assassins
+
+**Done when** two heroes of different classes, built differently, fight differently.
+
+## M3: Items worth finding
+
+- [ ] Magic and rare items with random properties that count in combat
+- [ ] Identifying items
+- [ ] Set and unique items
+- [ ] Sockets, gems and runes
+- [ ] Durability, repairs and gambling
+- [ ] Gold in the stash, and the cost of death
+
+**Done when** a magic item can be found, identified, worn and felt in a fight.
+
+## M4: All of Act I
+
+- [ ] Cold Plains, Stony Field, Dark Wood, Black Marsh and Tamoe Highland
+- [ ] Caves, crypts, the Tower, the Monastery, the Jail, the Cathedral and the Catacombs
+- [ ] Waypoints and the automap
+- [ ] All six quests, with Cain, Tristram, Blood Raven, the Countess and the Smith
+- [ ] The remaining monsters of the act
+- [ ] Hirelings
+- [ ] Andariel, and the journey to the east
+
+**Done when** a new hero can play from the first step in the town to the death of Andariel.
+
+## M5: Acts II to V
+
+One act at a time, each with its town, areas, monsters, quests and boss.
+
+- [ ] Act II: Lut Gholein, the desert, the tombs, Duriel, and the Horadric Cube
+- [ ] Act III: Kurast, the jungle, Mephisto
+- [ ] Act IV: the Pandemonium Fortress, Diablo
+- [ ] Act V: Harrogath, Mount Arreat, Baal
+- [ ] The remaining skills of all seven classes
+
+**Done when** the whole story can be played with every class.
+
+## M6: The complete game
+
+- [ ] Nightmare and Hell, with resistances and immunities
+- [ ] Runewords, the recipes of the cube, charms and jewels
+- [ ] Options menu, key bindings, and the videos between the acts
+- [ ] Balance, and long play sessions without crashes
+- [ ] Ready-made builds for Windows, macOS and Linux
+
+## Alongside the milestones
+
+To be picked up when a milestone touches them.
+
+- [ ] Sounds of hits, monsters, potions, portals and buttons
+- [ ] Animated tiles
+- [ ] Darkness and light
+- [ ] Rogues that look around instead of facing the same way
+- [ ] Split `src/scenes/SceneGame.c` and `src/drawing/GamePanels.c`, best before M1 adds dialogs and panels
+- [ ] Fix the undefined shift in `src/util/Crypto.c`
+- [ ] Build regularly on Windows and Linux; recent work was only tested on macOS
+
+## Known risks
+
+- **Behavior is not in the game files.** Monsters, quests, skills and level generation are written from observation,
+  so they will take most of the work and will differ from the original.
+- **Skills are many.** There are 210 of them. Shared building blocks, such as missiles, auras and summons, have to
+  come before single skills.
+- **Saves change with every milestone.** Older heroes should keep loading, so each change of the format needs a test.
+
+## Not planned
+
+- Multiplayer
+- Compatibility with original save files

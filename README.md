@@ -7,6 +7,8 @@ extended.
 This is **not** a reverse-engineering project, and no original code from the game is used. It will also not be
 compaible with the original game's save files or multiplayer systems.
 
+What works and what comes next is listed in the [roadmap](ROADMAP.md).
+
 Before running the engine, make sure it is [configured](#configuration) properly.
 
 You can hang out with the developers and other community members on `#AbyssEngine` at `irc.libera.chat`.
