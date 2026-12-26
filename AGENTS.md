@@ -22,9 +22,12 @@ Working:
 - The Act I town, drawn from the user's own game files
 - An animated hero (COF/DCC) that walks and runs around the town, with collision and pathfinding
 - The people, animals and objects of the Act I town; they walk around and show their names, nothing more
+- The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 
-Not implemented: everything beyond walking. Nobody can be talked to, the stash and the waypoint do nothing, the hero
-always wears light armor and carries no weapon, and animated tiles stand still.
+Not implemented: nobody can be talked to, the waypoint does nothing and animated tiles stand still. Items can be moved
+around and equipped, but not used, dropped, bought or sold. They have no stats or requirements, there is no gold, and
+the image of the hero does not change with the equipment. Life, mana and stamina are always full. The character, skill,
+map, quest and menu buttons only say that they are not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
 and has to be written from observation. The numbers of the things on a map are not explained by the files either; the
@@ -37,9 +40,9 @@ A rough order, not a contract:
 1. Load game data tables, map tiles (DT1) and map layouts (DS1) (done)
 2. Render the Act I town with a camera (done, animated tiles are missing)
 3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
-4. In-game UI: health and mana, inventory, character and skill panels
+4. In-game UI: health and mana, inventory (done), character and skill panels
 5. Monsters, combat, skills, experience and death
-6. Items, loot, vendors and the stash
+6. Items, loot, vendors and the stash (the stash is done)
 7. NPCs, dialogs, quests, waypoints and generated levels
 8. All five acts, difficulty levels and complete hero saves
 
@@ -61,11 +64,11 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, pathfinding and walking, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, pathfinding and walking, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams                                                 |
-| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, characters, level maps and their population |
+| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps and their population |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
 | `tests`         | Unit tests run by CTest                                       |

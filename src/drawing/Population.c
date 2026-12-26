@@ -8,9 +8,10 @@
 #include <math.h>
 #include <stdlib.h>
 
-#define MIN_PAUSE     2000 // Milliseconds
-#define PAUSE_RANGE   5000
-#define WANDER_RADIUS 4 // Subtiles
+#define MIN_PAUSE      2000 // Milliseconds
+#define PAUSE_RANGE    5000
+#define STASH_TABLE_ID 267
+#define WANDER_RADIUS  4 // Subtiles
 
 typedef struct CharacterKind {
     int         act;
@@ -21,11 +22,12 @@ typedef struct CharacterKind {
 } CharacterKind;
 
 typedef struct ObjectKind {
-    int      act;
-    uint32_t id;       // In the map
-    int      table_id; // In the object table
-    int      mode;
-    bool     flat;
+    int         act;
+    uint32_t    id;       // In the map
+    int         table_id; // In the object table
+    int         mode;
+    bool        flat;
+    const char *name; // Shown to the player, NULL if it cannot be used
 } ObjectKind;
 
 // TODO: Read the names from the string tables of the game
@@ -45,12 +47,12 @@ enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED
 static const char *object_mode_tokens[] = {"nu", "op", "on"};
 
 static const ObjectKind object_kinds[] = {
-    {1, 1,   37,  OBJECT_MODE_OPENED,  false}, // Torch
-    {1, 2,   39,  OBJECT_MODE_OPENED,  false}, // Bonfire
-    {1, 3,   35,  OBJECT_MODE_NEUTRAL, false}, // Banners
-    {1, 4,   36,  OBJECT_MODE_NEUTRAL, false}, //
-    {1, 52,  119, OBJECT_MODE_OPENED,  true }, // Waypoint
-    {1, 102, 267, OBJECT_MODE_NEUTRAL, false}  // Stash
+    {1, 1,   37,             OBJECT_MODE_OPENED,  false, NULL   }, // Torch
+    {1, 2,   39,             OBJECT_MODE_OPENED,  false, NULL   }, // Bonfire
+    {1, 3,   35,             OBJECT_MODE_NEUTRAL, false, NULL   }, // Banners
+    {1, 4,   36,             OBJECT_MODE_NEUTRAL, false, NULL   }, //
+    {1, 52,  119,            OBJECT_MODE_OPENED,  true,  NULL   }, // Waypoint
+    {1, 102, STASH_TABLE_ID, OBJECT_MODE_NEUTRAL, false, "Stash"}  // Stash
 };
 
 typedef struct Entity {
@@ -65,6 +67,7 @@ typedef struct Entity {
     int              offset_x;
     int              offset_y;
     bool             flat;
+    bool             stash;
 } Entity;
 
 struct Population {
@@ -146,7 +149,9 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     }
 
     entity->kind      = kind;
+    entity->name      = kind->name;
     entity->flat      = kind->flat;
+    entity->stash     = kind->table_id == STASH_TABLE_ID;
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
     entity->character = Population__FindImages(population, kind);
@@ -274,9 +279,9 @@ void Population_GetMapObjects(Population *population, MapObject *result) {
     }
 }
 
-const char *Population_FindName(Population *population, int world_x, int world_y, int *name_x, int *name_y) {
-    const char *result = NULL;
-    double      depth  = 0;
+int Population_FindAt(Population *population, int world_x, int world_y, int *name_x, int *name_y) {
+    int    result = NOBODY;
+    double depth  = 0;
     for (size_t i = 0; i < population->count; i++) {
         const Entity *entity = &population->entities[i];
         double        x;
@@ -290,12 +295,21 @@ const char *Population_FindName(Population *population, int world_x, int world_y
         const SDL_Point point   = {world_x, world_y};
         bounds.x               += (int)floor(x);
         bounds.y               += (int)floor(y);
-        if (SDL_PointInRect(&point, &bounds) && (result == NULL || y > depth)) {
-            result  = entity->name;
+        if (SDL_PointInRect(&point, &bounds) && (result == NOBODY || y > depth)) {
+            result  = (int)i;
             depth   = y;
             *name_x = bounds.x + (bounds.w / 2);
             *name_y = bounds.y;
         }
     }
     return result;
+}
+
+const char *Population_GetName(const Population *population, int index) { return population->entities[index].name; }
+
+bool Population_IsStash(const Population *population, int index) { return population->entities[index].stash; }
+
+PathPoint Population_GetSubtile(const Population *population, int index) {
+    const Walker *walker = &population->entities[index].walker;
+    return (PathPoint){(int)floor(walker->x), (int)floor(walker->y)};
 }

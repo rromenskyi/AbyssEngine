@@ -8,6 +8,9 @@
 #define HERO_NAME_MIN_LENGTH 2
 #define HERO_NAME_MAX_LENGTH 15
 #define HERO_LEVEL_MAX       99
+#define HERO_ITEMS_MAX       128
+
+#define HERO_ITEM_CODE_MAX_LENGTH 4
 
 typedef enum HeroClass {
     HERO_CLASS_AMAZON,
@@ -20,11 +23,31 @@ typedef enum HeroClass {
     HERO_CLASS_COUNT
 } HeroClass;
 
+typedef enum ItemPlace {
+    ITEM_PLACE_HAND,
+    ITEM_PLACE_BACKPACK,
+    ITEM_PLACE_STASH,
+    ITEM_PLACE_BELT,
+    ITEM_PLACE_EQUIPMENT,
+    ITEM_PLACE_COUNT
+} ItemPlace;
+
+typedef struct HeroItem {
+    char      code[HERO_ITEM_CODE_MAX_LENGTH + 1]; // Its name in the item tables of the game
+    ItemPlace place;
+    int       x;
+    int       y;
+    int       quantity;
+} HeroItem;
+
 typedef struct HeroSave {
     char      name[HERO_NAME_MAX_LENGTH + 1];
     HeroClass hero_class;
     int       level;
-    int64_t   modified; // Time of the last save, filled in by HeroSave_List
+    int64_t   modified;  // Time of the last save, filled in by HeroSave_List
+    bool      has_items; // False until the hero got the first equipment
+    int       item_count;
+    HeroItem  items[HERO_ITEMS_MAX];
 } HeroSave;
 
 typedef enum HeroSaveResult { HERO_SAVE_OK, HERO_SAVE_INVALID, HERO_SAVE_EXISTS, HERO_SAVE_IO_ERROR } HeroSaveResult;
@@ -40,6 +63,7 @@ bool HeroSave_IsNameValid(const char *name);
 
 // Stores a new hero. Never overwrites an existing one; names are compared case insensitively.
 HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class);
+HeroSaveResult HeroSave_Save(const HeroSave *hero); // Overwrites the stored hero
 HeroSaveResult HeroSave_Delete(const char *name);
 
 // Returns the stored heroes, most recently saved first. Unreadable files are skipped. Free the result with free().

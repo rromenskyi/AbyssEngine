@@ -78,6 +78,8 @@ void DataTable_Destroy(DataTable **table) {
     *table = NULL;
 }
 
+int DataTable_GetRowCount(const DataTable *table) { return table->rows; }
+
 const char *DataTable_GetString(const DataTable *table, int row, const char *column) {
     if (row < 0 || row >= table->rows) {
         return "";

@@ -55,7 +55,33 @@ int main(void) {
     assert(strcmp(heroes[0].name, "Bob") == 0);
     assert(heroes[0].hero_class == HERO_CLASS_DRUID);
     assert(heroes[0].level == 1);
+
+    // Items survive a round trip
+    assert(!heroes[0].has_items);
+    HeroSave hero   = heroes[0];
+    hero.has_items  = true;
+    hero.item_count = 2;
+    hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
+    hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
+    assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
     free(heroes);
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].has_items && heroes[0].item_count == 2);
+    for (int i = 0; i < 2; i++) {
+        const HeroItem *item = &heroes[0].items[i];
+        assert(strcmp(item->code, hero.items[i].code) == 0 && item->place == hero.items[i].place);
+        assert(item->x == hero.items[i].x && item->y == hero.items[i].y && item->quantity == hero.items[i].quantity);
+    }
+    free(heroes);
+
+    // Files with missing or broken items are invalid
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nitems=1\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero",
+               "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nitems=1\nitem=hp1 nowhere 0 0 0\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
+    assert(count_heroes() == 1);
 
     // Invalid files are skipped
     write_file(TEST_DIRECTORY "/broken.hero", "garbage\n");

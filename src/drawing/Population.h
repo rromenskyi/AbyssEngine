@@ -3,6 +3,8 @@
 
 #include "LevelMap.h"
 
+#define NOBODY (-1)
+
 // The people, animals and objects that belong to a level
 typedef struct Population Population;
 
@@ -13,7 +15,11 @@ void        Population_Update(Population *population, uint64_t delta);
 size_t      Population_GetCount(const Population *population);
 void        Population_GetMapObjects(Population *population, MapObject *result); // Has room for all of them
 
-// Returns the name of whoever is at a world position, or NULL. Also stores where to put the name.
-const char *Population_FindName(Population *population, int world_x, int world_y, int *name_x, int *name_y);
+// Returns the index of whoever or whatever with a name is at a world position, or NOBODY. Also stores where to put the
+// name.
+int         Population_FindAt(Population *population, int world_x, int world_y, int *name_x, int *name_y);
+const char *Population_GetName(const Population *population, int index);
+bool        Population_IsStash(const Population *population, int index);
+PathPoint   Population_GetSubtile(const Population *population, int index);
 
 #endif // ABYSS_POPULATION_H

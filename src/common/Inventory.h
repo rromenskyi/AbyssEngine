@@ -1,0 +1,67 @@
+#ifndef ABYSS_INVENTORY_H
+#define ABYSS_INVENTORY_H
+
+#include "HeroSave.h"
+
+#define NO_ITEM          (-1)
+#define BACKPACK_COLUMNS 10
+#define BACKPACK_ROWS    4
+#define STASH_COLUMNS    6
+#define STASH_ROWS       8
+#define BELT_COLUMNS     4
+
+typedef enum EquipmentSlot {
+    EQUIPMENT_SLOT_HEAD,
+    EQUIPMENT_SLOT_NECK,
+    EQUIPMENT_SLOT_TORSO,
+    EQUIPMENT_SLOT_RIGHT_ARM,
+    EQUIPMENT_SLOT_LEFT_ARM,
+    EQUIPMENT_SLOT_RIGHT_HAND,
+    EQUIPMENT_SLOT_LEFT_HAND,
+    EQUIPMENT_SLOT_BELT,
+    EQUIPMENT_SLOT_FEET,
+    EQUIPMENT_SLOT_GLOVES,
+    EQUIPMENT_SLOT_COUNT
+} EquipmentSlot;
+
+// What all items with the same code have in common
+typedef struct ItemKind {
+    char     code[HERO_ITEM_CODE_MAX_LENGTH + 1];
+    char     name[48];
+    char     image[16];
+    int      width; // In cells
+    int      height;
+    int      stack_size; // Of new items, zero if they have no quantity
+    unsigned slots;      // One bit for each equipment slot it fits into
+    bool     weapon;
+    bool     two_handed;
+    bool     quiver;
+    bool     beltable;
+    bool     prefers_belt;
+} ItemKind;
+
+typedef struct InventoryItem {
+    const ItemKind *kind;
+    HeroItem        saved; // Its position and quantity
+} InventoryItem;
+
+// Everything a hero owns. Start with an empty (zeroed) one.
+typedef struct Inventory {
+    InventoryItem items[HERO_ITEMS_MAX];
+    int           count;
+} Inventory;
+
+// These return the index of an item or NO_ITEM. For equipment, x is the slot.
+int Inventory_FindAt(const Inventory *inventory, ItemPlace place, int x, int y);
+int Inventory_FindHeld(const Inventory *inventory);
+
+// Puts an item into the hand, which has to be empty
+bool Inventory_PickUp(Inventory *inventory, int index);
+
+// Puts the item in the hand somewhere. If a single item is in the way, it ends up in the hand.
+bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y);
+
+// Adds an item at the given position, or anywhere if that is not possible. Returns false if there is no room.
+bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
+
+#endif // ABYSS_INVENTORY_H

@@ -50,6 +50,29 @@
 #define TABLE_OBJECTS             "/data/global/excel/Objects.txt"
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
 
+// -- Items and heroes
+#define ITEM_IMAGE_PATH  "/data/global/items/%s.dc6"
+#define TABLE_WEAPONS    "/data/global/excel/weapons.txt"
+#define TABLE_ARMOR      "/data/global/excel/armor.txt"
+#define TABLE_MISC_ITEMS "/data/global/excel/misc.txt"
+#define TABLE_ITEM_TYPES "/data/global/excel/itemtypes.txt"
+#define TABLE_INVENTORY  "/data/global/excel/inventory.txt"
+#define TABLE_HERO_STATS "/data/global/excel/charstats.txt"
+
+// -- Game Panels
+#define PANEL_CONTROL       "/data/global/ui/PANEL/800ctrlpnl7.dc6"
+#define PANEL_GLOBES        "/data/global/ui/PANEL/hlthmana.dc6"
+#define PANEL_GLOBE_OVERLAP "/data/global/ui/PANEL/overlap.dc6"
+#define PANEL_INVENTORY     "/data/global/ui/PANEL/invchar6.dc6"
+#define PANEL_STASH         "/data/global/ui/PANEL/TradeStash.dc6"
+#define PANEL_BORDER        "/data/global/ui/PANEL/800borderframe.dc6"
+#define PANEL_BUTTONS       "/data/global/ui/PANEL/buysellbtn.dc6"
+#define PANEL_RUN_BUTTON    "/data/global/ui/PANEL/runbutton.dc6"
+#define PANEL_MENU_BUTTON   "/data/global/ui/PANEL/menubutton.dc6"
+#define PANEL_MINI          "/data/global/ui/PANEL/minipanel_s.dc6"
+#define PANEL_MINI_BUTTONS  "/data/global/ui/PANEL/minipanelbtn.dc6"
+#define PANEL_SKILL_ICONS   "/data/global/ui/SPELLS/Skillicon.dc6"
+
 // -- Palettes
 #define PALETTE_PATH       "/data/global/Palette/%s/pal.dat"
 #define PALETTE_ACT_1      "act1"

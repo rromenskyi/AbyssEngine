@@ -109,6 +109,11 @@ void Sprite_Destroy(Sprite **sprite) {
 
 uint32_t Sprite_GetFrameCount(const Sprite *sprite) { return sprite->frame_count; }
 
+void Sprite_GetFrameSize(const Sprite *sprite, uint8_t frame_index, int *width, int *height) {
+    *width  = (int)sprite->frames[frame_index].width;
+    *height = (int)sprite->frames[frame_index].height;
+}
+
 void Sprite_Draw(const Sprite *sprite, uint8_t frame_index, int x, int y) {
     const SpriteFrame *frame = &sprite->frames[frame_index];
 

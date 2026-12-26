@@ -39,6 +39,11 @@ static const char *const hero_class_names[HERO_CLASS_COUNT] = {
     [HERO_CLASS_DRUID] = "Druid",
 };
 
+static const char *const item_place_names[ITEM_PLACE_COUNT] = {
+    [ITEM_PLACE_HAND] = "hand", [ITEM_PLACE_BACKPACK] = "backpack",   [ITEM_PLACE_STASH] = "stash",
+    [ITEM_PLACE_BELT] = "belt", [ITEM_PLACE_EQUIPMENT] = "equipment",
+};
+
 static char save_directory[MAX_DIRECTORY_LEN];
 
 const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
@@ -86,6 +91,48 @@ static bool HeroSave__CreateDirectory(void) {
 #endif
 }
 
+static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
+    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\n", hero->name, HeroClass_GetName(hero->hero_class),
+            hero->level);
+    if (hero->has_items) {
+        fprintf(file, "items=%d\n", hero->item_count);
+        for (int i = 0; i < hero->item_count; i++) {
+            const HeroItem *item = &hero->items[i];
+            fprintf(file, "item=%s %s %d %d %d\n", item->code, item_place_names[item->place], item->x, item->y,
+                    item->quantity);
+        }
+    }
+    const bool written = ferror(file) == 0;
+    return fclose(file) == 0 && written;
+}
+
+HeroSaveResult HeroSave_Save(const HeroSave *hero) {
+    if (!HeroSave_IsNameValid(hero->name) || (int)hero->hero_class < 0 || hero->hero_class >= HERO_CLASS_COUNT ||
+        hero->item_count < 0 || hero->item_count > HERO_ITEMS_MAX) {
+        return HERO_SAVE_INVALID;
+    }
+    char file_name[64];
+    char path[MAX_PATH_LEN];
+    char new_path[MAX_PATH_LEN + 4];
+    HeroSave__GetFileName(hero->name, file_name, sizeof(file_name));
+    HeroSave__GetPath(file_name, path, sizeof(path));
+    snprintf(new_path, sizeof(new_path), "%s.new", path);
+
+    // Keep the old file until the new one is complete
+    FILE *file = fopen(new_path, "w");
+    if (file == NULL) {
+        return HERO_SAVE_IO_ERROR;
+    }
+    if (!HeroSave__Write(file, hero)) {
+        remove(new_path);
+        return HERO_SAVE_IO_ERROR;
+    }
+#ifdef _WIN32
+    remove(path); // Files cannot be renamed to an existing name
+#endif
+    return rename(new_path, path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+}
+
 HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class) {
     if (!HeroSave_IsNameValid(name) || (int)hero_class < 0 || hero_class >= HERO_CLASS_COUNT) {
         return HERO_SAVE_INVALID;
@@ -105,10 +152,11 @@ HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class) {
         return errno == EEXIST ? HERO_SAVE_EXISTS : HERO_SAVE_IO_ERROR;
     }
 
-    const bool written =
-        fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\n", name, HeroClass_GetName(hero_class), 1) > 0;
-    const bool closed = fclose(file) == 0;
-    if (!written || !closed) {
+    HeroSave hero = {0};
+    snprintf(hero.name, sizeof(hero.name), "%s", name);
+    hero.hero_class = hero_class;
+    hero.level      = 1;
+    if (!HeroSave__Write(file, &hero)) {
         remove(path);
         return HERO_SAVE_IO_ERROR;
     }
@@ -127,6 +175,24 @@ HeroSaveResult HeroSave_Delete(const char *name) {
     return remove(path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
 }
 
+static bool HeroSave__ParseItem(const char *text, HeroSave *hero) {
+    HeroItem item = {0};
+    char     place[16];
+    char     rest;
+    if (hero->item_count >= HERO_ITEMS_MAX ||
+        sscanf(text, "%4s %15s %d %d %d %c", item.code, place, &item.x, &item.y, &item.quantity, &rest) != 5) {
+        return false;
+    }
+    for (int i = 0; i < ITEM_PLACE_COUNT; i++) {
+        if (strcmp(place, item_place_names[i]) == 0) {
+            item.place                      = (ItemPlace)i;
+            hero->items[hero->item_count++] = item;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
     char        path[MAX_PATH_LEN];
     struct stat info;
@@ -141,6 +207,7 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
     hero->hero_class = HERO_CLASS_COUNT;
     hero->modified   = stat(path, &info) == 0 ? (int64_t)info.st_mtime : 0;
 
+    long saved_items = 0;
     char line[256];
     bool valid = fgets(line, sizeof(line), file) != NULL;
     if (valid) {
@@ -168,8 +235,14 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "level") == 0) {
             const long level = strtol(value, NULL, 10);
             hero->level      = level >= 1 && level <= HERO_LEVEL_MAX ? (int)level : 0;
+        } else if (strcmp(line, "items") == 0) {
+            hero->has_items = true;
+            saved_items     = strtol(value, NULL, 10);
+        } else if (strcmp(line, "item") == 0) {
+            valid = HeroSave__ParseItem(value, hero);
         }
     }
+    valid = valid && saved_items == hero->item_count;
     fclose(file);
 
     // Heroes are looked up by name, so a renamed file could not be deleted later on

@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../common/Walker.h"
 #include "../drawing/Character.h"
+#include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
 #include "../drawing/Population.h"
@@ -16,21 +17,26 @@
 #define VIEW_HEIGHT 600
 #define WALK_SPEED  7 // Subtiles per second
 #define RUN_SPEED   11
+#define STASH_RANGE 3 // Subtiles
 
 typedef struct SceneGame {
     LevelMap   *map;
     Population *population;
     MapObject  *objects; // The population and the hero, sorted by depth
     Character  *hero;
+    GamePanels *panels;
     Label      *level_label;
     Label      *help_label;
     Label      *name_label;
-    const char *shown_name; // Of whoever is below the mouse, or NULL
-    int         name_x;     // In the world
+    int         hovered; // Whoever is below the mouse, or NOBODY
+    int         named;   // Whoever the name label is for, or NOBODY
+    int         visited; // The stash the hero is walking to, or NOBODY
+    int         name_x;  // In the world
     int         name_y;
-    Walker      walker; // The hero, in subtiles
-    PathPoint   target; // The subtile the current path was made for
-    bool        running;
+    Walker      walker;    // The hero, in subtiles
+    PathPoint   target;    // The subtile the current path was made for
+    bool        following; // The hero walks to the mouse until the button is released
+    bool        mouse_was_down;
     bool        escape_was_down;
     bool        run_was_down;
 } SceneGame;
@@ -77,11 +83,15 @@ void *Game_Create(void) {
     FAIL_IF_NULL(result);
     result->escape_was_down = true;
     result->run_was_down    = true;
+    result->mouse_was_down  = true;
+    result->hovered         = NOBODY;
+    result->named           = NOBODY;
+    result->visited         = NOBODY;
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
     result->help_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
-    Label_SetAlignment(result->help_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
+    Label_SetAlignment(result->help_label, LABEL_ALIGN_BEGIN, LABEL_ALIGN_BEGIN);
 
     result->name_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->name_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
@@ -99,18 +109,20 @@ void *Game_Create(void) {
     FAIL_IF_NULL(result->objects);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     Label_SetText(result->level_label, LevelMap_GetName(result->map));
-    Label_SetText(result->help_label, "Left mouse button: move. R: walk or run. Esc: exit");
+    Label_SetText(result->help_label, "I: inventory. R: walk or run. Esc: exit");
+
+    result->panels = GamePanels_Create(&current_hero, PALETTE_ACT_1);
 
     AudioManager_PlayMusic(MUSIC_ACT1_TOWN1, true);
     return result;
 }
 
-// Returns the world position of the top left corner of the view, the hero is in the center
+// Returns the world position of the top left corner of the view, the hero is in the center of its visible part
 static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
     double world_x;
     double world_y;
     LevelMap_SubtileToWorld(scene->walker.x, scene->walker.y, &world_x, &world_y);
-    *x = (int)floor(world_x) - (VIEW_WIDTH / 2);
+    *x = (int)floor(world_x) - GamePanels_GetViewCenter(scene->panels);
     *y = (int)floor(world_y) - (VIEW_HEIGHT / 2);
 }
 
@@ -135,12 +147,15 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count + 1, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count + 1);
-        if (scene->shown_name != NULL) {
+        if (scene->hovered != NOBODY) {
             Label_Draw(scene->name_label, scene->name_x - x, scene->name_y - y - 5);
         }
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
-    Label_Draw(scene->help_label, VIEW_WIDTH / 2, VIEW_HEIGHT - 25);
+    Label_Draw(scene->help_label, 10, 10);
+    if (scene->panels != NULL) {
+        GamePanels_Draw(scene->panels);
+    }
 }
 
 static void Game__WalkToMouse(SceneGame *scene) {
@@ -163,19 +178,69 @@ static void Game__WalkToMouse(SceneGame *scene) {
     scene->target = target;
 }
 
-static void Game__UpdateName(SceneGame *scene) {
+static void Game__UpdateHovered(SceneGame *scene) {
     int mouse_x;
     int mouse_y;
     int camera_x;
     int camera_y;
+    if (GamePanels_IsMouseOver(scene->panels)) {
+        scene->hovered = NOBODY;
+        return;
+    }
     InputManager_GetMousePosition(&mouse_x, &mouse_y);
     Game__GetCamera(scene, &camera_x, &camera_y);
-    const char *name =
-        Population_FindName(scene->population, camera_x + mouse_x, camera_y + mouse_y, &scene->name_x, &scene->name_y);
-    if (name != NULL && name != scene->shown_name) {
-        Label_SetText(scene->name_label, name);
+    scene->hovered =
+        Population_FindAt(scene->population, camera_x + mouse_x, camera_y + mouse_y, &scene->name_x, &scene->name_y);
+    if (scene->hovered != NOBODY && scene->hovered != scene->named) {
+        Label_SetText(scene->name_label, Population_GetName(scene->population, scene->hovered));
+        scene->named = scene->hovered;
     }
-    scene->shown_name = name;
+}
+
+static void Game__VisitStash(SceneGame *scene, int index) {
+    const PathGrid grid = LevelMap_GetCollision(scene->map);
+    scene->target       = Population_GetSubtile(scene->population, index);
+    scene->visited      = index;
+    Walker_GoTo(&scene->walker, &grid, scene->target);
+}
+
+// Opens the stash as soon as the hero is close to it
+static void Game__UpdateVisit(SceneGame *scene) {
+    if (scene->visited == NOBODY) {
+        return;
+    }
+    const PathPoint stash    = Population_GetSubtile(scene->population, scene->visited);
+    const double    x        = stash.x + 0.5 - scene->walker.x;
+    const double    y        = stash.y + 0.5 - scene->walker.y;
+    const bool      in_range = (x * x) + (y * y) <= STASH_RANGE * STASH_RANGE;
+    if (in_range) {
+        Walker_Stop(&scene->walker);
+        Character_LookAt(scene->hero, x, y);
+        GamePanels_OpenStash(scene->panels);
+    }
+    if (in_range || scene->walker.path == NULL) {
+        scene->visited = NOBODY;
+        scene->target  = (PathPoint){-1, -1}; // The hero did not get there, so allow the same target again
+    }
+}
+
+static void Game__UpdateMouse(SceneGame *scene) {
+    bool mouse_down;
+    InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
+    if (mouse_down && !scene->mouse_was_down && !GamePanels_IsMouseOver(scene->panels)) {
+        Game__UpdateHovered(scene);
+        scene->visited = NOBODY;
+        if (scene->hovered != NOBODY && Population_IsStash(scene->population, scene->hovered)) {
+            Game__VisitStash(scene, scene->hovered);
+        } else {
+            scene->following = true;
+        }
+    }
+    scene->mouse_was_down  = mouse_down;
+    scene->following      &= mouse_down;
+    if (scene->following) {
+        Game__WalkToMouse(scene);
+    }
 }
 
 void Game_Update(void *scene_ref, uint64_t delta) {
@@ -184,7 +249,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
     const bool escape_hit  = escape_down && !scene->escape_was_down;
     scene->escape_was_down = escape_down;
-    if (escape_hit) {
+    if (escape_hit && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         Scene_Set(SCENE_REF(HeroList));
         return;
     }
@@ -194,28 +259,28 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 
     const bool run_down = InputManager_IsKeyPressed(SDL_SCANCODE_R);
     if (run_down && !scene->run_was_down) {
-        scene->running = !scene->running;
+        GamePanels_ToggleRunning(scene->panels);
     }
     scene->run_was_down = run_down;
 
-    bool mouse_down;
-    InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
-    if (mouse_down) {
-        Game__WalkToMouse(scene);
-    }
+    // A click that closes a panel is not meant for the map behind it, so look at the map first
+    Game__UpdateMouse(scene);
+    GamePanels_Update(scene->panels, delta);
+    const bool running = GamePanels_IsRunning(scene->panels);
 
     // Limit the step, the first frame after loading may take long
     const uint64_t step   = SDL_min(delta, 100);
     double         move_x = 0;
     double         move_y = 0;
-    Walker_Move(&scene->walker, (scene->running ? RUN_SPEED : WALK_SPEED) * (double)step / 1000.0, &move_x, &move_y);
+    Walker_Move(&scene->walker, (running ? RUN_SPEED : WALK_SPEED) * (double)step / 1000.0, &move_x, &move_y);
     Character_LookAt(scene->hero, move_x, move_y);
     Population_Update(scene->population, step);
-    Game__UpdateName(scene);
+    Game__UpdateVisit(scene);
+    Game__UpdateHovered(scene);
 
     CharacterMode mode = CHARACTER_MODE_NEUTRAL;
     if (scene->walker.path != NULL) {
-        mode = scene->running ? CHARACTER_MODE_RUN : CHARACTER_MODE_WALK;
+        mode = running ? CHARACTER_MODE_RUN : CHARACTER_MODE_WALK;
     }
     Character_SetMode(scene->hero, mode);
     Character_Update(scene->hero, step);
@@ -224,6 +289,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
+    GamePanels_Destroy(&scene->panels);
     Walker_Stop(&scene->walker);
     Population_Destroy(&scene->population);
     free(scene->objects);

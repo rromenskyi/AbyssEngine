@@ -4,6 +4,9 @@ target_sources(${PROJECT_NAME}
         FileManager.c FileManager.h
         Globals.c Globals.h
         HeroSave.c HeroSave.h
+        HeroTable.c HeroTable.h
+        Inventory.c Inventory.h
+        ItemTable.c ItemTable.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         MpqStream.c MpqStream.h

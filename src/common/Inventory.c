@@ -1,0 +1,147 @@
+#include "Inventory.h"
+
+static const int place_columns[ITEM_PLACE_COUNT] = {
+    [ITEM_PLACE_HAND]      = 1,
+    [ITEM_PLACE_BACKPACK]  = BACKPACK_COLUMNS,
+    [ITEM_PLACE_STASH]     = STASH_COLUMNS,
+    [ITEM_PLACE_BELT]      = BELT_COLUMNS,
+    [ITEM_PLACE_EQUIPMENT] = EQUIPMENT_SLOT_COUNT,
+};
+static const int place_rows[ITEM_PLACE_COUNT] = {
+    [ITEM_PLACE_HAND] = 1,           [ITEM_PLACE_BACKPACK] = BACKPACK_ROWS,
+    [ITEM_PLACE_STASH] = STASH_ROWS, [ITEM_PLACE_BELT] = 1,
+    [ITEM_PLACE_EQUIPMENT] = 1,
+};
+
+static bool Inventory__IsGrid(ItemPlace place) { return place == ITEM_PLACE_BACKPACK || place == ITEM_PLACE_STASH; }
+
+static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y) {
+    const int width  = Inventory__IsGrid(place) ? kind->width : 1;
+    const int height = Inventory__IsGrid(place) ? kind->height : 1;
+    if (x < 0 || y < 0 || x > place_columns[place] - width || y > place_rows[place] - height) {
+        return false;
+    }
+    if (place == ITEM_PLACE_BELT) {
+        return kind->beltable && kind->width == 1 && kind->height == 1;
+    }
+    return place != ITEM_PLACE_EQUIPMENT || (kind->slots & (1U << x)) != 0;
+}
+
+// TODO: Barbarians and assassins can use two weapons at once
+static bool Inventory__CanHoldBoth(const ItemKind *a, const ItemKind *b) {
+    if (a->quiver || b->quiver) {
+        return a->weapon || b->weapon;
+    }
+    return a->weapon != b->weapon && !a->two_handed && !b->two_handed;
+}
+
+static bool Inventory__IsInTheWay(const InventoryItem *item, const ItemKind *kind, ItemPlace place, int x, int y) {
+    const HeroItem *other = &item->saved;
+    if (other->place != place) {
+        return false;
+    }
+    if (Inventory__IsGrid(place)) {
+        return x < other->x + item->kind->width && other->x < x + kind->width && y < other->y + item->kind->height &&
+               other->y < y + kind->height;
+    }
+    if (other->x == x) {
+        return true;
+    }
+    const bool both_arms = place == ITEM_PLACE_EQUIPMENT &&
+                           (x == EQUIPMENT_SLOT_RIGHT_ARM || x == EQUIPMENT_SLOT_LEFT_ARM) &&
+                           (other->x == EQUIPMENT_SLOT_RIGHT_ARM || other->x == EQUIPMENT_SLOT_LEFT_ARM);
+    return both_arms && !Inventory__CanHoldBoth(item->kind, kind);
+}
+
+// Returns the number of items in the way and stores the last one
+static int Inventory__CountInTheWay(const Inventory *inventory, const ItemKind *kind, ItemPlace place, int x, int y,
+                                    int *index) {
+    int result = 0;
+    for (int i = 0; i < inventory->count; i++) {
+        if (Inventory__IsInTheWay(&inventory->items[i], kind, place, x, y)) {
+            *index = i;
+            result++;
+        }
+    }
+    return result;
+}
+
+int Inventory_FindAt(const Inventory *inventory, ItemPlace place, int x, int y) {
+    for (int i = 0; i < inventory->count; i++) {
+        const InventoryItem *item   = &inventory->items[i];
+        const int            width  = Inventory__IsGrid(place) ? item->kind->width : 1;
+        const int            height = Inventory__IsGrid(place) ? item->kind->height : 1;
+        if (item->saved.place == place && x >= item->saved.x && x < item->saved.x + width && y >= item->saved.y &&
+            y < item->saved.y + height) {
+            return i;
+        }
+    }
+    return NO_ITEM;
+}
+
+int Inventory_FindHeld(const Inventory *inventory) { return Inventory_FindAt(inventory, ITEM_PLACE_HAND, 0, 0); }
+
+static void Inventory__Move(InventoryItem *item, ItemPlace place, int x, int y) {
+    item->saved.place = place;
+    item->saved.x     = x;
+    item->saved.y     = y;
+}
+
+bool Inventory_PickUp(Inventory *inventory, int index) {
+    if (index < 0 || index >= inventory->count || Inventory_FindHeld(inventory) != NO_ITEM) {
+        return false;
+    }
+    Inventory__Move(&inventory->items[index], ITEM_PLACE_HAND, 0, 0);
+    return true;
+}
+
+bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
+    const int held = Inventory_FindHeld(inventory);
+    if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y)) {
+        return false;
+    }
+    int       other = NO_ITEM;
+    const int count = Inventory__CountInTheWay(inventory, inventory->items[held].kind, place, x, y, &other);
+    if (count > 1) {
+        return false;
+    }
+    Inventory__Move(&inventory->items[held], place, x, y);
+    if (count == 1) {
+        Inventory__Move(&inventory->items[other], ITEM_PLACE_HAND, 0, 0);
+    }
+    return true;
+}
+
+static bool Inventory__AddAt(Inventory *inventory, const ItemKind *kind, const HeroItem *item, ItemPlace place, int x,
+                             int y) {
+    int other;
+    if (!Inventory__Fits(kind, place, x, y) || Inventory__CountInTheWay(inventory, kind, place, x, y, &other) > 0) {
+        return false;
+    }
+    InventoryItem *added = &inventory->items[inventory->count++];
+    added->kind          = kind;
+    added->saved         = *item;
+    Inventory__Move(added, place, x, y);
+    return true;
+}
+
+static bool Inventory__AddAnywhere(Inventory *inventory, const ItemKind *kind, const HeroItem *item, ItemPlace place) {
+    for (int y = 0; y < place_rows[place]; y++) {
+        for (int x = 0; x < place_columns[place]; x++) {
+            if (Inventory__AddAt(inventory, kind, item, place, x, y)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item) {
+    if (inventory->count >= HERO_ITEMS_MAX) {
+        return false;
+    }
+    return Inventory__AddAt(inventory, kind, item, item->place, item->x, item->y) ||
+           (kind->prefers_belt && Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BELT)) ||
+           Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BACKPACK) ||
+           Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_STASH);
+}
