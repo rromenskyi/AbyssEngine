@@ -877,6 +877,9 @@ static void Game__GetAim(const SceneGame *scene, double *x, double *y) {
 }
 
 static void Game__StartAttack(SceneGame *scene, bool shooting) {
+    if (!shooting && GamePanels_GetShot(scene->panels) == SHOT_EMPTY) {
+        GamePanels_ExplainEmpty(scene->panels);
+    }
     double x;
     double y;
     Game__GetAim(scene, &x, &y);

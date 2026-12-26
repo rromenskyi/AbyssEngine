@@ -471,6 +471,8 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
     return result;
 }
 
+static bool GamePanels__IsForCrossbows(const char *quiver_type) { return strcmp(quiver_type, "xboq") == 0; }
+
 Shot GamePanels_GetShot(GamePanels *panels) {
     const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
     if (launcher == NULL) {
@@ -479,7 +481,7 @@ Shot GamePanels_GetShot(GamePanels *panels) {
     if (!Inventory_Reload(&panels->inventory)) {
         return SHOT_EMPTY;
     }
-    return strcmp(launcher->ammunition, "xboq") == 0 ? SHOT_BOLT : SHOT_ARROW;
+    return GamePanels__IsForCrossbows(launcher->ammunition) ? SHOT_BOLT : SHOT_ARROW;
 }
 
 Shot GamePanels_TakeShot(GamePanels *panels) {
@@ -493,6 +495,32 @@ Shot GamePanels_TakeShot(GamePanels *panels) {
         }
     }
     return result;
+}
+
+static const char *GamePanels__GetQuiverHint(const ItemKind *kind) {
+    if (!kind->quiver) {
+        return "";
+    }
+    return GamePanels__IsForCrossbows(kind->type) ? ", for crossbows" : ", for bows";
+}
+
+void GamePanels_ExplainEmpty(GamePanels *panels) {
+    const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
+    if (launcher == NULL) {
+        return;
+    }
+    const bool crossbow = GamePanels__IsForCrossbows(launcher->ammunition);
+    bool       wrong    = false; // The hero carries a quiver, but for the other kind of weapon
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        wrong |= item->kind->quiver && item->saved.place == ITEM_PLACE_BACKPACK && item->saved.quantity > 0 &&
+                 strcmp(item->kind->type, launcher->ammunition) != 0;
+    }
+    if (crossbow) {
+        GamePanels__ShowMessage(panels, wrong ? "A crossbow needs bolts, arrows are for bows" : "You have no bolts");
+    } else {
+        GamePanels__ShowMessage(panels, wrong ? "A bow needs arrows, bolts are for crossbows" : "You have no arrows");
+    }
 }
 
 HeroLook GamePanels_GetLook(const GamePanels *panels) { return HeroLook_Create(&panels->inventory); }
@@ -648,6 +676,14 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
 }
 
 static void GamePanels__Equip(GamePanels *panels, int index) {
+    const ItemKind *kind     = panels->inventory.items[index].kind;
+    const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
+    if (kind->quiver && launcher != NULL && strcmp(kind->type, launcher->ammunition) != 0) {
+        // It would only take the bow out of the hands
+        GamePanels__ShowMessage(panels, GamePanels__IsForCrossbows(kind->type) ? "Bolts are for crossbows"
+                                                                               : "Arrows are for bows");
+        return;
+    }
     if (Inventory_Equip(&panels->inventory, index)) {
         panels->changed = true;
     } else {
@@ -1114,7 +1150,8 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
                                 ware->kind->width * CELL_SIZE, ware->kind->height * CELL_SIZE};
         const int       cost = Shop_GetPrice(shop, ware->kind, ware->quantity);
         if (ware->quantity > 0) {
-            snprintf(text, sizeof(text), "Price: %d, quantity: %d", cost, ware->quantity);
+            snprintf(text, sizeof(text), "Price: %d, quantity: %d%s", cost, ware->quantity,
+                     GamePanels__GetQuiverHint(ware->kind));
         } else {
             snprintf(text, sizeof(text), "Price: %d", cost);
         }
@@ -1131,7 +1168,7 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
             snprintf(text, sizeof(text), "Right click: sell for %d",
                      Shop_GetOffer(&panels->shops[panels->trader], item->kind, item->saved.quantity));
         } else if (item->saved.quantity > 0) {
-            snprintf(text, sizeof(text), "Quantity: %d", item->saved.quantity);
+            snprintf(text, sizeof(text), "Quantity: %d%s", item->saved.quantity, GamePanels__GetQuiverHint(item->kind));
         } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT) {
             snprintf(text, sizeof(text), "Right click: put on");
         } else if (item->kind->beltable) {
