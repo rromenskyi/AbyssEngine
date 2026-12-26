@@ -15,9 +15,11 @@ struct Label {
     int            offset_x;
     int            offset_y;
     char          *text;
+    SDL_Color      color;
 };
 
 void Label__UpdateOffsets(Label *Label);
+void Label__ApplyColor(const Label *label);
 
 Label *Label_Create(const char *font_path, const char *palette_name) {
     char dc6_path[4096];
@@ -30,6 +32,7 @@ Label *Label_Create(const char *font_path, const char *palette_name) {
     snprintf(dc6_path, sizeof(dc6_path), font_path, AbyssConfiguration_GetLocale());
     strncat(dc6_path, ".DC6", sizeof(dc6_path) - strlen(dc6_path) - 1);
 
+    result->color   = (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF};
     result->Font    = Font_Load(font_path);
     result->DC6     = DC6_Load(dc6_path);
     result->Palette = Palette_Get(palette_name);
@@ -58,33 +61,26 @@ void Label_InitializeCaches(void) { LOG_DEBUG("Initializing Label caches..."); }
 void Label_FinalizeCaches(void) { LOG_DEBUG("Finalizing Label caches..."); }
 
 void Label_SetText(Label *label, const char *text) {
-    if (label->texture != NULL) {
-        SDL_DestroyTexture(label->texture);
-    }
-
-    if (label->text != NULL) {
-        if (strcmp(label->text, text) == 0) {
-            return;
-        }
-
-        free(label->text);
-    }
-
-    if (text == NULL || text[0] == '\0') {
-        label->width  = 0;
-        label->height = 0;
-
-        if (label->texture != NULL) {
-            SDL_DestroyTexture(label->texture);
-            label->texture = NULL;
-        }
-
+    if (label->text != NULL && text != NULL && strcmp(label->text, text) == 0) {
         return;
     }
 
-    label->text   = strdup(text);
+    if (label->texture != NULL) {
+        SDL_DestroyTexture(label->texture);
+        label->texture = NULL;
+    }
+
+    free(label->text);
+    label->text   = NULL;
     label->width  = 0;
     label->height = 0;
+
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+
+    label->text = strdup(text);
+    FAIL_IF_NULL(label->text);
 
     for (const char *ch = text; *ch; ch++) {
         uint16_t frame_index;
@@ -148,6 +144,8 @@ void Label_SetText(Label *label, const char *text) {
     SDL_SetTextureBlendMode(label->texture, SDL_BLENDMODE_BLEND);
     free(pixels);
 
+    Label__ApplyColor(label);
+
     Label__UpdateOffsets(label);
 }
 
@@ -160,9 +158,18 @@ void Label_Draw(const Label *Label, int x, int y) {
     SDL_RenderCopy(sdl_renderer, Label->texture, NULL, &dest);
 }
 
+int Label_GetWidth(const Label *Label) { return Label->width; }
+
 void Label_SetColor(Label *label, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    SDL_SetTextureColorMod(label->texture, r, g, b);
-    SDL_SetTextureAlphaMod(label->texture, a);
+    label->color = (SDL_Color){r, g, b, a};
+    if (label->texture != NULL) {
+        Label__ApplyColor(label);
+    }
+}
+
+void Label__ApplyColor(const Label *label) {
+    SDL_SetTextureColorMod(label->texture, label->color.r, label->color.g, label->color.b);
+    SDL_SetTextureAlphaMod(label->texture, label->color.a);
 }
 
 void Label_SetAlignment(Label *label, label_align_t horizontal, label_align_t vertical) {

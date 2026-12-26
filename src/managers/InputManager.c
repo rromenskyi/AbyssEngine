@@ -12,6 +12,7 @@ typedef struct InputManager {
     bool    key_pressed[SDL_NUM_SCANCODES];
     char    text_input[MAX_TEXT_INPUT_LENGTH + 1];
     uint8_t mouse_buttons;
+    int     mouse_wheel;
 } InputManager;
 
 InputManager *input_manager;
@@ -36,12 +37,15 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
     case SDL_MOUSEBUTTONDOWN:
         input_manager->mouse_x        = sdl_event->button.x;
         input_manager->mouse_y        = sdl_event->button.y;
-        input_manager->mouse_buttons |= sdl_event->button.button;
+        input_manager->mouse_buttons |= SDL_BUTTON(sdl_event->button.button);
         return true;
     case SDL_MOUSEBUTTONUP:
         input_manager->mouse_x        = sdl_event->button.x;
         input_manager->mouse_y        = sdl_event->button.y;
-        input_manager->mouse_buttons &= ~sdl_event->button.button;
+        input_manager->mouse_buttons &= ~SDL_BUTTON(sdl_event->button.button);
+        return true;
+    case SDL_MOUSEWHEEL:
+        input_manager->mouse_wheel += sdl_event->wheel.y;
         return true;
     case SDL_KEYDOWN:
         if (sdl_event->key.keysym.sym == SDLK_RETURN &&
@@ -82,6 +86,14 @@ void InputManager_StopTextInput(void) {
 
 bool InputManager_IsTextInputActive(void) { return SDL_IsTextInputActive(); }
 
+const char *InputManager_GetTextInput(void) { return input_manager->text_input; }
+
+void InputManager_SetTextInput(const char *text) {
+    snprintf(input_manager->text_input, sizeof(input_manager->text_input), "%s", text);
+}
+
+bool InputManager_IsKeyPressed(SDL_Scancode scancode) { return input_manager->key_pressed[scancode]; }
+
 void InputManager_GetMousePosition(int *mouse_x, int *mouse_y) {
     if (mouse_x != NULL) {
         *mouse_x = input_manager->mouse_x;
@@ -94,16 +106,25 @@ void InputManager_GetMousePosition(int *mouse_x, int *mouse_y) {
 
 void InputManager_GetMouseButtons(bool *left, bool *middle, bool *right) {
     if (left != NULL) {
-        *left = (input_manager->mouse_buttons & SDL_BUTTON_LEFT) > 0;
+        *left = (input_manager->mouse_buttons & SDL_BUTTON_LMASK) > 0;
     }
 
     if (middle != NULL) {
-        *middle = (input_manager->mouse_buttons & SDL_BUTTON_MIDDLE) > 0;
+        *middle = (input_manager->mouse_buttons & SDL_BUTTON_MMASK) > 0;
     }
 
     if (right != NULL) {
-        *right = (input_manager->mouse_buttons & SDL_BUTTON_RIGHT) > 0;
+        *right = (input_manager->mouse_buttons & SDL_BUTTON_RMASK) > 0;
     }
 }
 
-void InputManager_ResetMouseButtons(void) { input_manager->mouse_buttons = 0; }
+int InputManager_TakeMouseWheel(void) {
+    const int result           = input_manager->mouse_wheel;
+    input_manager->mouse_wheel = 0;
+    return result;
+}
+
+void InputManager_ResetMouseButtons(void) {
+    input_manager->mouse_buttons = 0;
+    input_manager->mouse_wheel   = 0;
+}

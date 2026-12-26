@@ -1,8 +1,12 @@
 #include "SceneMainMenu.h"
 #include "../common/Globals.h"
+#include "../common/HeroSave.h"
 #include "../common/Logging.h"
+#include "../drawing/Button.h"
 #include "../drawing/Cursor.h"
 #include "../managers/AudioManager.h"
+#include "SceneHeroList.h"
+#include "SceneSelectHero.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,6 +18,8 @@ typedef struct SceneMainMenu {
     Sprite *d2logo_fire_right_sprite;
     Label  *copyright_label;
     Label  *build_label;
+    Button *single_player_button;
+    Button *exit_button;
 } SceneMainMenu;
 
 #ifndef ABYSS_VERSION_TEXT
@@ -53,6 +59,9 @@ void *MainMenu_Create(void) {
     Label_SetText(result->build_label, ABYSS_VERSION_TEXT);
     Label_SetColor(result->build_label, 0xFF, 0xFF, 0xFF, 0xFF);
     Label_SetAlignment(result->build_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
+
+    result->single_player_button = Button_Create(BUTTON_STYLE_WIDE, "SINGLE PLAYER", 264, 290);
+    result->exit_button          = Button_Create(BUTTON_STYLE_WIDE, "EXIT DIABLO II", 264, 500);
     return result;
 }
 
@@ -67,16 +76,33 @@ void MainMenu_Render(void *scene_ref) {
 
     Label_Draw(mainmenu->copyright_label, 400, 590);
     Label_Draw(mainmenu->build_label, 797, 1);
+
+    Button_Draw(mainmenu->single_player_button);
+    Button_Draw(mainmenu->exit_button);
 }
 
 void MainMenu_Update(void *scene_ref, uint64_t delta) {
-    (void)(scene_ref);
+    SceneMainMenu *mainmenu = (SceneMainMenu *)scene_ref;
     (void)(delta);
+
+    if (Button_Update(mainmenu->single_player_button)) {
+        // Without any heroes there is nothing to choose from, so go straight to creating one
+        size_t hero_count;
+        free(HeroSave_List(&hero_count));
+        Scene_Set(hero_count > 0 ? SCENE_REF(HeroList) : SCENE_REF(SelectHero));
+    }
+
+    if (Button_Update(mainmenu->exit_button)) {
+        running = false;
+    }
 }
 
 void MainMenu_Free(void **scene_ref) {
     SceneMainMenu *mainmenu = *((SceneMainMenu **)scene_ref);
 
+    Button_Destroy(&mainmenu->single_player_button);
+    Button_Destroy(&mainmenu->exit_button);
+    Label_Destroy(&mainmenu->build_label);
     Label_Destroy(&mainmenu->copyright_label);
     Sprite_Destroy(&mainmenu->d2logo_black_left_sprite);
     Sprite_Destroy(&mainmenu->d2logo_black_right_sprite);

@@ -107,6 +107,8 @@ void Sprite_Destroy(Sprite **sprite) {
     *sprite = NULL;
 }
 
+uint32_t Sprite_GetFrameCount(const Sprite *sprite) { return sprite->frame_count; }
+
 void Sprite_Draw(const Sprite *sprite, uint8_t frame_index, int x, int y) {
     const SpriteFrame *frame = &sprite->frames[frame_index];
 
@@ -155,6 +157,12 @@ void Sprite_DrawMulti(const Sprite *sprite, uint8_t frame_index, int x, int y, i
 void Sprite_SetBlendMode(const Sprite *sprite, SDL_BlendMode blend_mode) {
     for (uint32_t frame_idx = 0; frame_idx < sprite->frame_count; frame_idx++) {
         SDL_SetTextureBlendMode(sprite->frames[frame_idx].texture, blend_mode);
+    }
+}
+
+void Sprite_SetColorMod(const Sprite *sprite, uint8_t r, uint8_t g, uint8_t b) {
+    for (uint32_t frame_idx = 0; frame_idx < sprite->frame_count; frame_idx++) {
+        SDL_SetTextureColorMod(sprite->frames[frame_idx].texture, r, g, b);
     }
 }
 

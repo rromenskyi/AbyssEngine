@@ -3,6 +3,7 @@ target_sources(${PROJECT_NAME}
         AbyssConfiguration.c AbyssConfiguration.h
         FileManager.c FileManager.h
         Globals.c Globals.h
+        HeroSave.c HeroSave.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         MpqStream.c MpqStream.h

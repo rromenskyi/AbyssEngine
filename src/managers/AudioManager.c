@@ -11,6 +11,7 @@ typedef struct AudioManager {
     enum AVSampleFormat out_sample_format;
     AVChannelLayout     channel_layout;
     struct AudioStream *background_music;
+    char               *background_music_path;
     float               volume[AUDIO_SET_VOLUME_TYPE_MAX];
     float               volume_actual[AUDIO_SET_VOLUME_TYPE_MAX];
 } AudioManager;
@@ -123,19 +124,36 @@ void AudioManager_DestroySingleton(void) {
         AudioStream_Destroy(&audio_manager->background_music);
     }
 
+    free(audio_manager->background_music_path);
     free(audio_manager);
 }
 
 void AudioManager_Update(void) {}
 
 void AudioManager_PlayMusic(const char *path, const bool loop) {
-    if (audio_manager->background_music != NULL) {
-        AudioStream_Destroy(&audio_manager->background_music);
+    // Keep looping music going when it is requested again (e.g. when returning to the main menu)
+    if (loop && audio_manager->background_music_path != NULL &&
+        strcmp(audio_manager->background_music_path, path) == 0) {
+        AudioStream_SetLoop(audio_manager->background_music, true);
+        return;
     }
 
-    audio_manager->background_music = AudioStream_Create(path);
-    AudioStream_SetLoop(audio_manager->background_music, loop);
-    AudioStream_Play(audio_manager->background_music);
+    struct AudioStream *old_music = audio_manager->background_music;
+    struct AudioStream *new_music = AudioStream_Create(path);
+    AudioStream_SetLoop(new_music, loop);
+    AudioStream_Play(new_music);
+
+    // The audio callback reads background_music from another thread
+    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    audio_manager->background_music = new_music;
+    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+
+    if (old_music != NULL) {
+        AudioStream_Destroy(&old_music);
+    }
+
+    free(audio_manager->background_music_path);
+    audio_manager->background_music_path = loop ? strdup(path) : NULL;
 }
 void AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume) {
     audio_manager->volume[audio_set_volume_type]        = volume;

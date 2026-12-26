@@ -11,6 +11,22 @@
 #define D2LOGO_FIRE_LEFT   "/data/global/ui/FrontEnd/D2logoFireLeft.DC6"
 #define D2LOGO_FIRE_RIGHT  "/data/global/ui/FrontEnd/D2logoFireRight.DC6"
 
+#define WIDE_BUTTON_BLANK   "/data/global/ui/FrontEnd/WideButtonBlank.dc6"
+#define MEDIUM_BUTTON_BLANK "/data/global/ui/FrontEnd/MediumButtonBlank.dc6"
+#define TALL_BUTTON_BLANK   "/data/global/ui/CharSelect/TallButtonBlank.dc6"
+#define SMALL_BUTTON_BLANK  "/data/global/ui/FrontEnd/CancelButtonBlank.dc6"
+#define POPUP_OK_CANCEL     "/data/global/ui/FrontEnd/PopUpOkCancel.dc6"
+#define TEXTBOX_BLANK       "/data/global/ui/FrontEnd/textbox.dc6"
+
+// -- Character Creation
+#define CHARACTER_CREATE_SCREEN "/data/global/ui/FrontEnd/charactercreationscreenEXP.dc6"
+#define CHARACTER_CREATE_FIRE   "/data/global/ui/FrontEnd/fire.dc6"
+#define CHARACTER_CREATE_HERO   "/data/global/ui/FrontEnd/%s/%s%s.dc6"
+
+// -- Character Selection
+#define CHARACTER_SELECT_SCREEN "/data/global/ui/CharSelect/characterselectscreenEXP.dc6"
+#define CHARACTER_SELECT_BOX    "/data/global/ui/CharSelect/charselectbox.dc6"
+
 // --- Credits ---
 
 #define RESOURCE_PATH_CREDITS_TEXT = "/data/local/ui/%s/ExpansionCredits.txt"

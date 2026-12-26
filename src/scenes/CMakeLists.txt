@@ -1,6 +1,8 @@
 target_sources(${PROJECT_NAME}
         PRIVATE
         Scene.c Scene.h
+        SceneHeroList.c SceneHeroList.h
         SceneMainMenu.c SceneMainMenu.h
+        SceneSelectHero.c SceneSelectHero.h
         SceneIntroVideos.c SceneIntroVideos.h
 )

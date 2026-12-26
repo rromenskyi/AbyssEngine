@@ -1,6 +1,7 @@
 #include "common/AbyssConfiguration.h"
 #include "common/FileManager.h"
 #include "common/Globals.h"
+#include "common/HeroSave.h"
 #include "common/Logging.h"
 #include "drawing/Cursor.h"
 #include "drawing/Label.h"
@@ -40,6 +41,11 @@ int main(int argc, char **argv) {
     snprintf(config_path, 4096, "%s/.config/abyss/abyss.ini", getenv("HOME"));
 #endif
     AbyssConfiguration_LoadSingleton(config_path);
+
+    // Heroes are stored next to the configuration file
+    char save_path[4096];
+    snprintf(save_path, sizeof(save_path), "%.*ssaves", (int)(strlen(config_path) - strlen("abyss.ini")), config_path);
+    HeroSave_SetDirectory(save_path);
 
     LOG_DEBUG("Initializing file manager...");
     FileManager_CreateSingleton();

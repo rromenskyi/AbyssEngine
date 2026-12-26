@@ -1,0 +1,240 @@
+#include "HeroSave.h"
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#else
+#include <dirent.h>
+#endif
+
+#ifdef NO_LOGGING
+#define LOG_WARN(...)
+#define FAIL_IF_NULL(ptr)                                                                                              \
+    if ((ptr) == NULL) {                                                                                               \
+        abort();                                                                                                       \
+    }
+#else
+#include "Logging.h"
+#endif // NO_LOGGING
+
+#define HERO_FILE_EXTENSION ".hero"
+#define HERO_FILE_HEADER    "abyss-hero 1"
+#define MAX_DIRECTORY_LEN   4096
+#define MAX_PATH_LEN        (MAX_DIRECTORY_LEN + 300)
+
+typedef struct HeroList {
+    HeroSave *heroes;
+    size_t    count;
+} HeroList;
+
+static const char *const hero_class_names[HERO_CLASS_COUNT] = {
+    [HERO_CLASS_AMAZON] = "Amazon",       [HERO_CLASS_ASSASSIN] = "Assassin", [HERO_CLASS_NECROMANCER] = "Necromancer",
+    [HERO_CLASS_BARBARIAN] = "Barbarian", [HERO_CLASS_PALADIN] = "Paladin",   [HERO_CLASS_SORCERESS] = "Sorceress",
+    [HERO_CLASS_DRUID] = "Druid",
+};
+
+static char save_directory[MAX_DIRECTORY_LEN];
+
+const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
+
+void HeroSave_SetDirectory(const char *directory) { snprintf(save_directory, sizeof(save_directory), "%s", directory); }
+
+bool HeroSave_IsNameCharAllowed(const char *text, char ch) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+        return true;
+    }
+    return (ch == '-' || ch == '_') && text[0] != '\0' && strpbrk(text, "-_") == NULL;
+}
+
+bool HeroSave_IsNameValid(const char *name) {
+    char   accepted[HERO_NAME_MAX_LENGTH + 1] = {0};
+    size_t length                             = 0;
+
+    for (; name[length] != '\0'; length++) {
+        if (length >= HERO_NAME_MAX_LENGTH || !HeroSave_IsNameCharAllowed(accepted, name[length])) {
+            return false;
+        }
+        accepted[length] = name[length];
+    }
+
+    return length >= HERO_NAME_MIN_LENGTH && name[length - 1] != '-' && name[length - 1] != '_';
+}
+
+// File names are lower case, so that names are unique regardless of the case sensitivity of the file system
+static void HeroSave__GetFileName(const char *name, char *out, size_t size) {
+    snprintf(out, size, "%s" HERO_FILE_EXTENSION, name);
+    for (char *ch = out; *ch; ch++) {
+        *ch = (char)tolower((unsigned char)*ch);
+    }
+}
+
+static void HeroSave__GetPath(const char *file_name, char *out, size_t size) {
+    snprintf(out, size, "%s/%s", save_directory, file_name);
+}
+
+static bool HeroSave__CreateDirectory(void) {
+#ifdef _WIN32
+    return _mkdir(save_directory) == 0 || errno == EEXIST;
+#else
+    return mkdir(save_directory, 0755) == 0 || errno == EEXIST;
+#endif
+}
+
+HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class) {
+    if (!HeroSave_IsNameValid(name) || (int)hero_class < 0 || hero_class >= HERO_CLASS_COUNT) {
+        return HERO_SAVE_INVALID;
+    }
+
+    if (!HeroSave__CreateDirectory()) {
+        return HERO_SAVE_IO_ERROR;
+    }
+
+    char file_name[64];
+    char path[MAX_PATH_LEN];
+    HeroSave__GetFileName(name, file_name, sizeof(file_name));
+    HeroSave__GetPath(file_name, path, sizeof(path));
+
+    FILE *file = fopen(path, "wx"); // Fails if the file exists
+    if (file == NULL) {
+        return errno == EEXIST ? HERO_SAVE_EXISTS : HERO_SAVE_IO_ERROR;
+    }
+
+    const bool written =
+        fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\n", name, HeroClass_GetName(hero_class), 1) > 0;
+    const bool closed = fclose(file) == 0;
+    if (!written || !closed) {
+        remove(path);
+        return HERO_SAVE_IO_ERROR;
+    }
+    return HERO_SAVE_OK;
+}
+
+HeroSaveResult HeroSave_Delete(const char *name) {
+    if (!HeroSave_IsNameValid(name)) {
+        return HERO_SAVE_INVALID;
+    }
+
+    char file_name[64];
+    char path[MAX_PATH_LEN];
+    HeroSave__GetFileName(name, file_name, sizeof(file_name));
+    HeroSave__GetPath(file_name, path, sizeof(path));
+    return remove(path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+}
+
+static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
+    char        path[MAX_PATH_LEN];
+    struct stat info;
+    HeroSave__GetPath(file_name, path, sizeof(path));
+
+    FILE *file = fopen(path, "r");
+    if (file == NULL) {
+        return false;
+    }
+
+    memset(hero, 0, sizeof(HeroSave));
+    hero->hero_class = HERO_CLASS_COUNT;
+    hero->modified   = stat(path, &info) == 0 ? (int64_t)info.st_mtime : 0;
+
+    char line[256];
+    bool valid = fgets(line, sizeof(line), file) != NULL;
+    if (valid) {
+        line[strcspn(line, "\r\n")] = '\0';
+        valid                       = strcmp(line, HERO_FILE_HEADER) == 0;
+    }
+
+    while (valid && fgets(line, sizeof(line), file) != NULL) {
+        line[strcspn(line, "\r\n")] = '\0';
+
+        char *value = strchr(line, '=');
+        if (value == NULL) {
+            continue;
+        }
+        *value++ = '\0';
+
+        if (strcmp(line, "name") == 0 && HeroSave_IsNameValid(value)) {
+            snprintf(hero->name, sizeof(hero->name), "%s", value);
+        } else if (strcmp(line, "class") == 0) {
+            for (int i = 0; i < HERO_CLASS_COUNT; i++) {
+                if (strcmp(value, hero_class_names[i]) == 0) {
+                    hero->hero_class = (HeroClass)i;
+                }
+            }
+        } else if (strcmp(line, "level") == 0) {
+            const long level = strtol(value, NULL, 10);
+            hero->level      = level >= 1 && level <= HERO_LEVEL_MAX ? (int)level : 0;
+        }
+    }
+    fclose(file);
+
+    // Heroes are looked up by name, so a renamed file could not be deleted later on
+    char expected_file_name[64];
+    HeroSave__GetFileName(hero->name, expected_file_name, sizeof(expected_file_name));
+    return valid && hero->hero_class != HERO_CLASS_COUNT && hero->level != 0 &&
+           strcmp(file_name, expected_file_name) == 0;
+}
+
+static void HeroSave__AddToList(HeroList *list, const char *file_name) {
+    const size_t extension_length = strlen(HERO_FILE_EXTENSION);
+    const size_t length           = strlen(file_name);
+    if (length <= extension_length || strcmp(file_name + length - extension_length, HERO_FILE_EXTENSION) != 0) {
+        return;
+    }
+
+    HeroSave hero;
+    if (!HeroSave__Load(file_name, &hero)) {
+        LOG_WARN("Skipping invalid hero file '%s/%s'", save_directory, file_name);
+        return;
+    }
+
+    list->heroes = realloc(list->heroes, (list->count + 1) * sizeof(HeroSave));
+    FAIL_IF_NULL(list->heroes);
+    list->heroes[list->count++] = hero;
+}
+
+static int HeroSave__Compare(const void *left, const void *right) {
+    const HeroSave *a = left;
+    const HeroSave *b = right;
+    if (a->modified != b->modified) {
+        return a->modified > b->modified ? -1 : 1;
+    }
+    return strcmp(a->name, b->name);
+}
+
+HeroSave *HeroSave_List(size_t *count) {
+    HeroList list = {NULL, 0};
+
+#ifdef _WIN32
+    char pattern[MAX_PATH_LEN];
+    HeroSave__GetPath("*" HERO_FILE_EXTENSION, pattern, sizeof(pattern));
+    struct _finddata_t entry;
+    const intptr_t     handle = _findfirst(pattern, &entry);
+    if (handle != -1) {
+        do {
+            HeroSave__AddToList(&list, entry.name);
+        } while (_findnext(handle, &entry) == 0);
+        _findclose(handle);
+    }
+#else
+    DIR *directory = opendir(save_directory);
+    if (directory != NULL) {
+        const struct dirent *entry;
+        while ((entry = readdir(directory)) != NULL) {
+            HeroSave__AddToList(&list, entry->d_name);
+        }
+        closedir(directory);
+    }
+#endif
+
+    if (list.count > 1) {
+        qsort(list.heroes, list.count, sizeof(HeroSave), HeroSave__Compare);
+    }
+
+    *count = list.count;
+    return list.heroes;
+}
