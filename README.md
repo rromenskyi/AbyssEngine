@@ -20,67 +20,115 @@ We no longer maintain a Discord presence. Any such servers are not affiliated wi
 
 Other platforms may work, but are not officially supported.
 
+## Quick start on macOS
+
+You need [Homebrew](https://brew.sh), the Xcode command line tools (`xcode-select --install`) and the MPQ files of your
+own copy of Diablo II with Lord of Destruction.
+
+1. Install the tools and libraries:
+
+   ```bash
+   brew install cmake ninja clang-format sdl2 ffmpeg libarchive
+   ```
+
+2. Get the source and build it:
+
+   ```bash
+   git clone https://github.com/rromenskyi/AbyssEngine.git
+   cd AbyssEngine
+   cmake -S . -B build-ninja -G Ninja
+   cmake --build build-ninja
+   ```
+
+3. Create the configuration file, only once:
+
+   ```bash
+   mkdir -p ~/Library/Application\ Support/abyss
+   cp -n content/abyss.ini ~/Library/Application\ Support/abyss/
+   open -e ~/Library/Application\ Support/abyss/abyss.ini
+   ```
+
+   Set `BasePath` to the folder with the MPQ files, for example `BasePath = /Users/you/Games/Diablo II/`.
+
+4. Start the game, without the intro videos:
+
+   ```bash
+   open build-ninja/AbyssEngine.app --args --nointro
+   ```
+
+After changing the code, repeat `cmake --build build-ninja` and start the game again.
+
+## Controls
+
+| Input                | Action                                                        |
+|----------------------|---------------------------------------------------------------|
+| Left mouse button    | Walk, attack a monster, open the stash; hold it to keep going |
+| Right mouse button   | Drink a potion in the belt or the inventory                   |
+| `1` - `4`            | Drink a potion from the belt                                  |
+| `I` or `B`           | Inventory                                                     |
+| `R`                  | Walk or run                                                   |
+| `Esc`                | Close a panel, return to the town after death, or exit        |
+| Left `Alt` + `Enter` | Full screen                                                   |
+
 ## Building
 
 ### Prerequisites
 
-* CMake 3.20 or later
+* CMake 3.20 or later and Ninja
 * A C99 compliant compiler (GCC, Clang, MSVC)
+* SDL2, zlib, libarchive and FFmpeg
+* `clang-format` for local builds on macOS and Linux
 
-Please make sure you recursively pull the submodules when cloning the repository:
+On Debian and Ubuntu, install these packages: `build-essential cmake ninja-build clang-format libsdl2-dev zlib1g-dev
+libarchive-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev`.
 
-```bash
-git submodule update --init --recursive
-```
+On Windows, the libraries are listed in `vcpkg.json`; open the folder in Visual Studio 2022 with vcpkg enabled.
 
 ### Compiling
 
-#### Visual Studio 2022 / Clion / VSCode (with CMake Tools extensions)
-
-Open the root project folder in the IDE and build the solution.
-
-#### XCode
-
-Generate an XCode project with cmake:
-
 ```bash
-mkdir build
-cd build
-cmake .. -G Xcode
+cmake -S . -B build-ninja -G Ninja
+cmake --build build-ninja
 ```
 
-Then load the generated Xcode project and build it.
+CLion and VSCode (with the CMake Tools extension) can open the project folder directly. For Xcode, generate a project
+with `cmake -S . -B build-xcode -G Xcode`.
 
-#### Command Line
+### Tests
+
+The tests do not need the game files:
 
 ```bash
-mkdir build
-cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
+ctest --test-dir build-ninja --output-on-failure
 ```
 
 ### Running
 
-On **Linux** and **Windows**, you can run the engine by executing the `abyss` executable in the build directory.
+Create the [configuration](#configuration) first.
 
-For **macOS**, you can run the engine by executing the `Abyss Engine.app` bundle in the build directory.
+- **macOS**: `open build-ninja/AbyssEngine.app`
+- **Linux**: `./build-ninja/AbyssEngine`
+- **Windows**: `AbyssEngine.exe` in the build directory
 
-Please note that the engine requires the `abyss.ini` configuration file. If you haven't set it,
-please refer to the [Configuration](#configuration) section below.
-
-### Output Logs
-
-If you run AbyssEngine from the command line, it will output logs to the console.
-On **macOS**, you will need to run the binary directly by executing the binary inside
-of the app bundle on the command line:
+To see the log on macOS, run the binary inside of the app bundle:
 
 ```bash
-./AbyssEngine.app/Contents/MacOS/AbyssEngine
+./build-ninja/AbyssEngine.app/Contents/MacOS/AbyssEngine --nointro
 ```
 
 ### Command Line Options
 
 - `--nointro`: skip the intro videos and go straight to the main menu
+
+With `open`, options go after `--args`.
+
+### Troubleshooting
+
+- **`Could not find '...'`** in the log: `BasePath` is wrong, or an MPQ file listed in `abyss.ini` is missing.
+- **`clang-format not found`** while configuring: install it, see above.
+- **Libraries are not found after a Homebrew update**: delete the `build-ninja` folder and build again.
+
+Heroes are stored in the `saves` folder next to `abyss.ini`.
 
 ## Configuration
 
