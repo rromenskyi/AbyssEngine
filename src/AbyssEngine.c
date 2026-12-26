@@ -1,5 +1,6 @@
 #include "common/AbyssConfiguration.h"
 #include "common/FileManager.h"
+#include "common/GameText.h"
 #include "common/Globals.h"
 #include "common/HeroSave.h"
 #include "common/Logging.h"
@@ -71,6 +72,7 @@ int main(int argc, char **argv) {
 
     LOG_DEBUG("Initializing file manager...");
     FileManager_CreateSingleton();
+    GameText_CreateSingleton();
 
     LOG_DEBUG("Creating window...");
     sdl_window = SDL_CreateWindow("Abyss Engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -103,9 +105,9 @@ int main(int argc, char **argv) {
     Cursor_SetType(CURSOR_STANDARD);
     Scene_Set(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
     Label_InitializeCaches();
-    AudioManager_InitSingleton();
     InputManager_InitializeSingleton();
     VideoManager_InitializeSingleton();
+    AudioManager_InitSingleton(); // Last, its thread asks for videos right away
 
     SDL_Event sdl_event;
     running             = true;
@@ -173,6 +175,7 @@ int main(int argc, char **argv) {
     Cursor_Destroy();
     Palette_Finalize();
     AbyssConfiguration_DestroySingleton();
+    GameText_DestroySingleton();
     FileManager_DestroySingleton();
 
     if (frame != NULL) {

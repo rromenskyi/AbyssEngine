@@ -23,6 +23,7 @@ typedef struct AudioManager {
     SoundMixer          mixer;
     Sound              *sounds; // Everything that was played so far
     size_t              sound_count;
+    Sound               speech; // The last one, these are too long to keep them all
     float               volume[AUDIO_SET_VOLUME_TYPE_MAX];
     float               volume_actual[AUDIO_SET_VOLUME_TYPE_MAX];
 } AudioManager;
@@ -142,8 +143,10 @@ void AudioManager_DestroySingleton(void) {
         free(audio_manager->sounds[i].samples);
     }
     free(audio_manager->sounds);
+    free(audio_manager->speech.samples);
     free(audio_manager->background_music_path);
     free(audio_manager);
+    audio_manager = NULL;
 }
 
 void AudioManager_Update(void) {}
@@ -206,6 +209,19 @@ static bool AudioManager__DecodeSound(Sound *sound, const uint8_t *data, size_t 
     return true;
 }
 
+static void AudioManager__LoadSound(Sound *sound, const char *path) {
+    bool loaded = false;
+    if (FileManager_FileExists(path)) {
+        size_t   size;
+        uint8_t *data = FileManager_ReadFile(path, &size);
+        loaded        = AudioManager__DecodeSound(sound, data, size);
+        free(data);
+    }
+    if (!loaded) {
+        LOG_WARN("The sound '%s' could not be loaded", path);
+    }
+}
+
 // Sounds are loaded when they are needed for the first time
 static const Sound *AudioManager__GetSound(const char *path) {
     for (size_t i = 0; i < audio_manager->sound_count; i++) {
@@ -215,16 +231,7 @@ static const Sound *AudioManager__GetSound(const char *path) {
     }
     Sound sound = {.path = strdup(path)};
     FAIL_IF_NULL(sound.path);
-    bool loaded = false;
-    if (FileManager_FileExists(path)) {
-        size_t   size;
-        uint8_t *data = FileManager_ReadFile(path, &size);
-        loaded        = AudioManager__DecodeSound(&sound, data, size);
-        free(data);
-    }
-    if (!loaded) {
-        LOG_WARN("The sound '%s' could not be loaded", path);
-    }
+    AudioManager__LoadSound(&sound, path);
     Sound *sounds = realloc(audio_manager->sounds, (audio_manager->sound_count + 1) * sizeof(Sound));
     FAIL_IF_NULL(sounds);
     audio_manager->sounds                               = sounds;
@@ -241,6 +248,32 @@ void AudioManager_PlaySound(const char *path, float volume) {
     SDL_LockAudioDevice(audio_manager->audio_device_id);
     SoundMixer_Play(&audio_manager->mixer, sound->samples, sound->count, volume);
     SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+}
+
+void AudioManager_StopSpeech(void) {
+    if (audio_manager == NULL || audio_manager->speech.samples == NULL) {
+        return; // Scenes are destroyed after the sound
+    }
+    Sound *speech = &audio_manager->speech;
+    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SoundMixer_Stop(&audio_manager->mixer, speech->samples);
+    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    free(speech->samples);
+    *speech = (Sound){0};
+}
+
+uint32_t AudioManager_PlaySpeech(const char *path, float volume) {
+    AudioManager_StopSpeech();
+    if (!audio_manager->audio_available) {
+        return 0;
+    }
+    Sound *speech = &audio_manager->speech;
+    AudioManager__LoadSound(speech, path);
+    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SoundMixer_Play(&audio_manager->mixer, speech->samples, speech->count, volume);
+    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    const uint64_t rate = (uint64_t)audio_manager->audio_spec.freq * audio_manager->audio_spec.channels;
+    return (uint32_t)(speech->count * 1000 / rate);
 }
 
 void AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume) {

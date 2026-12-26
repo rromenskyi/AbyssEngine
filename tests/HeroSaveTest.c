@@ -64,6 +64,8 @@ int main(void) {
     hero.experience = 3837739017;
     hero.gold       = 1234;
     hero.item_count = 2;
+    hero.den_quest = DEN_QUEST_CLEARED;
+    hero.skill_points = 3;
     hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
     hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
@@ -71,6 +73,7 @@ int main(void) {
     heroes = HeroSave_List(&count);
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
+    assert(heroes[0].den_quest == DEN_QUEST_CLEARED && heroes[0].skill_points == 3);
     assert(count == 1 && heroes[0].has_items && heroes[0].item_count == 2);
     for (int i = 0; i < 2; i++) {
         const HeroItem *item = &heroes[0].items[i];
@@ -88,8 +91,9 @@ int main(void) {
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
     assert(count_heroes() == 1);
 
-    // Files without gold or with a nonsensical amount
+    // Files without gold or with a nonsensical amount, and those from before there were quests
     heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].den_quest == DEN_QUEST_UNKNOWN && heroes[0].skill_points == 0);
     assert(count == 1 && heroes[0].gold == 0);
     free(heroes);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\ngold=-5\n");

@@ -21,11 +21,11 @@ everything under "Done when" can be done in the running game.
 
 The first complete piece of the game, from accepting a quest to its reward.
 
-- [ ] Read names and texts from the string tables of the game
-- [ ] Talking to people: a menu with talk and trade, texts and speech
-- [ ] Quest states, saved with the hero, and the quest panel
-- [ ] The Den of Evil quest with Corpsefire and the counter of remaining monsters
-- [ ] Unique monsters and champions
+- [x] Read names and texts from the string tables of the game
+- [x] Talking to people: a menu with talk and trade, texts and speech
+- [x] Quest states, saved with the hero, and the quest panel
+- [x] The Den of Evil quest with Corpsefire and the counter of remaining monsters
+- [ ] Champions and random unique monsters, and the special abilities of unique monsters
 
 **Done when** Akara gives the quest, the cave can be cleared, and she gives the reward, also after a restart.
 

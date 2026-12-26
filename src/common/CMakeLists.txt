@@ -3,8 +3,10 @@ target_sources(${PROJECT_NAME}
         AbyssConfiguration.c AbyssConfiguration.h
         Cave.c Cave.h
         Combat.c Combat.h
+        Conversation.c Conversation.h
         FileManager.c FileManager.h
         Flight.c Flight.h
+        GameText.c GameText.h
         Globals.c Globals.h
         HeroLook.c HeroLook.h
         HeroSave.c HeroSave.h
@@ -18,6 +20,7 @@ target_sources(${PROJECT_NAME}
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
         Shop.c Shop.h
+        TextLines.c TextLines.h
         Treasure.c Treasure.h
         Walker.c Walker.h
         Wilderness.c Wilderness.h

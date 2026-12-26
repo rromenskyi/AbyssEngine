@@ -3,6 +3,7 @@ target_sources(${PROJECT_NAME}
         Button.c Button.h
         Character.c Character.h
         Cursor.c Cursor.h
+        Dialog.c Dialog.h
         GamePanels.c GamePanels.h
         Label.c Label.h
         LevelMap.c LevelMap.h
@@ -10,6 +11,7 @@ target_sources(${PROJECT_NAME}
         Missiles.c Missiles.h
         Monsters.c Monsters.h
         Population.c Population.h
+        QuestPanel.c QuestPanel.h
         Sprite.c Sprite.h
         TextBox.c TextBox.h
 )

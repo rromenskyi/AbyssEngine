@@ -13,4 +13,5 @@ target_sources(${PROJECT_NAME}
         MPQHash.c MPQHash.h
         MPQHeader.c MPQHeader.h
         Palette.c Palette.h
+        StringTable.c StringTable.h
 )

@@ -2,6 +2,7 @@
 #include "../types/DataTable.h"
 #include "Combat.h"
 #include "FileManager.h"
+#include "GameText.h"
 #include "Logging.h"
 #include "ResourcePaths.h"
 #include <stdlib.h>
@@ -85,8 +86,10 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
         return false;
     }
     snprintf(kind->code, sizeof(kind->code), "%s", code);
-    // TODO: Read the names from the string tables of the game
-    snprintf(kind->name, sizeof(kind->name), "%s", DataTable_GetString(items, row, "name"));
+    // Some names have instructions above them
+    const char *name = GameText_Get(code, DataTable_GetString(items, row, "name"));
+    const char *last = strrchr(name, '\n');
+    snprintf(kind->name, sizeof(kind->name), "%s", last == NULL ? name : last + 1);
     snprintf(kind->image, sizeof(kind->image), "%s", DataTable_GetString(items, row, "invfile"));
     snprintf(kind->ground_image, sizeof(kind->ground_image), "%s", DataTable_GetString(items, row, "flippyfile"));
     snprintf(kind->type, sizeof(kind->type), "%s", type);

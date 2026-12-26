@@ -43,5 +43,10 @@ int main(void) {
     for (int i = 0; i < SOUND_MIXER_VOICES; i++) {
         assert(mixer.voices[i].samples == sounds[i == 5 ? SOUND_MIXER_VOICES : i]);
     }
+    // Only the given sound is stopped
+    SoundMixer_Stop(&mixer, sounds[3]);
+    for (int i = 0; i < SOUND_MIXER_VOICES; i++) {
+        assert((mixer.voices[i].samples == NULL) == (i == 3));
+    }
     return 0;
 }

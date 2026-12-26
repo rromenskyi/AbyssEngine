@@ -45,6 +45,11 @@ static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_BELT] = "belt", [ITEM_PLACE_EQUIPMENT] = "equipment",
 };
 
+static const char *const den_quest_names[DEN_QUEST_COUNT] = {
+    [DEN_QUEST_UNKNOWN] = "unknown", [DEN_QUEST_GIVEN] = "given",       [DEN_QUEST_ENTERED] = "entered",
+    [DEN_QUEST_CLEARED] = "cleared", [DEN_QUEST_REWARDED] = "rewarded",
+};
+
 static char save_directory[MAX_DIRECTORY_LEN];
 
 const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
@@ -95,6 +100,7 @@ static bool HeroSave__CreateDirectory(void) {
 static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
+    fprintf(file, "den=%s\nskillpoints=%d\n", den_quest_names[hero->den_quest], hero->skill_points);
     if (hero->has_items) {
         fprintf(file, "items=%d\n", hero->item_count);
         for (int i = 0; i < hero->item_count; i++) {
@@ -109,7 +115,8 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
 
 HeroSaveResult HeroSave_Save(const HeroSave *hero) {
     if (!HeroSave_IsNameValid(hero->name) || (int)hero->hero_class < 0 || hero->hero_class >= HERO_CLASS_COUNT ||
-        hero->item_count < 0 || hero->item_count > HERO_ITEMS_MAX) {
+        (int)hero->den_quest < 0 || hero->den_quest >= DEN_QUEST_COUNT || hero->item_count < 0 ||
+        hero->item_count > HERO_ITEMS_MAX) {
         return HERO_SAVE_INVALID;
     }
     char file_name[64];
@@ -242,6 +249,15 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "gold") == 0) {
             const long gold = strtol(value, NULL, 10);
             hero->gold      = gold < 0 ? 0 : (int)(gold > HERO_GOLD_MAX ? HERO_GOLD_MAX : gold);
+        } else if (strcmp(line, "skillpoints") == 0) {
+            const long points  = strtol(value, NULL, 10);
+            hero->skill_points = points < 0 ? 0 : (int)(points > HERO_SKILL_POINT_MAX ? HERO_SKILL_POINT_MAX : points);
+        } else if (strcmp(line, "den") == 0) {
+            for (int i = 0; i < DEN_QUEST_COUNT; i++) {
+                if (strcmp(value, den_quest_names[i]) == 0) {
+                    hero->den_quest = (DenQuest)i;
+                }
+            }
         } else if (strcmp(line, "items") == 0) {
             hero->has_items = true;
             saved_items     = strtol(value, NULL, 10);

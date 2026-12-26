@@ -64,14 +64,15 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 
 | Input                | Action                                                        |
 |----------------------|---------------------------------------------------------------|
-| Left mouse button    | Walk, attack, pick up or drop an item, open the stash, trade, enter or leave the cave |
+| Left mouse button    | Walk, attack, pick up or drop an item, open the stash, talk, enter or leave the cave |
 | `Shift` + left button | Stand still and attack towards the mouse, with a bow or without |
 | Right mouse button   | Use or put on an item, or sell it while trading               |
 | `1` - `4`            | Drink a potion from the belt                                  |
 | `I` or `B`           | Inventory                                                     |
+| `Q`                  | Quests                                                        |
 | `R`                  | Walk or run                                                   |
 | `Alt`                | Show the names of all items on the ground while held          |
-| `Esc`                | Close a panel, return to the town after death, or exit        |
+| `Esc`                | Stop a speech, close a menu or panel, return to the town after death, or exit        |
 | Left `Alt` + `Enter` | Full screen                                                   |
 
 ## Building

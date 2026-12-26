@@ -22,6 +22,9 @@ GameSound GameSound_Find(const DataTable *table, const char *handle) {
         return result;
     }
     snprintf(result.path, sizeof(result.path), SOUND_PATH, DataTable_GetString(table, row, "FileName"));
+    if (!FileManager_FileExists(result.path)) {
+        snprintf(result.path, sizeof(result.path), SPEECH_PATH, DataTable_GetString(table, row, "FileName"));
+    }
     for (char *ch = result.path; *ch != '\0'; ch++) {
         *ch = *ch == '\\' ? '/' : *ch;
     }

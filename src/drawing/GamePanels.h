@@ -19,6 +19,7 @@ void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draw
 bool GamePanels_IsMouseOver(const GamePanels *panels); // The mouse is not over the map
 void GamePanels_OpenStash(GamePanels *panels);
 void GamePanels_OpenShop(GamePanels *panels, Trader trader);
+bool GamePanels_IsOpen(const GamePanels *panels); // Anything but the control panel
 bool GamePanels_IsTrading(const GamePanels *panels);
 void GamePanels_ShowMessage(GamePanels *panels, const char *text);
 bool GamePanels_Close(GamePanels *panels);               // Returns false if nothing was open
@@ -41,6 +42,10 @@ bool     GamePanels_IsDead(const GamePanels *panels);
 int      GamePanels_GetMaxLife(const GamePanels *panels);
 void     GamePanels_Revive(GamePanels *panels);
 void     GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
+
+DenQuest GamePanels_GetDenQuest(const GamePanels *panels);
+void     GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest); // Saves it. The reward is given at the end
+void     GamePanels_SetMonstersLeft(GamePanels *panels, int count);  // In the Den of Evil, for the list of quests
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
 bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity); // Returns false if there is no room

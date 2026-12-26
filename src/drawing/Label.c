@@ -87,7 +87,7 @@ void Label_SetText(Label *label, const char *text) {
         uint8_t  frame_width;
         uint32_t frame_height;
 
-        Font_GetGlyphMetrics(label->Font, *ch, &frame_index, &frame_width, NULL);
+        Font_GetGlyphMetrics(label->Font, (uint8_t)*ch, &frame_index, &frame_width, NULL);
         DC6_GetFrameSize(label->DC6, frame_index, NULL, &frame_height);
 
         label->width  += frame_width;
@@ -113,7 +113,7 @@ void Label_SetText(Label *label, const char *text) {
         uint8_t  glyph_width;
         uint32_t frame_height;
 
-        Font_GetGlyphMetrics(label->Font, *ch, &frame_index, &glyph_width, NULL);
+        Font_GetGlyphMetrics(label->Font, (uint8_t)*ch, &frame_index, &glyph_width, NULL);
         DC6_GetFrameSize(label->DC6, frame_index, &frame_width, &frame_height);
 
         const uint8_t *frame_pixel_data = DC6_GetFramePixelData(label->DC6, frame_index);

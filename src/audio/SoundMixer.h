@@ -21,6 +21,7 @@ typedef struct SoundMixer {
 // The samples are not copied. A sound that has only just started is not started again, because several at once would
 // just be louder. If all voices are busy, the one closest to its end has to go.
 void    SoundMixer_Play(SoundMixer *mixer, const int16_t *samples, size_t count, float volume);
-int32_t SoundMixer_GetSample(SoundMixer *mixer); // The sum of all voices, it may exceed 16 bits
+void    SoundMixer_Stop(SoundMixer *mixer, const int16_t *samples); // They are not used anymore
+int32_t SoundMixer_GetSample(SoundMixer *mixer);                    // The sum of all voices, it may exceed 16 bits
 
 #endif // ABYSS_SOUND_MIXER_H

@@ -7,6 +7,7 @@
 #include "../common/Treasure.h"
 #include "../common/Walker.h"
 #include "../drawing/Character.h"
+#include "../drawing/Dialog.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
@@ -14,9 +15,11 @@
 #include "../drawing/Missiles.h"
 #include "../drawing/Monsters.h"
 #include "../drawing/Population.h"
+#include "../drawing/QuestPanel.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
 #include "SceneHeroList.h"
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,13 +38,15 @@
 #define LOOT_RANGE  2
 #define GOLD_CODE   "gld"
 #define HIT_RANGE   2.6
+#define FEW_LEFT    5 // From this number on every kill in the Den of Evil is announced
+#define DEN_UNIQUE  "Corpsefire"
 
 #define PORTAL_RANGE    2 // Subtiles
 #define PORTAL_DISTANCE 4 // Between a new portal and the hero
 #define PORTAL_TOKEN    "tp"
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
-#define HELP_TEXT       "I: inventory. R: run. 1-4: potions. Shift: stand still. Alt: items. Esc: exit"
+#define HELP_TEXT       "I: inventory. Q: quests. R: run. 1-4: potions. Shift: stand. Alt: items"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
@@ -78,6 +83,8 @@ typedef struct SceneGame {
     bool           found_warp;    // The way to the other area is below the mouse
     bool           wanted_warp;
     GamePanels    *panels;
+    Dialog        *dialog;
+    unsigned       gossip[PERSON_COUNT]; // How often they were asked
     Label         *level_label;
     Label         *help_label;
     Label         *name_label;
@@ -98,7 +105,7 @@ typedef struct SceneGame {
     int            hovered; // Whoever is below the mouse, or NOBODY
     int            named;   // Whoever the name label is for, or NOBODY
     int            visited; // The stash or trader the hero is walking to, or NOBODY
-    int            trader;  // Whoever the hero trades with, or NOBODY
+    int            trader;  // Whoever the hero talks to or trades with, or NOBODY
     int            name_x;  // In the world
     int            name_y;
     int            level;     // Id of the level the hero is in
@@ -225,7 +232,10 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
         id == AREA_DEN ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
     const int level = id == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
     area->monsters  = Monsters_Create(area->map, level, start, PALETTE_ACT_1, seed);
-    area->loot      = Loot_Create(area->map, PALETTE_ACT_1);
+    if (id == AREA_DEN) {
+        Monsters_AddUnique(area->monsters, DEN_UNIQUE, start);
+    }
+    area->loot = Loot_Create(area->map, PALETTE_ACT_1);
     return true;
 }
 
@@ -303,6 +313,7 @@ void *Game_Create(void) {
         return result;
     }
 
+    result->dialog   = Dialog_Create();
     result->missiles = Missiles_Create(PALETTE_ACT_1);
     Game__UseArea(result, AREA_ACT_1);
     result->random = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
@@ -455,6 +466,9 @@ void Game_Render(void *scene_ref) {
     if (scene->panels != NULL) {
         GamePanels_Draw(scene->panels);
     }
+    if (scene->dialog != NULL) {
+        Dialog_Draw(scene->dialog);
+    }
 }
 
 // Returns the position on the ground below the mouse, in subtiles
@@ -510,7 +524,7 @@ static void Game__UpdateHovered(SceneGame *scene) {
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
     scene->found_warp   = false;
-    if (GamePanels_IsMouseOver(scene->panels)) {
+    if (Dialog_IsOpen(scene->dialog) || GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
     }
@@ -549,13 +563,107 @@ static void Game__UpdateHovered(SceneGame *scene) {
 static void Game__UpdateFoeLabel(SceneGame *scene) {
     const int shown = scene->victim != NOBODY ? scene->victim : scene->foe;
     if (shown != NOBODY && shown != scene->named_foe) {
+        const bool unique = Monsters_IsUnique(scene->monsters, shown);
         Label_SetText(scene->foe_label, Monsters_GetName(scene->monsters, shown));
+        Label_SetColor(scene->foe_label, unique ? 0xC8 : 0xFF, unique ? 0xB0 : 0xFF, unique ? 0x70 : 0xFF, 0xFF);
     }
     scene->named_foe = shown;
 }
 
 static Trader Game__GetTrader(const SceneGame *scene, int index) {
     return Shop_FindTrader(Population_GetName(scene->population, index));
+}
+
+static Person Game__GetPerson(const SceneGame *scene, int index) {
+    return Conversation_FindPerson(Population_GetName(scene->population, index));
+}
+
+static void Game__OpenDialog(SceneGame *scene, int index) {
+    const Person person = Game__GetPerson(scene, index);
+    unsigned choices = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
+    SpokenLine line;
+    if (Conversation_GetDenLine(person, GamePanels_GetDenQuest(scene->panels), &line)) {
+        choices |= 1U << DIALOG_CHOICE_QUEST;
+    }
+    if (Game__GetTrader(scene, index) != NO_TRADER) {
+        choices |= 1U << DIALOG_CHOICE_TRADE;
+    }
+    scene->trader = index;
+    Dialog_Open(scene->dialog, Conversation_GetName(person), choices);
+}
+
+static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
+    if (scene->dead || GamePanels_IsOpen(scene->panels)) {
+        Dialog_Close(scene->dialog);
+    }
+    const DialogChoice choice = Dialog_Update(scene->dialog, delta);
+    if (choice == NO_DIALOG_CHOICE || scene->trader == NOBODY) {
+        return;
+    }
+    const int      index  = scene->trader;
+    const Person   person = Game__GetPerson(scene, index);
+    const DenQuest quest  = GamePanels_GetDenQuest(scene->panels);
+    SpokenLine     line;
+    switch (choice) {
+    case DIALOG_CHOICE_QUEST:
+        if (!Conversation_GetDenLine(person, quest, &line)) {
+            return;
+        }
+        GamePanels_SetDenQuest(scene->panels, Conversation_AdvanceDen(person, quest));
+        break;
+    case DIALOG_CHOICE_INTRODUCTION:
+        line = Conversation_GetIntroduction(person, current_hero.hero_class);
+        break;
+    case DIALOG_CHOICE_GOSSIP:
+        line = Conversation_GetGossip(person, current_hero.hero_class, scene->gossip[person]++);
+        break;
+    case DIALOG_CHOICE_TRADE:
+        Dialog_Close(scene->dialog);
+        GamePanels_OpenShop(scene->panels, Game__GetTrader(scene, index));
+        return;
+    default:
+        Dialog_Close(scene->dialog);
+        return;
+    }
+    Game__OpenDialog(scene, index); // There may be something else to talk about now
+    Dialog_Say(scene->dialog, &line);
+}
+
+// Lets the hero say something about the Den of Evil
+static void Game__CommentDen(const SceneGame *scene, const char *event) {
+    char sound[64];
+    snprintf(sound, sizeof(sound), "ESOUND_%s_ACT1_%s_DEN", HeroClass_GetName(current_hero.hero_class), event);
+    for (char *ch = sound; *ch != '\0'; ch++) {
+        *ch = (char)toupper((unsigned char)*ch);
+    }
+    Dialog_PlayVoice(scene->dialog, sound);
+}
+
+static void Game__UpdateQuest(SceneGame *scene) {
+    if (scene->areas[AREA_DEN].monsters != NULL) {
+        GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[AREA_DEN].monsters));
+    }
+    if (scene->area == AREA_DEN && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
+        GamePanels_SetDenQuest(scene->panels, DEN_QUEST_ENTERED);
+        Game__CommentDen(scene, "FIND");
+    }
+}
+
+// The cave may also be cleared by heroes who did not talk to Akara before
+static void Game__CountDenKill(SceneGame *scene) {
+    const int left = Monsters_CountAlive(scene->monsters);
+    if (scene->area != AREA_DEN || GamePanels_GetDenQuest(scene->panels) >= DEN_QUEST_CLEARED || left > FEW_LEFT) {
+        return;
+    }
+    char text[128];
+    if (left > 0) {
+        QuestPanel_DescribeMonsters(left, text, sizeof(text));
+        GamePanels_ShowMessage(scene->panels, text);
+        return;
+    }
+    GamePanels_SetDenQuest(scene->panels, DEN_QUEST_CLEARED);
+    GamePanels_ShowMessage(scene->panels, "The Den of Evil is cleared. Return to Akara for a reward");
+    Game__CommentDen(scene, "COMPLETE");
 }
 
 static void Game__Visit(SceneGame *scene, int index) {
@@ -565,10 +673,10 @@ static void Game__Visit(SceneGame *scene, int index) {
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
-// Opens the stash or the shop as soon as the hero is close to it
+// Opens the stash or starts to talk as soon as the hero is close to it
 static void Game__UpdateVisit(SceneGame *scene) {
     if (scene->trader != NOBODY) {
-        if (GamePanels_IsTrading(scene->panels)) {
+        if (GamePanels_IsTrading(scene->panels) || Dialog_IsOpen(scene->dialog)) {
             Population_Hold(scene->population, scene->trader, scene->walker.x, scene->walker.y);
         } else {
             scene->trader = NOBODY;
@@ -577,8 +685,8 @@ static void Game__UpdateVisit(SceneGame *scene) {
     if (scene->visited == NOBODY) {
         return;
     }
-    const Trader trader = Game__GetTrader(scene, scene->visited);
-    if (trader != NO_TRADER) {
+    const Person person = Game__GetPerson(scene, scene->visited);
+    if (person != NO_PERSON) {
         Population_Hold(scene->population, scene->visited, scene->walker.x, scene->walker.y); // Wait for the hero
     }
     const PathPoint stash    = Population_GetSubtile(scene->population, scene->visited);
@@ -588,9 +696,11 @@ static void Game__UpdateVisit(SceneGame *scene) {
     if (in_range) {
         Walker_Stop(&scene->walker);
         Character_LookAt(scene->hero, x, y);
-        if (trader != NO_TRADER) {
-            scene->trader = scene->visited;
-            GamePanels_OpenShop(scene->panels, trader);
+        if (person != NO_PERSON) {
+            const SpokenLine greeting = Conversation_GetGreeting(person);
+            GamePanels_Close(scene->panels);
+            Game__OpenDialog(scene, scene->visited);
+            Dialog_PlayVoice(scene->dialog, greeting.sound);
         } else {
             GamePanels_OpenStash(scene->panels);
         }
@@ -791,6 +901,7 @@ static void Game__OnKill(void *context, int monster) {
     Game__DropTreasure(scene, monster);
     GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
                              Monsters_GetLevel(scene->monsters, monster));
+    Game__CountDenKill(scene); // Last, its message is more important
 }
 
 // While Shift is held the hero attacks towards the mouse instead of walking
@@ -814,6 +925,12 @@ static void Game__UpdateMouse(SceneGame *scene) {
     const bool shift = InputManager_IsKeyPressed(SDL_SCANCODE_LSHIFT) || InputManager_IsKeyPressed(SDL_SCANCODE_RSHIFT);
     bool       mouse_down;
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
+    if (Dialog_IsOpen(scene->dialog)) {
+        scene->mouse_was_down = mouse_down;
+        scene->following      = false;
+        scene->standing       = false;
+        return;
+    }
     if (mouse_down && !scene->mouse_was_down && !GamePanels_IsMouseOver(scene->panels)) {
         Game__UpdateHovered(scene);
         int             quantity = 0;
@@ -837,7 +954,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         } else if (scene->found_warp) {
             Game__GoToWarp(scene);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
-                                                Game__GetTrader(scene, scene->hovered) != NO_TRADER)) {
+                                                Game__GetPerson(scene, scene->hovered) != NO_PERSON)) {
             Game__Visit(scene, scene->hovered);
         } else if (scene->hovered != NOBODY) {
             char text[80];
@@ -1021,7 +1138,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
     const bool escape_hit  = escape_down && !scene->escape_was_down;
     scene->escape_was_down = escape_down;
-    if (escape_hit && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
+    const bool talked      = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
+    if (escape_hit && !talked && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         if (scene->dead) {
             Game__ReviveHero(scene);
         } else {
@@ -1044,6 +1162,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateMouse(scene);
     }
     GamePanels_Update(scene->panels, delta);
+    Game__UpdateDialog(scene, delta);
     Game__UpdateLook(scene);
     const bool running = GamePanels_IsRunning(scene->panels);
 
@@ -1077,6 +1196,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateWanted(scene);
         Game__UpdatePortal(scene, step);
         Game__HurtHero(scene, damage);
+        Game__UpdateQuest(scene);
         Game__UpdateWarp(scene); // Last, because everything before belongs to the old area
     }
     Game__UpdateHovered(scene);
@@ -1095,6 +1215,7 @@ void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
     GamePanels_Destroy(&scene->panels);
+    Dialog_Destroy(&scene->dialog);
     Walker_Stop(&scene->walker);
     Missiles_Destroy(&scene->missiles);
     DataTable_Destroy(&scene->treasures);

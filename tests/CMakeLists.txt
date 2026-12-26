@@ -70,3 +70,15 @@ add_test(NAME treasure_test COMMAND $<TARGET_FILE:treasure_test>)
 add_executable(shop_test ./ShopTest.c ../src/common/Shop.c ../src/common/Combat.c)
 
 add_test(NAME shop_test COMMAND $<TARGET_FILE:shop_test>)
+
+add_executable(string_table_test ./StringTableTest.c ../src/types/StringTable.c)
+
+add_test(NAME string_table_test COMMAND $<TARGET_FILE:string_table_test>)
+
+add_executable(text_lines_test ./TextLinesTest.c ../src/common/TextLines.c)
+
+add_test(NAME text_lines_test COMMAND $<TARGET_FILE:text_lines_test>)
+
+add_executable(conversation_test ./ConversationTest.c ../src/common/Conversation.c)
+
+add_test(NAME conversation_test COMMAND $<TARGET_FILE:conversation_test>)

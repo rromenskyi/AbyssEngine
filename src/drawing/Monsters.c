@@ -1,5 +1,6 @@
 #include "Monsters.h"
 #include "../common/FileManager.h"
+#include "../common/GameText.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Walker.h"
@@ -29,6 +30,15 @@
 #define ATTACK_PAUSE    600
 #define IDLE_PAUSE      2000
 #define WANDER_RADIUS   4
+#define UNIQUE_ATTEMPTS 200
+
+// How much stronger unique monsters and their companions are, our own approximation
+#define UNIQUE_LEVELS     3
+#define UNIQUE_LIFE       5
+#define UNIQUE_DAMAGE     2
+#define UNIQUE_EXPERIENCE 5
+#define MINION_LIFE       2
+#define MINION_EXPERIENCE 2
 
 // What all monsters with the same name have in common
 typedef struct MonsterKind {
@@ -44,6 +54,8 @@ typedef struct MonsterKind {
     double     walk_speed; // Subtiles per second
     double     run_speed;
     bool       coward; // Runs away when a friend dies
+    bool       unique;
+    int        id; // Row in the table of monsters
 } MonsterKind;
 
 typedef enum MonsterState {
@@ -91,7 +103,7 @@ static int Monsters__Random(Monsters *monsters, int min, int max) {
     return max <= min ? min : min + (int)Combat_Random(&monsters->random, (uint32_t)(max - min) + 1);
 }
 
-// TODO: Read the names from the string tables of the game
+// Used if the texts of the game do not contain the name
 static void Monsters__SetName(MonsterKind *kind, const char *name) {
     size_t length = 0;
     for (const char *ch = name; *ch != '\0' && length + 2 < sizeof(kind->name); ch++) {
@@ -115,6 +127,11 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
         return;
     }
     Monsters__SetName(kind, DataTable_GetString(table, row, "Class"));
+    const char *name = GameText_Get(DataTable_GetString(table, row, "namco"), "");
+    if (name[0] != '\0') {
+        snprintf(kind->name, sizeof(kind->name), "%s", name);
+    }
+    kind->id = row;
     snprintf(kind->treasure, sizeof(kind->treasure), "%s", DataTable_GetString(table, row, "TreasureClass1"));
     // The chance to hit in the table is what the attack rating of the hero is called
     kind->fighter    = (Fighter){.level         = SDL_max(DataTable_GetInt(table, row, "Level"), 1),
@@ -156,6 +173,20 @@ static void Monsters__Add(Monsters *monsters, const MonsterKind *kind, PathPoint
     Character_Update(monster->character, (uint64_t)Monsters__Random(monsters, 0, 1000)); // Do not move in step
 }
 
+// Adds a leader and others of possibly another kind around it
+static void Monsters__AddGroup(Monsters *monsters, const MonsterKind *leader, const MonsterKind *others, int size,
+                               PathPoint center, const PathGrid *grid, const bool *reachable) {
+    Monsters__Add(monsters, leader, center);
+    for (int added = 1, attempt = 0; added < size && attempt < 30; attempt++) {
+        const PathPoint cell = {center.x + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS),
+                                center.y + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS)};
+        if (!PathFinder_IsBlocked(grid, cell.x, cell.y) && reachable[(cell.y * grid->width) + cell.x]) {
+            Monsters__Add(monsters, others, cell);
+            added++;
+        }
+    }
+}
+
 static void Monsters__Spawn(Monsters *monsters, PathPoint start, int group_count) {
     const PathGrid grid      = LevelMap_GetCollision(monsters->map);
     bool          *reachable = PathFinder_FindReachable(&grid, start);
@@ -171,15 +202,7 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int group_count
         }
         const MonsterKind *kind = &monsters->kinds[Monsters__Random(monsters, 0, monsters->kind_count - 1)];
         const int          size = Monsters__Random(monsters, kind->min_group, kind->max_group);
-        Monsters__Add(monsters, kind, center);
-        for (int added = 1, attempt = 0; added < size && attempt < 30; attempt++) {
-            const PathPoint cell = {center.x + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS),
-                                    center.y + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS)};
-            if (!PathFinder_IsBlocked(&grid, cell.x, cell.y) && reachable[(cell.y * grid.width) + cell.x]) {
-                Monsters__Add(monsters, kind, cell);
-                added++;
-            }
-        }
+        Monsters__AddGroup(monsters, kind, kind, size, center, &grid, reachable);
         groups++;
     }
     free(reachable);
@@ -190,7 +213,7 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     FAIL_IF_NULL(result);
     result->map      = map;
     result->random   = seed;
-    result->monsters = calloc((size_t)GROUP_COUNT * MAX_GROUP_SIZE, sizeof(Monster));
+    result->monsters = calloc((size_t)(GROUP_COUNT + 1) * MAX_GROUP_SIZE, sizeof(Monster));
     FAIL_IF_NULL(result->monsters);
 
     DataTable *levels = Monsters__LoadTable(TABLE_LEVELS);
@@ -208,6 +231,72 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
         Monsters__Spawn(result, start, level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_GROUPS : GROUP_COUNT);
     }
     LOG_INFO("%d monsters created", (int)result->count);
+    return result;
+}
+
+static MonsterKind *Monsters__CopyKind(Monsters *monsters, const MonsterKind *source) {
+    MonsterKind *result = &monsters->kinds[monsters->kind_count++];
+    *result             = *source;
+    result->images      = Character_Clone(source->images);
+    return result;
+}
+
+void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start) {
+    DataTable         *uniques = Monsters__LoadTable(TABLE_UNIQUE_MONSTERS);
+    const int          row     = DataTable_FindRowByText(uniques, "Name", name);
+    const int          id      = DataTable_GetInt(uniques, row, "Class");
+    const int          minions = SDL_clamp(DataTable_GetInt(uniques, row, "MinGrp"), 0, MAX_GROUP_SIZE - 1);
+    const MonsterKind *source  = NULL;
+    DataTable_Destroy(&uniques);
+    for (int i = 0; i < monsters->kind_count && source == NULL; i++) {
+        source = monsters->kinds[i].id == id ? &monsters->kinds[i] : NULL;
+    }
+    if (row == DATA_TABLE_NOT_FOUND || source == NULL || monsters->kind_count + 2 > MAX_KINDS ||
+        monsters->count + MAX_GROUP_SIZE > (size_t)(GROUP_COUNT + 1) * MAX_GROUP_SIZE) {
+        LOG_ERROR("Unique monster '%s' cannot be created", name);
+        return;
+    }
+
+    MonsterKind *minion  = Monsters__CopyKind(monsters, source);
+    minion->min_life    *= MINION_LIFE;
+    minion->max_life    *= MINION_LIFE;
+    minion->experience  *= MINION_EXPERIENCE;
+    MonsterKind *leader  = Monsters__CopyKind(monsters, source);
+    DataTable   *table   = Monsters__LoadTable(TABLE_MONSTERS);
+    snprintf(leader->name, sizeof(leader->name), "%s", GameText_Get(name, name));
+    snprintf(leader->treasure, sizeof(leader->treasure), "%s", DataTable_GetString(table, id, "TreasureClass3"));
+    DataTable_Destroy(&table);
+    leader->unique              = true;
+    leader->min_life            = source->max_life * UNIQUE_LIFE;
+    leader->max_life            = leader->min_life;
+    leader->experience         *= UNIQUE_EXPERIENCE;
+    leader->fighter.level      += UNIQUE_LEVELS;
+    leader->fighter.min_damage *= UNIQUE_DAMAGE;
+    leader->fighter.max_damage *= UNIQUE_DAMAGE;
+
+    const PathGrid grid      = LevelMap_GetCollision(monsters->map);
+    bool          *reachable = PathFinder_FindReachable(&grid, start);
+    FAIL_IF_NULL(reachable);
+    PathPoint place    = start;
+    double    distance = 0;
+    for (int i = 0; i < UNIQUE_ATTEMPTS; i++) {
+        const PathPoint cell = {Monsters__Random(monsters, 0, grid.width - 1),
+                                Monsters__Random(monsters, 0, grid.height - 1)};
+        const double    far  = hypot(cell.x - start.x, cell.y - start.y);
+        if (far > distance && reachable[(cell.y * grid.width) + cell.x]) {
+            place    = cell;
+            distance = far;
+        }
+    }
+    Monsters__AddGroup(monsters, leader, minion, 1 + minions, place, &grid, reachable);
+    free(reachable);
+}
+
+int Monsters_CountAlive(const Monsters *monsters) {
+    int result = 0;
+    for (size_t i = 0; i < monsters->count; i++) {
+        result += Monsters_IsAlive(monsters, (int)i);
+    }
     return result;
 }
 
@@ -467,6 +556,8 @@ int Monsters_FindNear(const Monsters *monsters, double x, double y, double radiu
 }
 
 const char *Monsters_GetName(const Monsters *monsters, int index) { return monsters->monsters[index].kind->name; }
+
+bool Monsters_IsUnique(const Monsters *monsters, int index) { return monsters->monsters[index].kind->unique; }
 
 bool Monsters_IsAlive(const Monsters *monsters, int index) {
     return monsters->monsters[index].state < MONSTER_STATE_DYING;

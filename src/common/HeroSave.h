@@ -9,6 +9,7 @@
 #define HERO_NAME_MAX_LENGTH 15
 #define HERO_LEVEL_MAX       99
 #define HERO_ITEMS_MAX       128
+#define HERO_SKILL_POINT_MAX 255
 #define HERO_GOLD_PER_LEVEL  10000 // What a hero can carry
 
 #define HERO_ITEM_CODE_MAX_LENGTH 4
@@ -41,14 +42,26 @@ typedef struct HeroItem {
     int       quantity;
 } HeroItem;
 
+// How far the hero got with the first quest
+typedef enum DenQuest {
+    DEN_QUEST_UNKNOWN,
+    DEN_QUEST_GIVEN,
+    DEN_QUEST_ENTERED, // Was in the cave after that
+    DEN_QUEST_CLEARED,
+    DEN_QUEST_REWARDED,
+    DEN_QUEST_COUNT
+} DenQuest;
+
 typedef struct HeroSave {
     char      name[HERO_NAME_MAX_LENGTH + 1];
     HeroClass hero_class;
     int       level;
     int64_t   experience;
     int       gold;
-    int64_t   modified;  // Time of the last save, filled in by HeroSave_List
-    bool      has_items; // False until the hero got the first equipment
+    DenQuest  den_quest;
+    int       skill_points; // Not spent yet
+    int64_t   modified;     // Time of the last save, filled in by HeroSave_List
+    bool      has_items;    // False until the hero got the first equipment
     int       item_count;
     HeroItem  items[HERO_ITEMS_MAX];
 } HeroSave;

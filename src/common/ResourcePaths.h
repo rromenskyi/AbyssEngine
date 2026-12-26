@@ -52,6 +52,7 @@
 #define TABLE_MISSILES            "/data/global/excel/Missiles.txt"
 #define MISSILE_IMAGE_PATH        "/data/global/missiles/%s.dcc"
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
+#define TABLE_UNIQUE_MONSTERS     "/data/global/excel/SuperUniques.txt"
 
 // -- Items and heroes
 #define ITEM_IMAGE_PATH  "/data/global/items/%s.dc6"
@@ -64,10 +65,20 @@
 #define TABLE_INVENTORY  "/data/global/excel/inventory.txt"
 #define TABLE_SOUNDS     "/data/global/excel/Sounds.txt"
 #define SOUND_PATH       "/data/global/sfx/%s"
+#define SPEECH_PATH      "/data/local/sfx/%s"
 #define TABLE_EXPERIENCE "/data/global/excel/experience.txt"
 #define TABLE_HERO_STATS "/data/global/excel/charstats.txt"
 
+// -- Texts
+#define STRINGS_CLASSIC   "/data/local/lng/eng/string.tbl"
+#define STRINGS_EXPANSION "/data/local/lng/eng/expansionstring.tbl"
+#define STRINGS_PATCH     "/data/local/lng/eng/patchstring.tbl"
+
 // -- Game Panels
+#define PANEL_QUEST_BACK    "/data/global/ui/MENU/questbackground.dc6"
+#define PANEL_QUEST_SOCKET  "/data/global/ui/MENU/questsockets.dc6"
+#define PANEL_QUEST_TABS    "/data/global/ui/MENU/expquesttabs.dc6"
+#define PANEL_QUEST_IMAGE   "/data/global/ui/MENU/a1q%d.dc6"
 #define PANEL_CONTROL       "/data/global/ui/PANEL/800ctrlpnl7.dc6"
 #define PANEL_GLOBES        "/data/global/ui/PANEL/hlthmana.dc6"
 #define PANEL_GLOBE_OVERLAP "/data/global/ui/PANEL/overlap.dc6"
