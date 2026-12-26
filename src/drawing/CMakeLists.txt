@@ -12,6 +12,7 @@ target_sources(${PROJECT_NAME}
         Monsters.c Monsters.h
         Population.c Population.h
         QuestPanel.c QuestPanel.h
+        MapPanel.c MapPanel.h
         SkillPanel.c SkillPanel.h
         Sprite.c Sprite.h
         TextBox.c TextBox.h

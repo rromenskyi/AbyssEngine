@@ -2,6 +2,7 @@
 #define ABYSS_SCENE_GAME_H
 
 #include "../common/HeroSave.h"
+#include "../drawing/MapPanel.h"
 #include "Scene.h"
 
 DESCRIBE_SCENE_CALLBACKS(Game);

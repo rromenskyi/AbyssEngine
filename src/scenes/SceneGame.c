@@ -77,6 +77,7 @@ typedef struct SceneGame {
     HeroLook       look;   // What the images of the hero show
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
+    MapPanel      *map_panel;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
     enum PortalEnd found_portal;  // Below the mouse
@@ -116,6 +117,7 @@ typedef struct SceneGame {
     bool           mouse_was_down;
     bool           escape_was_down;
     bool           run_was_down;
+    bool           tab_was_down;
 } SceneGame;
 
 static HeroSave current_hero;
@@ -277,6 +279,7 @@ void *Game_Create(void) {
     result->escape_was_down = true;
     result->run_was_down    = true;
     result->mouse_was_down  = true;
+    result->tab_was_down    = true;
     result->hovered         = NOBODY;
     result->named           = NOBODY;
     result->visited         = NOBODY;
@@ -325,6 +328,8 @@ void *Game_Create(void) {
     free(data);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     Label_SetText(result->help_label, HELP_TEXT);
+
+    result->map_panel = MapPanel_Create(VIEW_WIDTH - 210, 10, 200, 150, PALETTE_ACT_1);
 
     Game__UpdateLevel(result);
     return result;
@@ -461,6 +466,9 @@ void Game_Render(void *scene_ref) {
         Game__DrawPortalName(scene, x, y);
         Game__DrawWarpName(scene, x, y);
         Game__DrawFoe(scene);
+        if (MapPanel_IsOpen(scene->map_panel)) {
+            MapPanel_Draw(scene->map_panel, scene->map);
+        }
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
     Label_Draw(scene->help_label, 10, 10);
@@ -1142,7 +1150,15 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
     const bool escape_hit  = escape_down && !scene->escape_was_down;
     scene->escape_was_down = escape_down;
-    const bool talked      = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
+
+    MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
+
+    const bool tab_down = InputManager_IsKeyPressed(SDL_SCANCODE_TAB);
+    if (tab_down && !scene->tab_was_down) {
+        MapPanel_Toggle(scene->map_panel);
+    }
+    scene->tab_was_down = tab_down;
+    const bool talked   = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
     if (escape_hit && !talked && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         if (scene->dead) {
             Game__ReviveHero(scene);
@@ -1237,6 +1253,7 @@ void Game_Free(void **scene_ref) {
     }
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
+    MapPanel_Destroy(&scene->map_panel);
 
     free(*scene_ref);
     *scene_ref = NULL;

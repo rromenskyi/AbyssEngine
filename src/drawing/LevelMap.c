@@ -756,6 +756,10 @@ PathPoint LevelMap_GetStart(const LevelMap *map) { return map->start; }
 
 int LevelMap_GetAct(const LevelMap *map) { return map->act; }
 
+int LevelMap_GetWidth(const LevelMap *map) { return map->width; }
+int LevelMap_GetHeight(const LevelMap *map) { return map->height; }
+int LevelMap_GetLevelId(const LevelMap *map) { return map->level_id; }
+
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count) {
     *count = map->object_count;
     return map->objects;

@@ -36,7 +36,10 @@ PathGrid    LevelMap_GetCollision(const LevelMap *map);  // One cell per subtile
 PathGrid    LevelMap_GetCover(const LevelMap *map);      // The same for arrows, which fly over water
 void        LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
 int         LevelMap_GetAct(const LevelMap *map);                               // Starts at 1
-PathPoint   LevelMap_GetStart(const LevelMap *map); // The subtile where heroes enter the level
+PathPoint   LevelMap_GetStart(const LevelMap *map);  // The subtile where heroes enter the level
+int         LevelMap_GetWidth(const LevelMap *map);  // Tiles
+int         LevelMap_GetHeight(const LevelMap *map); // Tiles
+int         LevelMap_GetLevelId(const LevelMap *map);
 
 // The things placed on the map by its layout, valid as long as the map
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count);
