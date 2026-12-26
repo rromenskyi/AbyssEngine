@@ -29,6 +29,24 @@ int Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *rand
     return min + (int)Combat_Random(random, (uint32_t)(max - min) + 1);
 }
 
+double Combat_Hit(const Hit *hit, const Fighter *target, const int resistances[ELEMENT_COUNT], uint32_t *random) {
+    double result = 0;
+    if (hit->weapon) {
+        const int damage = Combat_Strike(&hit->fighter, target, random);
+        if (damage == 0) {
+            return 0;
+        }
+        const bool doubled = Combat_Random(random, 100) < (uint32_t)(hit->critical > 0 ? hit->critical : 0);
+        result             = damage * (doubled ? 2 : 1) * (100 - resistances[hit->weapon_element]) / 100.0;
+    }
+    for (int i = 0; i < ELEMENT_COUNT; i++) {
+        const double part    = Combat_Random(random, 1001) / 1000.0;
+        const double damage  = hit->min[i] + ((hit->max[i] - hit->min[i]) * part);
+        result              += damage * (100 - resistances[i]) / 100.0;
+    }
+    return result > 0 ? result : 0;
+}
+
 bool Combat_IsStaggering(int damage, int max_life) { return damage > 0 && damage >= max_life / STAGGER_PART; }
 
 int Combat_ScaleExperience(int experience, int hero_level, int monster_level) {

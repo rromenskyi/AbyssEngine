@@ -1,4 +1,5 @@
 #include "SceneGame.h"
+#include "../common/Combat.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
@@ -1017,8 +1018,9 @@ static void Game__FinishAttack(SceneGame *scene) {
         const Shot shot = GamePanels_TakeShot(scene->panels);
         if (shot > SHOT_EMPTY) {
             Character_LookAt(scene->hero, x, y);
-            Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, &hero, scene->walker.x,
-                           scene->walker.y, x, y);
+            Hit shot_hit = {.fighter = hero, .weapon = true};
+            Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, 1, 0, &shot_hit,
+                           scene->walker.x, scene->walker.y, x, y);
         }
         return;
     }
@@ -1036,9 +1038,11 @@ static void Game__FinishAttack(SceneGame *scene) {
     const PathGrid grid = LevelMap_GetCover(scene->map);
     Monsters_GetPosition(scene->monsters, target, &x, &y);
     if (hypot(x - scene->walker.x, y - scene->walker.y) <= HIT_RANGE + 1 &&
-        Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)}) &&
-        Monsters_Strike(scene->monsters, target, &hero)) {
-        Game__OnKill(scene, target);
+        Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
+        double damage = Monsters_Hit(scene->monsters, target, &(Hit){.fighter = hero, .weapon = true, .critical = 0});
+        if (damage > 0 && !Monsters_IsAlive(scene->monsters, target)) {
+            Game__OnKill(scene, target);
+        }
     }
 }
 

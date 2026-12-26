@@ -66,6 +66,12 @@ int main(void) {
     hero.item_count = 2;
     hero.den_quest = DEN_QUEST_CLEARED;
     hero.skill_points = 3;
+    hero.skill_count  = 2;
+    hero.skills[0]    = (HeroSkill){225, 4};
+    hero.skills[1]    = (HeroSkill){229, 1};
+    hero.left_skill   = 225;
+    hero.right_skill  = 229;
+    hero.hotkeys[7]   = 225;
     hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
     hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
@@ -74,6 +80,9 @@ int main(void) {
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
     assert(heroes[0].den_quest == DEN_QUEST_CLEARED && heroes[0].skill_points == 3);
+    assert(heroes[0].skill_count == 2 && heroes[0].skills[0].id == 225 && heroes[0].skills[0].level == 4);
+    assert(heroes[0].skills[1].id == 229 && heroes[0].left_skill == 225 && heroes[0].right_skill == 229);
+    assert(heroes[0].hotkeys[7] == 225 && heroes[0].hotkeys[0] == 0);
     assert(count == 1 && heroes[0].has_items && heroes[0].item_count == 2);
     for (int i = 0; i < 2; i++) {
         const HeroItem *item = &heroes[0].items[i];
@@ -100,6 +109,22 @@ int main(void) {
     heroes = HeroSave_List(&count);
     assert(count == 1 && heroes[0].gold == 0);
     free(heroes);
+
+    // Heroes from before there were skills get the points of their levels, others keep what they have
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskillpoints=1\n");
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].skill_points == 5);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero",
+               "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskillpoints=1\nskills=0\n");
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].skill_points == 1);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskills=1\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskills=1\nskill=225 21\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
 
     // Invalid files are skipped
     write_file(TEST_DIRECTORY "/broken.hero", "garbage\n");

@@ -10,6 +10,9 @@
 #define HERO_LEVEL_MAX       99
 #define HERO_ITEMS_MAX       128
 #define HERO_SKILL_POINT_MAX 255
+#define HERO_SKILL_COUNT     30 // Of each class
+#define HERO_SKILL_LEVEL_MAX 20
+#define HERO_HOTKEY_COUNT    8
 #define HERO_GOLD_PER_LEVEL  10000 // What a hero can carry
 
 #define HERO_ITEM_CODE_MAX_LENGTH 4
@@ -52,6 +55,11 @@ typedef enum DenQuest {
     DEN_QUEST_COUNT
 } DenQuest;
 
+typedef struct HeroSkill {
+    int id; // In the skill table of the game
+    int level;
+} HeroSkill;
+
 typedef struct HeroSave {
     char      name[HERO_NAME_MAX_LENGTH + 1];
     HeroClass hero_class;
@@ -60,8 +68,13 @@ typedef struct HeroSave {
     int       gold;
     DenQuest  den_quest;
     int       skill_points; // Not spent yet
-    int64_t   modified;     // Time of the last save, filled in by HeroSave_List
-    bool      has_items;    // False until the hero got the first equipment
+    int       skill_count;
+    HeroSkill skills[HERO_SKILL_COUNT]; // Those that were learned
+    int       left_skill;               // Ids of the skills on the mouse buttons, zero is the normal attack
+    int       right_skill;
+    int       hotkeys[HERO_HOTKEY_COUNT]; // The same for the function keys
+    int64_t   modified;                   // Time of the last save, filled in by HeroSave_List
+    bool      has_items;                  // False until the hero got the first equipment
     int       item_count;
     HeroItem  items[HERO_ITEMS_MAX];
 } HeroSave;

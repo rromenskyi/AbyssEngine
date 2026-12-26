@@ -13,6 +13,8 @@ typedef enum CharacterMode {
     CHARACTER_MODE_GET_HIT,
     CHARACTER_MODE_DEATH,
     CHARACTER_MODE_DEAD,
+    CHARACTER_MODE_CAST,
+    CHARACTER_MODE_KICK, // Only assassins have it
     CHARACTER_MODE_COUNT
 } CharacterMode;
 
@@ -35,6 +37,7 @@ bool       Character_IsFinished(const Character *character);         // The anim
 bool       Character_TakeAction(Character *character);               // True once, when a played attack hits
 void       Character_LookAt(Character *character, double move_x, double move_y); // Direction on the map, not the screen
 void       Character_Update(Character *character, uint64_t delta);
+void       Character_SetColor(Character *character, uint8_t r, uint8_t g, uint8_t b); // The images are tinted with it
 SDL_Rect   Character_GetBounds(Character *character);          // Of the current image, relative to the feet
 void       Character_Draw(Character *character, int x, int y); // Position of the feet
 

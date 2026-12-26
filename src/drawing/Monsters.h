@@ -31,6 +31,37 @@ int         Monsters_GetLevel(const Monsters *monsters, int index);
 const char *Monsters_GetTreasure(const Monsters *monsters, int index); // Name of its treasure class
 int         Monsters_GetExperience(const Monsters *monsters, int index);
 void        Monsters_GetPosition(const Monsters *monsters, int index, double *x, double *y); // In subtiles
-bool        Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker);         // Returns true if it died
+
+// Called for each monster that dies
+typedef void (*MonsterKillCallback)(void *context, int monster);
+
+// Lasting effects of skills. A new curse replaces the old one.
+typedef enum Curse {
+    CURSE_NONE,
+    CURSE_AMPLIFY, // Takes more damage of weapons, the amount is in percent
+    CURSE_WEAKEN,  // Does less damage
+    CURSE_CLOAK    // Sees nobody and has less defense
+} Curse;
+
+// A circle on the map, in subtiles
+typedef struct Circle {
+    double x;
+    double y;
+    double radius;
+} Circle;
+
+// Returns the damage, which is zero if it missed. Check with Monsters_IsAlive whether the monster died.
+double Monsters_Hit(Monsters *monsters, int index, const Hit *hit);
+
+// Hits all monsters in the circle except for one, which may be NOBODY. Walls protect them.
+void Monsters_HitAll(Monsters *monsters, Circle circle, int except, const Hit *hit, MonsterKillCallback on_kill,
+                     void *context);
+void Monsters_Drain(Monsters *monsters, Circle circle, int percent); // Of the life they still have, never kills
+void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds);
+void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent, int milliseconds);
+
+// Uses up the closest dead monster in the circle. Returns NOBODY if there is none.
+int Monsters_TakeCorpse(Monsters *monsters, Circle circle);
+int Monsters_GetMaxLife(const Monsters *monsters, int index);
 
 #endif // ABYSS_MONSTERS_H

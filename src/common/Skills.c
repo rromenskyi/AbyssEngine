@@ -1,0 +1,566 @@
+#include "Skills.h"
+#include <stdio.h>
+#include <string.h>
+
+#define FULL_WEAPON     8
+#define MASTERY_DAMAGE  28 // The table has no numbers for the masteries of the barbarian, these are our own
+#define MASTERY_ATTACK  28
+#define MASTERY_GAIN    5
+#define MILLISECONDS    40 // Per tick
+#define PARAMETER(n)    ((n) - 1)
+#define PUSH_DISTANCE   2 // Subtiles
+#define SKILL_ID_ATTACK 0
+
+// The implemented skills. Everything these require has to be implemented, too.
+static const struct {
+    int       id;
+    SkillKind kind;
+} skill_kinds[] = {
+    {SKILL_MAGIC_ARROW,       SKILL_KIND_SHOT   },
+    {SKILL_FIRE_ARROW,        SKILL_KIND_SHOT   },
+    {SKILL_CRITICAL_STRIKE,   SKILL_KIND_PASSIVE},
+    {SKILL_JAB,               SKILL_KIND_STRIKE },
+    {SKILL_COLD_ARROW,        SKILL_KIND_SHOT   },
+    {SKILL_MULTIPLE_SHOT,     SKILL_KIND_SHOT   },
+    {SKILL_POWER_STRIKE,      SKILL_KIND_STRIKE },
+    {SKILL_EXPLODING_ARROW,   SKILL_KIND_SHOT   },
+    {SKILL_ICE_ARROW,         SKILL_KIND_SHOT   },
+    {SKILL_PENETRATE,         SKILL_KIND_PASSIVE},
+    {SKILL_FIRE_BOLT,         SKILL_KIND_MISSILE},
+    {SKILL_WARMTH,            SKILL_KIND_PASSIVE},
+    {SKILL_CHARGED_BOLT,      SKILL_KIND_MISSILE},
+    {SKILL_ICE_BOLT,          SKILL_KIND_MISSILE},
+    {SKILL_FROZEN_ARMOR,      SKILL_KIND_BUFF   },
+    {SKILL_STATIC_FIELD,      SKILL_KIND_AREA   },
+    {SKILL_FROST_NOVA,        SKILL_KIND_AREA   },
+    {SKILL_ICE_BLAST,         SKILL_KIND_MISSILE},
+    {SKILL_FIRE_BALL,         SKILL_KIND_MISSILE},
+    {SKILL_NOVA,              SKILL_KIND_AREA   },
+    {SKILL_GLACIAL_SPIKE,     SKILL_KIND_MISSILE},
+    {SKILL_FIRE_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_LIGHTNING_MASTERY, SKILL_KIND_PASSIVE},
+    {SKILL_AMPLIFY_DAMAGE,    SKILL_KIND_CURSE  },
+    {SKILL_TEETH,             SKILL_KIND_MISSILE},
+    {SKILL_BONE_ARMOR,        SKILL_KIND_BUFF   },
+    {SKILL_WEAKEN,            SKILL_KIND_CURSE  },
+    {SKILL_CORPSE_EXPLOSION,  SKILL_KIND_CORPSE },
+    {SKILL_BONE_SPEAR,        SKILL_KIND_MISSILE},
+    {SKILL_SACRIFICE,         SKILL_KIND_STRIKE },
+    {SKILL_MIGHT,             SKILL_KIND_AURA   },
+    {SKILL_PRAYER,            SKILL_KIND_AURA   },
+    {SKILL_HOLY_BOLT,         SKILL_KIND_MISSILE},
+    {SKILL_DEFIANCE,          SKILL_KIND_AURA   },
+    {SKILL_ZEAL,              SKILL_KIND_STRIKE },
+    {SKILL_BLESSED_AIM,       SKILL_KIND_AURA   },
+    {SKILL_CONCENTRATION,     SKILL_KIND_AURA   },
+    {SKILL_BASH,              SKILL_KIND_STRIKE },
+    {SKILL_SWORD_MASTERY,     SKILL_KIND_PASSIVE},
+    {SKILL_AXE_MASTERY,       SKILL_KIND_PASSIVE},
+    {SKILL_MACE_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_HOWL,              SKILL_KIND_AREA   },
+    {SKILL_POLE_ARM_MASTERY,  SKILL_KIND_PASSIVE},
+    {SKILL_SPEAR_MASTERY,     SKILL_KIND_PASSIVE},
+    {SKILL_SHOUT,             SKILL_KIND_BUFF   },
+    {SKILL_STUN,              SKILL_KIND_STRIKE },
+    {SKILL_CONCENTRATE,       SKILL_KIND_STRIKE },
+    {SKILL_IRON_SKIN,         SKILL_KIND_PASSIVE},
+    {SKILL_BATTLE_ORDERS,     SKILL_KIND_BUFF   },
+    {SKILL_BERSERK,           SKILL_KIND_STRIKE },
+    {SKILL_FIRESTORM,         SKILL_KIND_MISSILE},
+    {SKILL_MOLTEN_BOULDER,    SKILL_KIND_MISSILE},
+    {SKILL_ARCTIC_BLAST,      SKILL_KIND_MISSILE},
+    {SKILL_CYCLONE_ARMOR,     SKILL_KIND_BUFF   },
+    {SKILL_TWISTER,           SKILL_KIND_MISSILE},
+    {SKILL_TORNADO,           SKILL_KIND_MISSILE},
+    {SKILL_FIRE_BLAST,        SKILL_KIND_MISSILE},
+    {SKILL_CLAW_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_PSYCHIC_HAMMER,    SKILL_KIND_CURSE  },
+    {SKILL_DRAGON_TALON,      SKILL_KIND_STRIKE },
+    {SKILL_BURST_OF_SPEED,    SKILL_KIND_BUFF   },
+    {SKILL_CLOAK_OF_SHADOWS,  SKILL_KIND_AREA   }
+};
+
+static SkillKind Skills__GetKind(int id) {
+    for (size_t i = 0; i < sizeof(skill_kinds) / sizeof(skill_kinds[0]); i++) {
+        if (skill_kinds[i].id == id) {
+            return skill_kinds[i].kind;
+        }
+    }
+    return SKILL_KIND_MISSING;
+}
+
+static Element Skills__GetElement(const char *code) {
+    static const char *const codes[ELEMENT_COUNT] = {"", "fire", "cold", "ltng", "mag", "pois"};
+    for (int i = 1; i < ELEMENT_COUNT; i++) {
+        if (strcmp(code, codes[i]) == 0) {
+            return (Element)i;
+        }
+    }
+    return ELEMENT_PHYSICAL;
+}
+
+static int Skills__GetLimited(const DataTable *table, int row, const char *column, int min, int max) {
+    const int result = DataTable_GetInt(table, row, column);
+    return result < min ? min : (result > max ? max : result);
+}
+
+static void Skills__LoadInfo(SkillInfo *info, const DataTable *table, int row) {
+    char column[16];
+    memset(info, 0, sizeof(*info));
+    info->id = DataTable_GetInt(table, row, "Id");
+    snprintf(info->name, sizeof(info->name), "%s", DataTable_GetString(table, row, "skill"));
+    info->kind              = Skills__GetKind(info->id);
+    info->page              = Skills__GetLimited(table, row, "SkillPage", 1, SKILL_PAGES) - 1;
+    info->row               = Skills__GetLimited(table, row, "SkillRow", 1, SKILL_ROWS) - 1;
+    info->column            = Skills__GetLimited(table, row, "SkillColumn", 1, SKILL_COLUMNS) - 1;
+    info->icon              = Skills__GetLimited(table, row, "IconCel", 0, 255);
+    info->required_level    = DataTable_GetInt(table, row, "reqlevel");
+    info->right_only        = DataTable_GetInt(table, row, "leftskl") != 0;
+    info->in_town           = DataTable_GetInt(table, row, "InTown") != 0;
+    const int mana_unit     = 1 << Skills__GetLimited(table, row, "manashift", 0, 8);
+    info->mana              = DataTable_GetInt(table, row, "mana") * mana_unit;
+    info->mana_gain         = DataTable_GetInt(table, row, "lvlmana") * mana_unit;
+    info->weapon_part       = DataTable_GetInt(table, row, "SrcDam");
+    info->attack            = DataTable_GetInt(table, row, "ToHit");
+    info->attack_gain       = DataTable_GetInt(table, row, "LevToHit");
+    info->damage_shift      = Skills__GetLimited(table, row, "HitShift", 0, 8);
+    info->min_damage        = DataTable_GetInt(table, row, "MinDam");
+    info->max_damage        = DataTable_GetInt(table, row, "MaxDam");
+    info->element           = Skills__GetElement(DataTable_GetString(table, row, "EType"));
+    info->min_element       = DataTable_GetInt(table, row, "EMin");
+    info->max_element       = DataTable_GetInt(table, row, "EMax");
+    info->element_time      = DataTable_GetInt(table, row, "ELen");
+    info->element_time_gain = DataTable_GetInt(table, row, "ELevLen1");
+    for (int i = 0; i < 3; i++) {
+        snprintf(column, sizeof(column), "LevDam%d", i + 1);
+        info->damage_gains[i] = DataTable_GetInt(table, row, column);
+        snprintf(column, sizeof(column), "ELev%d", i + 1);
+        info->element_gains[i] = DataTable_GetInt(table, row, column);
+    }
+    for (int i = 0; i < SKILL_PARAMETER_COUNT; i++) {
+        snprintf(column, sizeof(column), "Param%d", i + 1);
+        info->parameters[i] = DataTable_GetInt(table, row, column);
+    }
+    info->delay = DataTable_GetInt(table, row, "Delay") * MILLISECONDS;
+    info->ticks = 1;
+    if (info->id == SKILL_ARCTIC_BLAST) { // One breath instead of a stream
+        info->ticks      = 12;
+        info->mana      *= info->ticks;
+        info->mana_gain *= info->ticks;
+    } else if (info->id == SKILL_FIRESTORM) {
+        info->ticks = 50;
+    } else if (info->id == SKILL_MOLTEN_BOULDER) {
+        info->damage_shift = 8; // The table only has the fire it leaves behind
+    }
+}
+
+static int Skills__FindByName(const Skills *skills, const char *name) {
+    for (int i = 0; name[0] != '\0' && i < skills->count; i++) {
+        if (strcmp(skills->infos[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return NO_SKILL;
+}
+
+int Skills_Find(const Skills *skills, int id) {
+    for (int i = 0; i < skills->count; i++) {
+        if (skills->infos[i].id == id) {
+            return i;
+        }
+    }
+    return NO_SKILL;
+}
+
+void Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero) {
+    static const char *const codes[HERO_CLASS_COUNT] = {"ama", "ass", "nec", "bar", "pal", "sor", "dru"};
+    int                      rows[HERO_SKILL_COUNT];
+    memset(skills, 0, sizeof(*skills));
+    for (int row = 0; row < DataTable_GetRowCount(table) && skills->count < HERO_SKILL_COUNT; row++) {
+        if (strcmp(DataTable_GetString(table, row, "charclass"), codes[hero->hero_class]) == 0) {
+            rows[skills->count] = row;
+            Skills__LoadInfo(&skills->infos[skills->count++], table, row);
+        }
+    }
+    for (int i = 0; i < skills->count; i++) {
+        for (int k = 0; k < SKILL_REQUIRED_COUNT; k++) {
+            char column[16];
+            snprintf(column, sizeof(column), "reqskill%d", k + 1);
+            skills->infos[i].required[k] = Skills__FindByName(skills, DataTable_GetString(table, rows[i], column));
+        }
+    }
+    for (int i = 0; i < hero->skill_count; i++) {
+        const int index = Skills_Find(skills, hero->skills[i].id);
+        if (index != NO_SKILL) {
+            skills->levels[index] = hero->skills[i].level;
+        }
+    }
+    skills->left  = Skills_Find(skills, hero->left_skill);
+    skills->right = Skills_Find(skills, hero->right_skill);
+    skills->left  = Skills_CanSelect(skills, skills->left, false) ? skills->left : NO_SKILL;
+    skills->right = Skills_CanSelect(skills, skills->right, true) ? skills->right : NO_SKILL;
+    for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
+        skills->hotkeys[i] = Skills_Find(skills, hero->hotkeys[i]);
+    }
+}
+
+static int Skills__GetId(const Skills *skills, int index) {
+    return index == NO_SKILL ? SKILL_ID_ATTACK : skills->infos[index].id;
+}
+
+void Skills_Store(const Skills *skills, HeroSave *hero) {
+    hero->skill_count = 0;
+    for (int i = 0; i < skills->count; i++) {
+        if (skills->levels[i] > 0) {
+            hero->skills[hero->skill_count++] = (HeroSkill){skills->infos[i].id, skills->levels[i]};
+        }
+    }
+    hero->left_skill  = Skills__GetId(skills, skills->left);
+    hero->right_skill = Skills__GetId(skills, skills->right);
+    for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
+        hero->hotkeys[i] = Skills__GetId(skills, skills->hotkeys[i]);
+    }
+}
+
+const char *Skills_GetObstacle(const Skills *skills, int index, int hero_level, int points) {
+    const SkillInfo *info = &skills->infos[index];
+    if (info->kind == SKILL_KIND_MISSING) {
+        return "Not implemented yet";
+    }
+    if (skills->levels[index] >= HERO_SKILL_LEVEL_MAX) {
+        return "This is the highest level";
+    }
+    for (int i = 0; i < SKILL_REQUIRED_COUNT; i++) {
+        if (info->required[i] != NO_SKILL && skills->levels[info->required[i]] == 0) {
+            return "Learn the skills above it first";
+        }
+    }
+    if (hero_level < info->required_level + skills->levels[index]) {
+        return "Your level is too low";
+    }
+    return points <= 0 ? "You have no skill points" : NULL;
+}
+
+bool Skills_CanSelect(const Skills *skills, int index, bool right) {
+    if (index == NO_SKILL) {
+        return true;
+    }
+    const SkillInfo *info = &skills->infos[index];
+    return skills->levels[index] > 0 && info->kind > SKILL_KIND_PASSIVE && (right || !info->right_only);
+}
+
+bool Skills_IsActive(const Skills *skills, int index) {
+    const SkillKind kind = skills->infos[index].kind;
+    if (skills->levels[index] == 0) {
+        return false;
+    }
+    return (kind == SKILL_KIND_AURA && index == skills->right) ||
+           (kind == SKILL_KIND_BUFF && (skills->times[index] > 0 || skills->absorb[index] > 0));
+}
+
+int Skills_GetValue(const SkillInfo *info, int first, int level) {
+    return info->parameters[PARAMETER(first)] + (info->parameters[PARAMETER(first + 1)] * (level - 1));
+}
+
+int Skills_GetPart(const SkillInfo *info, int first, int level) {
+    const int min = info->parameters[PARAMETER(first)];
+    const int max = info->parameters[PARAMETER(first + 1)];
+    return min + ((max - min) * (110 * level / (level + 6)) / 100);
+}
+
+double Skills_GetMana(const SkillInfo *info, int level) {
+    const int result = info->mana + (info->mana_gain * (level - 1));
+    return result > 0 ? result / 256.0 : 0;
+}
+
+int Skills_GetStrikeCount(const SkillInfo *info, int level) {
+    if (info->id == SKILL_JAB) {
+        return 3;
+    }
+    if (info->id == SKILL_ZEAL) {
+        const int count = info->parameters[PARAMETER(5)] + level - 1;
+        return count > info->parameters[PARAMETER(6)] ? info->parameters[PARAMETER(6)] : count;
+    }
+    return 1;
+}
+
+int Skills_GetMissileCount(const SkillInfo *info, int level) {
+    int result = 1;
+    switch (info->id) {
+    case SKILL_MULTIPLE_SHOT:
+    case SKILL_CHARGED_BOLT:
+    case SKILL_TEETH:
+        result = Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_FIRESTORM:
+    case SKILL_TWISTER:
+        result = info->parameters[PARAMETER(1)];
+        break;
+    case SKILL_ARCTIC_BLAST:
+        result = 3;
+        break;
+    default:
+        break;
+    }
+    return result < 1 ? 1 : (result > 24 ? 24 : result);
+}
+
+static int Skills__GetGain(const int *gains, int level) {
+    const int low    = level > 8 ? 7 : level - 1;
+    const int middle = level > 16 ? 8 : (level > 8 ? level - 8 : 0);
+    const int high   = level > 16 ? level - 16 : 0;
+    return (gains[0] * low) + (gains[1] * middle) + (gains[2] * high);
+}
+
+static void Skills__AddDamage(Hit *hit, Element element, double min, double max) {
+    hit->min[element] += min;
+    hit->max[element] += max;
+}
+
+Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, const SkillBonuses *bonuses) {
+    Hit          result  = {.fighter = *fighter, .critical = bonuses->critical};
+    const double unit    = info->ticks * (double)(1 << info->damage_shift) / 256.0;
+    const int    gain    = Skills__GetGain(info->damage_gains, level);
+    const bool   weapon  = info->kind == SKILL_KIND_STRIKE || info->kind == SKILL_KIND_SHOT;
+    int          percent = 100;
+    double       bonus   = 0;
+    switch (info->id) {
+    case SKILL_BASH:
+        bonus       = Skills_GetValue(info, 3, level);
+        percent     = 100 + Skills_GetValue(info, 1, level);
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_MOLTEN_BOULDER:
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_SACRIFICE:
+    case SKILL_CONCENTRATE:
+        percent = 100 + Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_BERSERK:
+        percent               = 100 + Skills_GetValue(info, 1, level);
+        result.weapon_element = ELEMENT_MAGIC;
+        break;
+    case SKILL_DRAGON_TALON:
+        percent     = 100 + Skills_GetValue(info, 1, level);
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_JAB:
+        percent = 100 + Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_STUN:
+    case SKILL_ICE_BLAST:
+        result.stun = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        break;
+    case SKILL_GLACIAL_SPIKE:
+        result.stun = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        break;
+    case SKILL_ICE_ARROW:
+        result.stun = (info->element_time + (info->element_time_gain * (level - 1))) * MILLISECONDS;
+        break;
+    case SKILL_TWISTER:
+        result.stun = info->parameters[PARAMETER(2)] * MILLISECONDS;
+        break;
+    case SKILL_PSYCHIC_HAMMER:
+        result.stun = 1000;
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_HOLY_BOLT:
+        result.undead_only = true;
+        break;
+    default:
+        break;
+    }
+    if (weapon) {
+        const int part                = info->kind == SKILL_KIND_SHOT ? info->weapon_part : FULL_WEAPON;
+        const int attack              = info->attack + (info->attack_gain * (level - 1));
+        result.weapon                 = true;
+        result.fighter.attack_rating += fighter->attack_rating * attack / 100;
+        result.fighter.min_damage     = (fighter->min_damage * percent * part / (100 * FULL_WEAPON)) + (int)bonus;
+        result.fighter.max_damage     = (fighter->max_damage * percent * part / (100 * FULL_WEAPON)) + (int)bonus;
+    }
+    Skills__AddDamage(&result, ELEMENT_PHYSICAL, (info->min_damage + gain) * unit, (info->max_damage + gain) * unit);
+    if (info->max_element > 0) {
+        const int    element_gain = Skills__GetGain(info->element_gains, level);
+        const double mastery      = (100 + bonuses->elements[info->element]) / 100.0;
+        Skills__AddDamage(&result, info->element, (info->min_element + element_gain) * unit * mastery,
+                          (info->max_element + element_gain) * unit * mastery);
+        if (info->element == ELEMENT_COLD) {
+            result.chill = (info->element_time + (info->element_time_gain * (level - 1))) * MILLISECONDS;
+        }
+    }
+    return result;
+}
+
+static bool Skills__IsWeaponOneOf(const ItemKind *weapon, const char *const *types, int count) {
+    for (int i = 0; weapon != NULL && i < count; i++) {
+        if (strcmp(weapon->type, types[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#define IS_ONE_OF(weapon, ...)                                                                                         \
+    Skills__IsWeaponOneOf(weapon, (const char *const[]){__VA_ARGS__},                                                  \
+                          (int)(sizeof((const char *const[]){__VA_ARGS__}) / sizeof(char *)))
+
+static bool Skills__IsSpear(const ItemKind *weapon) { return IS_ONE_OF(weapon, "spea", "aspe", "jave", "ajav"); }
+
+// Some passive skills only work with certain weapons
+static bool Skills__IsMastered(int id, const ItemKind *weapon) {
+    switch (id) {
+    case SKILL_SWORD_MASTERY:
+        return IS_ONE_OF(weapon, "swor", "knif", "tkni");
+    case SKILL_AXE_MASTERY:
+        return IS_ONE_OF(weapon, "axe", "taxe");
+    case SKILL_MACE_MASTERY:
+        return IS_ONE_OF(weapon, "mace", "club", "hamm", "scep", "wand");
+    case SKILL_POLE_ARM_MASTERY:
+        return IS_ONE_OF(weapon, "pole");
+    case SKILL_SPEAR_MASTERY:
+        return Skills__IsSpear(weapon);
+    case SKILL_CLAW_MASTERY:
+        return IS_ONE_OF(weapon, "h2h", "h2h2");
+    case SKILL_PENETRATE:
+        return weapon != NULL && weapon->ammunition[0] != '\0';
+    default:
+        return true;
+    }
+}
+
+const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weapon) {
+    const bool launcher = weapon != NULL && weapon->ammunition[0] != '\0';
+    if (info->kind == SKILL_KIND_SHOT) {
+        return launcher ? NULL : "This skill needs a bow or a crossbow";
+    }
+    if (info->kind != SKILL_KIND_STRIKE || info->id == SKILL_DRAGON_TALON) {
+        return NULL;
+    }
+    if ((info->id == SKILL_JAB || info->id == SKILL_POWER_STRIKE) && !Skills__IsSpear(weapon)) {
+        return "This skill needs a spear or a javelin";
+    }
+    return launcher ? "This skill does not work with a bow" : NULL;
+}
+
+static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int level) {
+    switch (info->id) {
+    case SKILL_CRITICAL_STRIKE:
+        result->critical += Skills_GetPart(info, 1, level);
+        break;
+    case SKILL_PENETRATE:
+        result->attack += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_WARMTH:
+        result->mana_recovery += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_FIRE_MASTERY:
+        result->elements[ELEMENT_FIRE] += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_LIGHTNING_MASTERY:
+        result->elements[ELEMENT_LIGHTNING] += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_SWORD_MASTERY:
+    case SKILL_AXE_MASTERY:
+    case SKILL_MACE_MASTERY:
+    case SKILL_POLE_ARM_MASTERY:
+    case SKILL_SPEAR_MASTERY:
+        result->damage += MASTERY_DAMAGE + (MASTERY_GAIN * (level - 1));
+        result->attack += MASTERY_ATTACK + (MASTERY_GAIN * (level - 1));
+        break;
+    case SKILL_CLAW_MASTERY:
+        result->attack += Skills_GetValue(info, 1, level);
+        result->damage += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_MIGHT:
+    case SKILL_CONCENTRATION:
+        result->damage += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_BLESSED_AIM:
+        result->attack += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_DEFIANCE:
+        result->defense += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_PRAYER:
+        result->life_recovery += Skills_GetValue(info, 3, level) / 2.0; // Every two seconds
+        break;
+    case SKILL_IRON_SKIN:
+    case SKILL_FROZEN_ARMOR:
+    case SKILL_SHOUT:
+        result->defense += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_BATTLE_ORDERS:
+        result->life += Skills_GetValue(info, 3, level);
+        result->mana += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_BURST_OF_SPEED:
+        result->walk_speed   += Skills_GetPart(info, 1, level);
+        result->attack_speed += Skills_GetPart(info, 3, level);
+        break;
+    default:
+        break;
+    }
+}
+
+SkillBonuses Skills_GetEffect(const SkillInfo *info, int level) {
+    SkillBonuses result = {0};
+    Skills__AddBonuses(&result, info, level);
+    return result;
+}
+
+int Skills_GetGuard(const SkillInfo *info, int level) {
+    if (info->id == SKILL_CONCENTRATE) {
+        return Skills_GetValue(info, 3, level);
+    }
+    return info->id == SKILL_BERSERK ? -100 : 0;
+}
+
+SkillBonuses Skills_GetBonuses(const Skills *skills, const ItemKind *weapon) {
+    SkillBonuses result = {0};
+    for (int i = 0; i < skills->count; i++) {
+        const SkillInfo *info = &skills->infos[i];
+        if (skills->levels[i] > 0 && (info->kind == SKILL_KIND_PASSIVE || Skills_IsActive(skills, i)) &&
+            Skills__IsMastered(info->id, weapon)) {
+            Skills__AddBonuses(&result, info, skills->levels[i]);
+        }
+    }
+    return result;
+}
+
+void Skills_StartBuff(Skills *skills, int index) {
+    const SkillInfo *info  = &skills->infos[index];
+    const int        level = skills->levels[index];
+    switch (info->id) {
+    case SKILL_BONE_ARMOR:
+    case SKILL_CYCLONE_ARMOR:
+        // TODO: Cyclone Armor should only take damage of the elements, once monsters do such damage
+        skills->absorb[index] = Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_BATTLE_ORDERS:
+        skills->times[index] = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        break;
+    case SKILL_BURST_OF_SPEED:
+        skills->times[index] = Skills_GetValue(info, 5, level) * MILLISECONDS;
+        break;
+    default:
+        skills->times[index] = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        break;
+    }
+}
+
+void Skills_Update(Skills *skills, int milliseconds) {
+    skills->delay = skills->delay > milliseconds ? skills->delay - milliseconds : 0;
+    for (int i = 0; i < skills->count; i++) {
+        skills->times[i] = skills->times[i] > milliseconds ? skills->times[i] - milliseconds : 0;
+    }
+}
+
+double Skills_Absorb(Skills *skills, double damage) {
+    for (int i = 0; i < skills->count; i++) {
+        const double taken  = damage < skills->absorb[i] ? damage : skills->absorb[i];
+        skills->absorb[i]  -= taken;
+        damage             -= taken;
+    }
+    return damage;
+}

@@ -52,11 +52,12 @@ struct Character {
     bool          once;     // Stop at the last frame
     bool          finished; // Got there
     bool          acted;    // The hit of the attack was taken
+    SDL_Color     color;
 };
 
 static const char *class_tokens[HERO_CLASS_COUNT]            = {"am", "ai", "ne", "ba", "pa", "so", "dz"};
-static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh", "dt", "dd"};
-static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh", "dt", "dd"};
+static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh", "dt", "dd", "sc", "kk"};
+static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh", "dt", "dd", "sc", "kk"};
 static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
@@ -125,6 +126,7 @@ static Character *Character__CreateEmpty(const char *palette_name) {
     FAIL_IF_NULL(result);
     result->images = calloc(1, sizeof(ImageSet));
     FAIL_IF_NULL(result->images);
+    result->color              = (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF};
     result->images->user_count = 1;
     result->images->palette    = Palette_Get(palette_name);
     return result;
@@ -136,6 +138,9 @@ Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, cons
     }
     Character *result = Character__CreateEmpty(palette_name);
     for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
+        if (i == CHARACTER_MODE_KICK && hero_class != HERO_CLASS_ASSASSIN) {
+            continue;
+        }
         if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_HEROES, class_tokens[hero_class],
                                       hero_mode_tokens[i], look)) {
             Character_Destroy(&result);
@@ -403,6 +408,10 @@ void Character_Update(Character *character, uint64_t delta) {
     character->frame = fmod(character->frame, animation->frame_count);
 }
 
+void Character_SetColor(Character *character, uint8_t r, uint8_t g, uint8_t b) {
+    character->color = (SDL_Color){r, g, b, 0xFF};
+}
+
 SDL_Rect Character_GetBounds(Character *character) {
     return Character__GetFrames(character)[(uint32_t)character->frame].bounds;
 }
@@ -411,6 +420,8 @@ void Character_Draw(Character *character, int x, int y) {
     const Frame *frame = &Character__GetFrames(character)[(uint32_t)character->frame];
     if (frame->texture != NULL) {
         const SDL_Rect dest = {x + frame->bounds.x, y + frame->bounds.y, frame->bounds.w, frame->bounds.h};
+        // The textures are shared with others
+        SDL_SetTextureColorMod(frame->texture, character->color.r, character->color.g, character->color.b);
         SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
     }
 }

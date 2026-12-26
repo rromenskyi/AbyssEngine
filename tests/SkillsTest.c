@@ -1,0 +1,129 @@
+#undef NDEBUG
+#include "../src/common/Skills.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Invented numbers, the ids are those of the real skills
+static const char text[] =
+    "skill\tId\tcharclass\tSkillPage\tSkillRow\tSkillColumn\treqlevel\treqskill1\tleftskl\tmanashift\tmana\tlvlmana\t"
+    "SrcDam\tToHit\tLevToHit\tHitShift\tEType\tEMin\tEMax\tELev1\tELev2\tELev3\tELen\tParam1\tParam2\tParam3\tParam4\n"
+    "Attack\t0\n"
+    "Bolt\t36\tsor\t1\t1\t2\t1\t\t0\t7\t5\t1\t0\t0\t0\t7\tfire\t6\t12\t2\t4\t6\t0\n"
+    "Ball\t47\tsor\t1\t3\t2\t12\tBolt\t0\t8\t5\t0\t0\t0\t0\t8\tfire\t6\t14\t7\t7\t7\t0\n"
+    "Mastery\t61\tsor\t1\t6\t2\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t10\n"
+    "Armor\t40\tsor\t3\t1\t3\t1\t\t1\t8\t7\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t5\t100\t10\n"
+    "Hydra\t62\tsor\t1\t6\t3\t1\t\t1\n"
+    "Ice\t39\tsor\t3\t1\t2\t1\t\t0\t8\t3\t0\t0\t0\t0\t8\tcold\t3\t5\t1\t1\t1\t50\n"
+    "Shield\t68\tnec\t2\t1\t3\t1\t\t1\t8\t11\t1\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t20\t10\n"
+    "Bash\t126\tbar\t1\t1\t2\t1\t\t0\t8\t2\t0\t8\t20\t5\t8\t\t0\t0\t0\t0\t0\t0\t50\t5\t1\t1\n"
+    "Swords\t127\tbar\t2\t1\t1\t1\t\t1\n"
+    "Might\t98\tpal\t2\t1\t1\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t11\t2\t40\t10\n";
+
+static bool is_near(double a, double b) { return fabs(a - b) < 0.001; }
+
+int main(void) {
+    DataTable *table = DataTable_Parse(text, strlen(text));
+    HeroSave   hero  = {.hero_class = HERO_CLASS_SORCERESS, .level = 1, .right_skill = 61, .left_skill = 40};
+    Skills     skills;
+    Skills_Load(&skills, table, &hero);
+    assert(skills.count == 6 && skills.left == NO_SKILL && skills.right == NO_SKILL);
+    const int bolt    = Skills_Find(&skills, 36);
+    const int ball    = Skills_Find(&skills, 47);
+    const int mastery = Skills_Find(&skills, 61);
+    const int armor   = Skills_Find(&skills, 40);
+    const int hydra   = Skills_Find(&skills, 62);
+    assert(Skills_Find(&skills, 126) == NO_SKILL && skills.infos[ball].required[0] == bolt);
+
+    // Learning
+    assert(Skills_GetObstacle(&skills, bolt, 1, 0) != NULL);
+    assert(Skills_GetObstacle(&skills, bolt, 1, 1) == NULL);
+    assert(Skills_GetObstacle(&skills, hydra, 99, 1) != NULL);
+    assert(Skills_GetObstacle(&skills, ball, 99, 1) != NULL);
+    assert(!Skills_CanSelect(&skills, bolt, false));
+    skills.levels[bolt] = 1;
+    assert(Skills_GetObstacle(&skills, ball, 11, 1) != NULL && Skills_GetObstacle(&skills, ball, 12, 1) == NULL);
+    assert(Skills_GetObstacle(&skills, bolt, 1, 1) != NULL && Skills_GetObstacle(&skills, bolt, 2, 1) == NULL);
+    skills.levels[bolt] = HERO_SKILL_LEVEL_MAX;
+    assert(Skills_GetObstacle(&skills, bolt, 99, 1) != NULL);
+    skills.levels[armor]   = 2;
+    skills.levels[mastery] = 2;
+    assert(Skills_CanSelect(&skills, bolt, false) && !Skills_CanSelect(&skills, armor, false));
+    assert(Skills_CanSelect(&skills, armor, true) && !Skills_CanSelect(&skills, mastery, true));
+
+    // Saving
+    skills.left       = bolt;
+    skills.right      = armor;
+    skills.hotkeys[2] = armor;
+    Skills_Store(&skills, &hero);
+    assert(hero.skill_count == 3 && hero.left_skill == 36 && hero.right_skill == 40 && hero.hotkeys[2] == 40);
+    Skills_Load(&skills, table, &hero);
+    assert(skills.levels[bolt] == 20 && skills.levels[armor] == 2 && skills.left == bolt && skills.right == armor);
+    assert(skills.hotkeys[2] == armor && skills.hotkeys[0] == NO_SKILL);
+
+    // Damage and mana
+    const Fighter fighter = {.level = 1, .attack_rating = 100, .min_damage = 10, .max_damage = 20};
+    SkillBonuses  bonuses = {0};
+    Hit           hit     = Skills_GetHit(&skills.infos[bolt], 1, &fighter, &bonuses);
+    assert(!hit.weapon && is_near(hit.min[ELEMENT_FIRE], 3) && is_near(hit.max[ELEMENT_FIRE], 6));
+    hit = Skills_GetHit(&skills.infos[bolt], 17, &fighter, &bonuses); // 7 * 2 + 8 * 4 + 6
+    assert(is_near(hit.min[ELEMENT_FIRE], 29));
+    bonuses = Skills_GetBonuses(&skills, NULL);
+    assert(bonuses.elements[ELEMENT_FIRE] == 40 && bonuses.defense == 0);
+    hit = Skills_GetHit(&skills.infos[bolt], 1, &fighter, &bonuses);
+    assert(is_near(hit.min[ELEMENT_FIRE], 4.2));
+    hit = Skills_GetHit(&skills.infos[Skills_Find(&skills, 39)], 1, &fighter, &bonuses);
+    assert(hit.chill == 2000 && hit.stun == 0);
+    assert(is_near(Skills_GetMana(&skills.infos[bolt], 1), 2.5) && is_near(Skills_GetMana(&skills.infos[bolt], 3), 3.5));
+
+    // Buffs end
+    assert(!Skills_IsActive(&skills, armor));
+    Skills_StartBuff(&skills, armor);
+    assert(Skills_GetBonuses(&skills, NULL).defense == 35);
+    Skills_Update(&skills, 4399);
+    assert(Skills_IsActive(&skills, armor));
+    Skills_Update(&skills, 1);
+    assert(!Skills_IsActive(&skills, armor));
+
+    // Absorbing damage
+    hero = (HeroSave){.hero_class = HERO_CLASS_NECROMANCER, .skill_count = 1, .skills = {{68, 2}}};
+    Skills_Load(&skills, table, &hero);
+    Skills_StartBuff(&skills, 0);
+    assert(is_near(Skills_Absorb(&skills, 25), 0) && is_near(Skills_Absorb(&skills, 25), 20));
+    assert(!Skills_IsActive(&skills, 0));
+
+    // Weapons
+    const ItemKind sword = {.type = "swor", .weapon = true};
+    const ItemKind bow   = {.type = "bow", .weapon = true, .ammunition = "bowq"};
+    hero                 = (HeroSave){.hero_class = HERO_CLASS_BARBARIAN, .skill_count = 2, .skills = {{126, 1}, {127, 1}}};
+    Skills_Load(&skills, table, &hero);
+    assert(Skills_GetBonuses(&skills, &sword).damage > 0 && Skills_GetBonuses(&skills, &bow).damage == 0);
+    assert(Skills_GetWeaponObstacle(&skills.infos[0], &bow) != NULL);
+    assert(Skills_GetWeaponObstacle(&skills.infos[0], &sword) == NULL);
+    assert(Skills_GetWeaponObstacle(&skills.infos[0], NULL) == NULL);
+    bonuses = (SkillBonuses){0};
+    hit     = Skills_GetHit(&skills.infos[0], 1, &fighter, &bonuses);
+    assert(hit.weapon && hit.fighter.min_damage == 16 && hit.fighter.max_damage == 31);
+    assert(hit.fighter.attack_rating == 120);
+
+    // Auras work while they are selected
+    hero = (HeroSave){.hero_class = HERO_CLASS_PALADIN, .skill_count = 1, .skills = {{98, 2}}};
+    Skills_Load(&skills, table, &hero);
+    assert(Skills_GetBonuses(&skills, NULL).damage == 0);
+    skills.right = 0;
+    assert(Skills_GetBonuses(&skills, NULL).damage == 50);
+
+    // Resistances
+    const int zero[ELEMENT_COUNT]     = {0};
+    const int immune[ELEMENT_COUNT]   = {[ELEMENT_FIRE] = 100};
+    const int doubled[ELEMENT_COUNT]  = {[ELEMENT_FIRE] = -100};
+    Hit       fire                    = {.min = {[ELEMENT_FIRE] = 5}, .max = {[ELEMENT_FIRE] = 5}};
+    uint32_t  random                  = 1;
+    assert(is_near(Combat_Hit(&fire, &fighter, zero, &random), 5));
+    assert(is_near(Combat_Hit(&fire, &fighter, immune, &random), 0));
+    assert(is_near(Combat_Hit(&fire, &fighter, doubled, &random), 10));
+    DataTable_Destroy(&table);
+    return 0;
+}

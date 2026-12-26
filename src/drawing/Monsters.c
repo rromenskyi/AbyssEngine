@@ -1,5 +1,6 @@
 #include "Monsters.h"
 #include "../common/FileManager.h"
+#include "../common/Flight.h"
 #include "../common/GameText.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
@@ -10,6 +11,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MAX_KINDS       8
 #define GROUP_COUNT     26
@@ -31,6 +33,7 @@
 #define IDLE_PAUSE      2000
 #define WANDER_RADIUS   4
 #define UNIQUE_ATTEMPTS 200
+#define PUSH_STEP       0.25
 
 // How much stronger unique monsters and their companions are, our own approximation
 #define UNIQUE_LEVELS     3
@@ -55,6 +58,8 @@ typedef struct MonsterKind {
     double     run_speed;
     bool       coward; // Runs away when a friend dies
     bool       unique;
+    bool       undead;
+    int        resistances[ELEMENT_COUNT];
     int        id; // Row in the table of monsters
 } MonsterKind;
 
@@ -74,11 +79,17 @@ typedef struct Monster {
     MonsterState       state;
     Walker             walker;
     PathPoint          home;
-    int                life;
+    double             life;
     int                max_life;
     uint32_t           think_time;  // Milliseconds until the next decision
     uint32_t           attack_time; // Milliseconds until the next attack
     uint32_t           flee_time;
+    uint32_t           chill_time; // Slow
+    uint32_t           stun_time;  // Cannot do anything
+    uint32_t           curse_time;
+    Curse              curse;
+    int                curse_percent;
+    bool               used; // There is nothing left of the corpse
 } Monster;
 
 struct Monsters {
@@ -88,6 +99,8 @@ struct Monsters {
     Monster        *monsters;
     size_t          count;
     uint32_t        random;
+    double          hero_x; // At the last update
+    double          hero_y;
 };
 
 static DataTable *Monsters__LoadTable(const char *path) {
@@ -114,6 +127,10 @@ static void Monsters__SetName(MonsterKind *kind, const char *name) {
     }
     kind->name[length] = '\0';
 }
+
+static const char *const resistance_columns[ELEMENT_COUNT] = {
+    [ELEMENT_PHYSICAL] = "DamageResist", [ELEMENT_FIRE] = "FireResist",   [ELEMENT_COLD] = "ColdResist",
+    [ELEMENT_LIGHTNING] = "LightResist", [ELEMENT_MAGIC] = "MagicResist", [ELEMENT_POISON] = "PoisonResist"};
 
 static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int id, const char *palette_name) {
     const int row = DataTable_FindRow(table, "PopulateId", id);
@@ -147,6 +164,10 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
     kind->walk_speed = SDL_max(DataTable_GetInt(table, row, "Velocity"), 1);
     kind->run_speed  = SDL_max(DataTable_GetInt(table, row, "Run"), 1);
     kind->coward     = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
+    kind->undead     = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
+    for (int i = 0; i < ELEMENT_COUNT; i++) {
+        kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
+    }
     monsters->kind_count++;
 }
 
@@ -406,10 +427,42 @@ static void Monsters__Walk(Monsters *monsters, Monster *monster, uint64_t delta,
     Character_SetMode(monster->character, !walking ? CHARACTER_MODE_NEUTRAL : (hurry ? fast : CHARACTER_MODE_WALK));
 }
 
+static void Monsters__UpdateColor(const Monster *monster) {
+    static const uint8_t curse_colors[][3] = {
+        [CURSE_NONE]    = {0xFF, 0xFF, 0xFF},
+        [CURSE_AMPLIFY] = {0xFF, 0x90, 0x90},
+        [CURSE_WEAKEN]  = {0xE0, 0xC0, 0x70},
+        [CURSE_CLOAK]   = {0x80, 0x80, 0x80}
+    };
+    const bool     alive = monster->state < MONSTER_STATE_DYING;
+    const uint8_t *color = curse_colors[alive ? monster->curse : CURSE_NONE];
+    if (alive && monster->chill_time > 0) {
+        Character_SetColor(monster->character, 0x70, 0x90, 0xFF);
+    } else {
+        Character_SetColor(monster->character, color[0], color[1], color[2]);
+    }
+}
+
 static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathGrid *grid, uint64_t delta,
                                const Fighter *hero, double hero_x, double hero_y) {
-    const uint32_t step   = (uint32_t)delta;
-    int            result = 0;
+    const uint32_t step    = (uint32_t)delta;
+    int            result  = 0;
+    monster->chill_time   -= SDL_min(monster->chill_time, step);
+    monster->curse_time   -= SDL_min(monster->curse_time, step);
+    if (monster->curse_time == 0) {
+        monster->curse = CURSE_NONE;
+    }
+    Monsters__UpdateColor(monster);
+    if (monster->stun_time > 0 && monster->state < MONSTER_STATE_DYING) {
+        monster->stun_time -= SDL_min(monster->stun_time, step);
+        return 0;
+    }
+    if (monster->chill_time > 0 && monster->state < MONSTER_STATE_DYING) {
+        delta = (delta + 1) / 2;
+    }
+    if (monster->curse == CURSE_CLOAK) {
+        hero = NULL;
+    }
     Character_Update(monster->character, delta);
     monster->think_time  -= SDL_min(monster->think_time, step);
     monster->attack_time -= SDL_min(monster->attack_time, step);
@@ -434,6 +487,9 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         // The hero may have stepped back in the meantime
         if (Character_TakeAction(monster->character) && hero != NULL && distance <= ATTACK_DISTANCE + 1) {
             result = Combat_Strike(&monster->kind->fighter, hero, &monsters->random);
+            if (monster->curse == CURSE_WEAKEN) {
+                result = result * (100 - monster->curse_percent) / 100;
+            }
         }
         if (Character_IsFinished(monster->character)) {
             monster->attack_time = ATTACK_PAUSE + (uint32_t)Monsters__Random(monsters, 0, ATTACK_PAUSE);
@@ -468,6 +524,8 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y) {
     const PathGrid grid   = LevelMap_GetCollision(monsters->map);
     int            result = 0;
+    monsters->hero_x      = hero_x;
+    monsters->hero_y      = hero_y;
     for (size_t i = 0; i < monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__GetDistance(monster, hero_x, hero_y) < ACTIVE_DISTANCE) {
@@ -477,23 +535,21 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
     return result;
 }
 
-bool Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker) {
-    Monster *monster = &monsters->monsters[index];
-    if (!Monsters_IsAlive(monsters, index)) {
-        return false;
+// Throws a monster away from the hero until something is in the way
+static void Monsters__Push(const Monsters *monsters, Monster *monster, double distance) {
+    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
+    Flight         flight = Flight_Start(monster->walker.x, monster->walker.y, monster->walker.x - monsters->hero_x,
+                                         monster->walker.y - monsters->hero_y, distance);
+    while (Flight_Move(&flight, &grid, PUSH_STEP) &&
+           LevelMap_GetLevelAt(monsters->map, flight.x, flight.y) != LEVEL_ID_ACT_1_TOWN) {
+        monster->walker.x = flight.x;
+        monster->walker.y = flight.y;
     }
-    const int damage = Combat_Strike(attacker, &monster->kind->fighter, &monsters->random);
-    monster->life    = SDL_max(monster->life - damage, 0);
-    if (monster->life > 0) {
-        if (Combat_IsStaggering(damage, monster->max_life)) {
-            Monsters__SetState(monster, MONSTER_STATE_HIT);
-            Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
-        } else if (damage > 0 && monster->state == MONSTER_STATE_IDLE) {
-            Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
-        }
-        return false;
-    }
+    Walker_Stop(&monster->walker);
+}
 
+static void Monsters__Kill(Monsters *monsters, Monster *monster) {
+    monster->life = 0;
     Monsters__SetState(monster, MONSTER_STATE_DYING);
     Character_Play(monster->character, CHARACTER_MODE_DEATH);
     for (size_t i = 0; monster->kind->coward && i < monsters->count; i++) {
@@ -504,10 +560,124 @@ bool Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker) {
             Monsters__SetState(friend, MONSTER_STATE_FLEE);
         }
     }
-    return true;
+}
+
+double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
+    Monster *monster = &monsters->monsters[index];
+    if (!Monsters_IsAlive(monsters, index) || (hit->undead_only && !monster->kind->undead)) {
+        return 0;
+    }
+    Fighter target = monster->kind->fighter;
+    int     resistances[ELEMENT_COUNT];
+    memcpy(resistances, monster->kind->resistances, sizeof(resistances));
+    if (monster->curse == CURSE_AMPLIFY) {
+        resistances[ELEMENT_PHYSICAL] -= monster->curse_percent;
+    } else if (monster->curse == CURSE_CLOAK) {
+        target.defense -= target.defense * monster->curse_percent / 100;
+    }
+    const double result = Combat_Hit(hit, &target, resistances, &monsters->random);
+    if (result <= 0) {
+        return 0;
+    }
+    monster->life -= result;
+    if (monster->life < 1) { // Less than one point would be shown as nothing
+        Monsters__Kill(monsters, monster);
+        return result;
+    }
+    // Unique monsters shake off effects sooner
+    const uint32_t part = monster->kind->unique ? 2 : 1;
+    monster->chill_time = SDL_max(monster->chill_time, (uint32_t)hit->chill / part);
+    monster->stun_time  = SDL_max(monster->stun_time, (uint32_t)hit->stun / part);
+    if (hit->push > 0 && !monster->kind->unique) {
+        Monsters__Push(monsters, monster, hit->push);
+    }
+    if (Combat_IsStaggering((int)result, monster->max_life)) {
+        Monsters__SetState(monster, MONSTER_STATE_HIT);
+        Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
+    } else if (monster->state == MONSTER_STATE_IDLE) {
+        Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
+    }
+    return result;
+}
+
+static bool Monsters__IsInside(const Monsters *monsters, int index, const Circle *circle) {
+    const Monster *monster = &monsters->monsters[index];
+    return Monsters_IsAlive(monsters, index) && Monsters__GetDistance(monster, circle->x, circle->y) <= circle->radius;
+}
+
+void Monsters_HitAll(Monsters *monsters, Circle circle, int except, const Hit *hit, MonsterKillCallback on_kill,
+                     void *context) {
+    const PathGrid  cover  = LevelMap_GetCover(monsters->map);
+    const PathPoint center = {(int)floor(circle.x), (int)floor(circle.y)};
+    for (int i = 0; i < (int)monsters->count; i++) {
+        if (i == except || !Monsters__IsInside(monsters, i, &circle) ||
+            !Walker_IsWayFree(&monsters->monsters[i].walker, &cover, center)) {
+            continue;
+        }
+        Monsters_Hit(monsters, i, hit);
+        if (!Monsters_IsAlive(monsters, i)) {
+            on_kill(context, i);
+        }
+    }
+}
+
+void Monsters_Drain(Monsters *monsters, Circle circle, int percent) {
+    for (int i = 0; i < (int)monsters->count; i++) {
+        Monster *monster = &monsters->monsters[i];
+        if (Monsters__IsInside(monsters, i, &circle)) {
+            const int resistance = SDL_clamp(monster->kind->resistances[ELEMENT_LIGHTNING], 0, 100);
+            monster->life        = SDL_max(monster->life * (1 - (percent * (100 - resistance) / 10000.0)), 1);
+            if (monster->state == MONSTER_STATE_IDLE) {
+                Monsters__SetState(monster, MONSTER_STATE_CHASE);
+            }
+        }
+    }
+}
+
+void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds) {
+    for (int i = 0; i < (int)monsters->count; i++) {
+        Monster *monster = &monsters->monsters[i];
+        if (Monsters__IsInside(monsters, i, &circle) && !monster->kind->unique) {
+            monster->flee_time = (uint32_t)milliseconds;
+            Monsters__SetState(monster, MONSTER_STATE_FLEE);
+        }
+    }
+}
+
+void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent, int milliseconds) {
+    for (int i = 0; i < (int)monsters->count; i++) {
+        Monster *monster = &monsters->monsters[i];
+        if (Monsters__IsInside(monsters, i, &circle)) {
+            monster->curse         = curse;
+            monster->curse_percent = percent;
+            monster->curse_time    = (uint32_t)milliseconds;
+        }
+    }
+}
+
+int Monsters_TakeCorpse(Monsters *monsters, Circle circle) {
+    int result = NOBODY;
+    for (int i = 0; i < (int)monsters->count; i++) {
+        const Monster *monster  = &monsters->monsters[i];
+        const double   distance = Monsters__GetDistance(monster, circle.x, circle.y);
+        if (monster->state == MONSTER_STATE_DEAD && !monster->used && distance <= circle.radius) {
+            result        = i;
+            circle.radius = distance;
+        }
+    }
+    if (result != NOBODY) {
+        monsters->monsters[result].used = true;
+    }
+    return result;
 }
 
 static void Monsters__Draw(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
+
+static void Monsters__DrawNothing(void *context, int screen_x, int screen_y) {
+    (void)context;
+    (void)screen_x;
+    (void)screen_y;
+}
 
 size_t Monsters_GetCount(const Monsters *monsters) { return monsters->count; }
 
@@ -516,6 +686,9 @@ void Monsters_GetMapObjects(Monsters *monsters, MapObject *result) {
         const Monster *monster = &monsters->monsters[i];
         result[i]              = (MapObject){monster->walker.x, monster->walker.y, Monsters__Draw, monster->character,
                                              monster->state == MONSTER_STATE_DEAD};
+        if (monster->used) {
+            result[i].draw = Monsters__DrawNothing;
+        }
     }
 }
 
@@ -564,8 +737,10 @@ bool Monsters_IsAlive(const Monsters *monsters, int index) {
 }
 
 double Monsters_GetLife(const Monsters *monsters, int index) {
-    return (double)monsters->monsters[index].life / monsters->monsters[index].max_life;
+    return monsters->monsters[index].life / monsters->monsters[index].max_life;
 }
+
+int Monsters_GetMaxLife(const Monsters *monsters, int index) { return monsters->monsters[index].max_life; }
 
 int Monsters_GetLevel(const Monsters *monsters, int index) { return monsters->monsters[index].kind->fighter.level; }
 

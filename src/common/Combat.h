@@ -13,10 +13,38 @@ typedef struct Fighter {
     int max_damage;
 } Fighter;
 
+typedef enum Element {
+    ELEMENT_PHYSICAL,
+    ELEMENT_FIRE,
+    ELEMENT_COLD,
+    ELEMENT_LIGHTNING,
+    ELEMENT_MAGIC,
+    ELEMENT_POISON,
+    ELEMENT_COUNT
+} Element;
+
+// A blow, an arrow or a spell on its way to a target
+typedef struct Hit {
+    Fighter fighter;
+    bool    weapon;             // Adds the damage of the fighter, but may miss. Everything else always hits
+    double  min[ELEMENT_COUNT]; // Further damage
+    double  max[ELEMENT_COUNT];
+    Element weapon_element; // What the damage of the weapon turns into
+    int     critical;       // Chance to double the damage of the weapon, in percent
+    int     chill;          // Milliseconds the target is slow
+    int     stun;           // Milliseconds the target cannot move
+    double  push;           // How far the target is thrown back, in subtiles
+    bool    undead_only;
+} Hit;
+
 uint32_t Combat_Random(uint32_t *state, uint32_t limit);                      // Below the limit, which is not zero
 int      Combat_GetHitChance(const Fighter *attacker, const Fighter *target); // In percent
 int      Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *random); // The damage, zero if missed
-bool     Combat_IsStaggering(int damage, int max_life); // Whether a hit interrupts the target
+
+// The damage after the resistances of the target, which are in percent. Zero if it missed.
+double Combat_Hit(const Hit *hit, const Fighter *target, const int resistances[ELEMENT_COUNT], uint32_t *random);
+
+bool Combat_IsStaggering(int damage, int max_life); // Whether a hit interrupts the target
 
 // Heroes learn less from monsters far below their level
 int Combat_ScaleExperience(int experience, int hero_level, int monster_level);
