@@ -22,9 +22,11 @@ Working:
 - The Act I town, drawn from the user's own game files
 - An animated hero (COF/DCC) that walks and runs around the town, with collision and pathfinding
 - The people, animals and objects of the Act I town; they walk around and show their names, nothing more
+- The Blood Moor around the town, generated from the seed of the hero, with a road to the Den of Evil
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 
-Not implemented: nobody can be talked to, the waypoint does nothing and animated tiles stand still. Items can be moved
+Not implemented: the Blood Moor has no monsters, the Den of Evil cannot be entered and there is no way to the Cold
+Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, the waypoint does nothing and animated tiles stand still. Items can be moved
 around and equipped, but not used, dropped, bought or sold. They have no stats or requirements, there is no gold, and
 the image of the hero does not change with the equipment. Life, mana and stamina are always full. The character, skill,
 map, quest and menu buttons only say that they are not implemented.
@@ -43,7 +45,7 @@ A rough order, not a contract:
 4. In-game UI: health and mana, inventory (done), character and skill panels
 5. Monsters, combat, skills, experience and death
 6. Items, loot, vendors and the stash (the stash is done)
-7. NPCs, dialogs, quests, waypoints and generated levels
+7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor is done)
 8. All five acts, difficulty levels and complete hero saves
 
 Update this section and "Current state" when a milestone lands.
@@ -64,7 +66,7 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, pathfinding and walking, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, pathfinding and walking, wilderness generator, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams                                                 |
@@ -90,6 +92,9 @@ On macOS every local build runs `clang-format` on `src/`. Elsewhere, run
 
 Running the game requires the original MPQ files and a configured `abyss.ini`; see `README.md`.
 Pass `--nointro` to skip the intro videos.
+
+Run test programs that draw without a window (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`) and with a time limit.
+Never block on a running game: start it in the background.
 
 ## Code conventions
 

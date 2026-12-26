@@ -18,6 +18,8 @@
 #define WALK_SPEED  7 // Subtiles per second
 #define RUN_SPEED   11
 #define STASH_RANGE 3 // Subtiles
+#define DEN_RANGE   8
+#define HELP_TEXT   "I: inventory. R: walk or run. Esc: exit"
 
 typedef struct SceneGame {
     LevelMap   *map;
@@ -33,6 +35,8 @@ typedef struct SceneGame {
     int         visited; // The stash the hero is walking to, or NOBODY
     int         name_x;  // In the world
     int         name_y;
+    int         level; // Id of the level the hero is in
+    bool        near_den;
     Walker      walker;    // The hero, in subtiles
     PathPoint   target;    // The subtile the current path was made for
     bool        following; // The hero walks to the mouse until the button is released
@@ -78,6 +82,23 @@ static PathPoint Game__FindFreeSubtile(const LevelMap *map, PathPoint origin) {
     return result;
 }
 
+// Shows the name and plays the music of the level the hero is in
+static void Game__UpdateLevel(SceneGame *scene) {
+    const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
+    if (level != scene->level) {
+        scene->level = level;
+        Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
+        AudioManager_PlayMusic(level == LEVEL_ID_ACT_1_TOWN ? MUSIC_ACT1_TOWN1 : MUSIC_ACT1_WILD, true);
+    }
+
+    const PathPoint den      = LevelMap_GetDen(scene->map);
+    const bool      near_den = fabs(den.x - scene->walker.x) < DEN_RANGE && fabs(den.y - scene->walker.y) < DEN_RANGE;
+    if (near_den != scene->near_den) {
+        scene->near_den = near_den;
+        Label_SetText(scene->help_label, near_den ? "The Den of Evil is not implemented yet" : HELP_TEXT);
+    }
+}
+
 void *Game_Create(void) {
     SceneGame *result = calloc(1, sizeof(SceneGame));
     FAIL_IF_NULL(result);
@@ -96,7 +117,7 @@ void *Game_Create(void) {
     result->name_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->name_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
 
-    result->map  = LevelMap_Create(LEVEL_ID_ACT_1_TOWN, PALETTE_ACT_1, Game__GetSeed());
+    result->map  = LevelMap_CreateAct1(PALETTE_ACT_1, Game__GetSeed());
     result->hero = result->map == NULL ? NULL : Character_CreateHero(current_hero.hero_class, PALETTE_ACT_1);
     if (result->hero == NULL) {
         LevelMap_Destroy(&result->map);
@@ -108,12 +129,11 @@ void *Game_Create(void) {
     result->objects    = calloc(Population_GetCount(result->population) + 1, sizeof(MapObject));
     FAIL_IF_NULL(result->objects);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
-    Label_SetText(result->level_label, LevelMap_GetName(result->map));
-    Label_SetText(result->help_label, "I: inventory. R: walk or run. Esc: exit");
+    Label_SetText(result->help_label, HELP_TEXT);
 
     result->panels = GamePanels_Create(&current_hero, PALETTE_ACT_1);
 
-    AudioManager_PlayMusic(MUSIC_ACT1_TOWN1, true);
+    Game__UpdateLevel(result);
     return result;
 }
 
@@ -274,6 +294,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     double         move_y = 0;
     Walker_Move(&scene->walker, (running ? RUN_SPEED : WALK_SPEED) * (double)step / 1000.0, &move_x, &move_y);
     Character_LookAt(scene->hero, move_x, move_y);
+    Game__UpdateLevel(scene);
     Population_Update(scene->population, step);
     Game__UpdateVisit(scene);
     Game__UpdateHovered(scene);

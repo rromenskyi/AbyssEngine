@@ -2,6 +2,7 @@
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "../common/Wilderness.h"
 #include "../types/DS1.h"
 #include "../types/DT1.h"
 #include "../types/DataTable.h"
@@ -14,11 +15,16 @@
 #define TILE_HALF_HEIGHT 40
 #define TILE_HEIGHT      (TILE_HALF_HEIGHT * 2)
 #define MAX_TILE_SETS    32
-#define MAX_LAYOUTS      6
 #define MAX_LAYERS       (DS1_MAX_WALLS * 2)
 #define SHADOW_ALPHA     0x80
 #define START_MAIN_INDEX 30
 #define OBJECT_MARGIN    200 // How far the images of objects may reach to the side
+#define ALL_TILE_SETS    0xFFFFFFFFU
+#define OPEN_TILE_SETS   0x4003U // The floor, trees and stones of the wilderness
+#define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
+#define DEN_MAIN_INDEX_1 5       // Special tiles at the entrance to the den
+#define DEN_MAIN_INDEX_2 6
+#define TREE_KINDS       13
 #define FLAG_BLOCK_WALK  0x01
 #define FLAG_BLOCK_HERO  0x08
 
@@ -30,6 +36,7 @@ enum Orientation {
     ORIENTATION_SPECIAL_2         = 11,
     ORIENTATION_STANDING          = 12, // Trees, pillars and the like
     ORIENTATION_SHADOW            = 13,
+    ORIENTATION_TREE              = 14,
     ORIENTATION_ROOF              = 15,
     ORIENTATION_FIRST_LOWER_WALLS = 16
 };
@@ -37,7 +44,15 @@ enum Orientation {
 typedef struct MapTile {
     const DT1Tile *tile;
     SDL_Texture   *texture;
+    uint32_t       file; // Bit of its file in the masks of the layouts
 } MapTile;
+
+// All tiles of a level type
+typedef struct TileSets {
+    DT1     *files[MAX_TILE_SETS];
+    MapTile *tiles;
+    size_t   tile_count;
+} TileSets;
 
 // Tiles to draw, resolved once when the map is loaded. Unused entries are NULL.
 typedef struct MapCell {
@@ -49,15 +64,19 @@ typedef struct MapCell {
 } MapCell;
 
 struct LevelMap {
-    char      *name;
+    char      *town_name;
+    char      *wilderness_name;
     int        width;
     int        height;
-    DT1       *tile_sets[MAX_TILE_SETS];
-    MapTile   *tiles;
-    size_t     tile_count;
+    int        town_x; // Position of the town in tiles
+    int        town_y;
+    TileSets   town_tiles;
+    TileSets   wilderness_tiles;
     MapCell   *cells;
     uint8_t   *collision; // One entry per subtile, not zero if it is blocked
     PathPoint  start;
+    PathPoint  den;
+    int        missing; // Number of tiles that were not found
     DS1Object *objects;
     uint32_t   object_count;
     int        act;
@@ -86,7 +105,8 @@ static uint32_t LevelMap__Hash(uint32_t value) {
     return value ^ (value >> 16);
 }
 
-static bool LevelMap__LoadTileSets(LevelMap *map, const DataTable *types, int row, uint32_t mask) {
+static bool LevelMap__LoadTileSets(TileSets *sets, const DataTable *types, int level_type, uint32_t mask) {
+    const int row = DataTable_FindRow(types, "Id", level_type);
     for (int i = 0; i < MAX_TILE_SETS; i++) {
         char column[16];
         snprintf(column, sizeof(column), "File %d", i + 1);
@@ -98,44 +118,52 @@ static bool LevelMap__LoadTileSets(LevelMap *map, const DataTable *types, int ro
         char path[512];
         snprintf(path, sizeof(path), TILES_PATH, file);
         size_t   size;
-        uint8_t *data     = FileManager_ReadFile(path, &size);
-        map->tile_sets[i] = DT1_Parse(data, size);
+        uint8_t *data  = FileManager_ReadFile(path, &size);
+        sets->files[i] = DT1_Parse(data, size);
         free(data);
-        if (map->tile_sets[i] == NULL) {
+        if (sets->files[i] == NULL) {
             LOG_ERROR("Invalid tile set '%s'", path);
             return false;
         }
-        map->tile_count += map->tile_sets[i]->tile_count;
+        sets->tile_count += sets->files[i]->tile_count;
     }
 
-    map->tiles = calloc(map->tile_count + 1, sizeof(MapTile));
-    FAIL_IF_NULL(map->tiles);
+    sets->tiles = calloc(sets->tile_count + 1, sizeof(MapTile));
+    FAIL_IF_NULL(sets->tiles);
     size_t index = 0;
     for (int i = 0; i < MAX_TILE_SETS; i++) {
-        for (uint32_t t = 0; map->tile_sets[i] != NULL && t < map->tile_sets[i]->tile_count; t++) {
-            map->tiles[index++].tile = &map->tile_sets[i]->tiles[t];
+        for (uint32_t t = 0; sets->files[i] != NULL && t < sets->files[i]->tile_count; t++) {
+            sets->tiles[index].tile   = &sets->files[i]->tiles[t];
+            sets->tiles[index++].file = 1U << i;
         }
     }
-    return true;
+    return sets->tile_count > 0;
 }
 
-static DS1 *LevelMap__LoadLayout(const DataTable *presets, int row, uint32_t seed) {
-    const char *files[MAX_LAYOUTS];
-    uint32_t    count = 0;
-    for (int i = 0; i < MAX_LAYOUTS; i++) {
-        char column[16];
-        snprintf(column, sizeof(column), "File%d", i + 1);
-        const char *file = DataTable_GetString(presets, row, column);
-        if (LevelMap__IsFile(file)) {
-            files[count++] = file;
+static void LevelMap__DestroyTileSets(TileSets *sets) {
+    for (size_t i = 0; sets->tiles != NULL && i < sets->tile_count; i++) {
+        if (sets->tiles[i].texture != NULL) {
+            SDL_DestroyTexture(sets->tiles[i].texture);
         }
     }
-    if (count == 0) {
+    for (int i = 0; i < MAX_TILE_SETS; i++) {
+        DT1_Destroy(&sets->files[i]);
+    }
+    free(sets->tiles);
+}
+
+// Files are numbered from 1
+static DS1 *LevelMap__LoadLayout(const DataTable *presets, int row, int file_number) {
+    char column[16];
+    snprintf(column, sizeof(column), "File%d", file_number);
+    const char *file = DataTable_GetString(presets, row, column);
+    if (!LevelMap__IsFile(file)) {
+        LOG_ERROR("Level preset %d has no file %d", DataTable_GetInt(presets, row, "Def"), file_number);
         return NULL;
     }
 
     char path[512];
-    snprintf(path, sizeof(path), TILES_PATH, files[LevelMap__Hash(seed) % count]);
+    snprintf(path, sizeof(path), TILES_PATH, file);
     size_t   size;
     uint8_t *data   = FileManager_ReadFile(path, &size);
     DS1     *result = DS1_Parse(data, size);
@@ -182,29 +210,36 @@ static void LevelMap__CreateTexture(LevelMap *map, MapTile *map_tile, const Pale
     map->margin_bottom = SDL_max(map->margin_bottom, bottom);
 }
 
+typedef struct TileSource {
+    TileSets      *sets;
+    uint32_t       mask; // Files that may be used
+    const Palette *palette;
+} TileSource;
+
 // Several tiles may share the same indices, one of them is picked according to their rarity
-static MapTile *LevelMap__FindTile(LevelMap *map, int orientation, const DS1Cell *cell, uint32_t random,
-                                   const Palette *palette) {
+static MapTile *LevelMap__FindTile(LevelMap *map, const TileSource *source, int orientation, const DS1Cell *cell,
+                                   uint32_t random) {
     MapTile *first = NULL;
     uint32_t total = 0;
     for (int pass = 0; pass < 2; pass++) {
         uint32_t position = total > 0 ? random % total : 0;
-        for (size_t i = 0; i < map->tile_count; i++) {
-            const DT1Tile *tile = map->tiles[i].tile;
+        for (size_t i = 0; i < source->sets->tile_count; i++) {
+            MapTile       *candidate = &source->sets->tiles[i];
+            const DT1Tile *tile      = candidate->tile;
             if (tile->orientation != orientation || tile->main_index != cell->main_index ||
-                tile->sub_index != cell->sub_index) {
+                tile->sub_index != cell->sub_index || (candidate->file & source->mask) == 0) {
                 continue;
             }
             if (first == NULL) {
-                first = &map->tiles[i];
+                first = candidate;
             }
             // TODO: Animate tiles; until then always show the first one
             const uint32_t rarity = tile->animated || tile->rarity < 0 ? 0 : (uint32_t)tile->rarity & 0xFFFF;
             if (pass == 0) {
                 total += rarity;
             } else if (position < rarity) {
-                LevelMap__CreateTexture(map, &map->tiles[i], palette);
-                return &map->tiles[i];
+                LevelMap__CreateTexture(map, candidate, source->palette);
+                return candidate;
             } else {
                 position -= rarity;
             }
@@ -215,7 +250,7 @@ static MapTile *LevelMap__FindTile(LevelMap *map, int orientation, const DS1Cell
     }
 
     if (first != NULL) {
-        LevelMap__CreateTexture(map, first, palette);
+        LevelMap__CreateTexture(map, first, source->palette);
     }
     return first;
 }
@@ -236,105 +271,326 @@ static void LevelMap__AddCollision(LevelMap *map, int cell, const MapTile *map_t
     }
 }
 
-static void LevelMap__ResolveCells(LevelMap *map, const DS1 *layout, const Palette *palette, uint32_t seed) {
-    int missing = 0;
-    map->cells  = calloc((size_t)map->width * (size_t)map->height, sizeof(MapCell));
-    FAIL_IF_NULL(map->cells);
-    map->collision = calloc((size_t)map->width * (size_t)map->height * DT1_SUBTILE_COUNT, 1);
-    FAIL_IF_NULL(map->collision);
-    map->start = (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
-
-    for (int i = 0; i < map->width * map->height; i++) {
-        MapCell       *cell   = &map->cells[i];
-        const uint32_t random = LevelMap__Hash(seed + (uint32_t)i + 1);
-
-        for (uint32_t layer = 0; layer < layout->floor_count; layer++) {
-            const DS1Cell *floor = &layout->floors[layer][i];
-            if (floor->present && !floor->hidden) {
-                cell->floors[layer]  = LevelMap__FindTile(map, ORIENTATION_FLOOR, floor, random, palette);
-                missing             += cell->floors[layer] == NULL;
-                LevelMap__AddCollision(map, i, cell->floors[layer]);
-            }
-        }
-
-        const DS1Cell *shadow = &layout->shadows[i];
-        if (shadow->present && !shadow->hidden) {
-            cell->shadow  = LevelMap__FindTile(map, ORIENTATION_SHADOW, shadow, random, palette);
-            missing      += cell->shadow == NULL;
-        }
-
-        for (uint32_t layer = 0; layer < layout->wall_count; layer++) {
-            const DS1Cell *wall        = &layout->walls[layer][i];
-            const int      orientation = wall->orientation;
-            if (wall->present && orientation == ORIENTATION_SPECIAL_1 && wall->main_index == START_MAIN_INDEX) {
-                map->start.x = ((i % map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2);
-                map->start.y = ((i / map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2);
-            }
-            // Special tiles mark places like entrances and have no image of their own
-            if (!wall->present || wall->hidden || orientation == ORIENTATION_FLOOR ||
-                orientation == ORIENTATION_SPECIAL_1 || orientation == ORIENTATION_SPECIAL_2) {
-                continue;
-            }
-
-            MapTile *tile  = LevelMap__FindTile(map, orientation, wall, random, palette);
-            missing       += tile == NULL;
-            LevelMap__AddCollision(map, i, tile);
-            if (orientation == ORIENTATION_ROOF) {
-                cell->roofs[layer] = tile;
-            } else if (orientation >= ORIENTATION_FIRST_LOWER_WALLS) {
-                cell->lower_walls[layer] = tile;
-            } else {
-                cell->walls[layer * 2] = tile;
-                if (orientation == ORIENTATION_CORNER_LEFT) {
-                    // The other half of the corner is a separate tile
-                    cell->walls[(layer * 2) + 1] =
-                        LevelMap__FindTile(map, ORIENTATION_CORNER_RIGHT, wall, random, palette);
-                    LevelMap__AddCollision(map, i, cell->walls[(layer * 2) + 1]);
-                }
-            }
-        }
-    }
-
-    if (missing > 0) {
-        LOG_WARN("%d tiles of the map were not found", missing);
+static void LevelMap__ClearCell(LevelMap *map, int cell) {
+    const int stride = map->width * SUBTILES_PER_TILE;
+    const int left   = (cell % map->width) * SUBTILES_PER_TILE;
+    const int top    = (cell / map->width) * SUBTILES_PER_TILE;
+    memset(&map->cells[cell], 0, sizeof(MapCell));
+    for (int y = 0; y < SUBTILES_PER_TILE; y++) {
+        memset(&map->collision[((top + y) * stride) + left], 0, SUBTILES_PER_TILE);
     }
 }
 
-LevelMap *LevelMap_Create(int level_id, const char *palette_name, uint32_t seed) {
+static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const DS1Cell *wall, uint32_t layer,
+                                  int index, uint32_t random) {
+    MapCell        *cell        = &map->cells[index];
+    const int       orientation = wall->orientation;
+    const PathPoint center      = {((index % map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2),
+                                   ((index / map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2)};
+    if (wall->present && orientation == ORIENTATION_SPECIAL_1) {
+        if (wall->main_index == START_MAIN_INDEX) {
+            map->start = center;
+        } else if (wall->main_index == DEN_MAIN_INDEX_1 || wall->main_index == DEN_MAIN_INDEX_2) {
+            map->den = center;
+        }
+    }
+    // Special tiles mark places like entrances and have no image of their own
+    if (!wall->present || wall->hidden || orientation == ORIENTATION_FLOOR || orientation == ORIENTATION_SPECIAL_1 ||
+        orientation == ORIENTATION_SPECIAL_2) {
+        return;
+    }
+
+    MapTile *tile  = LevelMap__FindTile(map, source, orientation, wall, random);
+    map->missing  += tile == NULL;
+    LevelMap__AddCollision(map, index, tile);
+    if (orientation == ORIENTATION_ROOF) {
+        cell->roofs[layer] = tile;
+    } else if (orientation >= ORIENTATION_FIRST_LOWER_WALLS) {
+        cell->lower_walls[layer] = tile;
+    } else {
+        cell->walls[layer * 2] = tile;
+        if (orientation == ORIENTATION_CORNER_LEFT) {
+            // The other half of the corner is a separate tile
+            cell->walls[(layer * 2) + 1] = LevelMap__FindTile(map, source, ORIENTATION_CORNER_RIGHT, wall, random);
+            LevelMap__AddCollision(map, index, cell->walls[(layer * 2) + 1]);
+        }
+    }
+}
+
+// Objects outside of the given size belong to the edge that the next layout covers
+static void LevelMap__TakeObjects(LevelMap *map, DS1 *layout, int left, int top, int width, int height) {
+    if (layout->object_count == 0) {
+        return;
+    }
+    DS1Object *objects = realloc(map->objects, ((size_t)map->object_count + layout->object_count) * sizeof(DS1Object));
+    FAIL_IF_NULL(objects);
+    map->objects = objects;
+    for (uint32_t i = 0; i < layout->object_count; i++) {
+        DS1Object *object = &layout->objects[i];
+        if (object->position.x < 0 || object->position.y < 0 || object->position.x >= width * SUBTILES_PER_TILE ||
+            object->position.y >= height * SUBTILES_PER_TILE) {
+            continue;
+        }
+        object->position.x += left * SUBTILES_PER_TILE;
+        object->position.y += top * SUBTILES_PER_TILE;
+        for (uint32_t p = 0; p < object->path_length; p++) {
+            // Nothing walks to places far outside, and these cannot overflow
+            object->path[p].x = SDL_clamp(object->path[p].x, -10000, 10000) + (left * SUBTILES_PER_TILE);
+            object->path[p].y = SDL_clamp(object->path[p].y, -10000, 10000) + (top * SUBTILES_PER_TILE);
+        }
+        map->objects[map->object_count++] = *object;
+        object->path                      = NULL; // The map owns it now
+    }
+}
+
+// Replaces a part of the map, positions and sizes are in tiles. Layouts have one more row and column than their size.
+static void LevelMap__PlaceLayout(LevelMap *map, const TileSource *source, DS1 *layout, int left, int top, int width,
+                                  int height, uint32_t seed) {
+    width  = SDL_min(width, layout->width);
+    height = SDL_min(height, layout->height);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            if (left + x < 0 || top + y < 0 || left + x >= map->width || top + y >= map->height) {
+                continue;
+            }
+            const int      index  = ((top + y) * map->width) + left + x;
+            const int      from   = (y * layout->width) + x;
+            const uint32_t random = LevelMap__Hash(seed + (uint32_t)index + 1);
+            MapCell       *cell   = &map->cells[index];
+            LevelMap__ClearCell(map, index);
+
+            for (uint32_t layer = 0; layer < layout->floor_count; layer++) {
+                const DS1Cell *floor = &layout->floors[layer][from];
+                if (floor->present && !floor->hidden) {
+                    cell->floors[layer]  = LevelMap__FindTile(map, source, ORIENTATION_FLOOR, floor, random);
+                    map->missing        += cell->floors[layer] == NULL;
+                    LevelMap__AddCollision(map, index, cell->floors[layer]);
+                }
+            }
+            const DS1Cell *shadow = &layout->shadows[from];
+            if (shadow->present && !shadow->hidden) {
+                cell->shadow  = LevelMap__FindTile(map, source, ORIENTATION_SHADOW, shadow, random);
+                map->missing += cell->shadow == NULL;
+            }
+            for (uint32_t layer = 0; layer < layout->wall_count; layer++) {
+                LevelMap__ResolveWall(map, source, &layout->walls[layer][from], layer, index, random);
+            }
+        }
+    }
+    LevelMap__TakeObjects(map, layout, left, top, width, height);
+}
+
+static MapTile *LevelMap__SetFloor(LevelMap *map, const TileSource *source, int index, int main_index, int sub_index,
+                                   uint32_t random) {
+    const DS1Cell floor = {.present = true, .main_index = (uint8_t)main_index, .sub_index = (uint8_t)sub_index};
+    MapTile      *tile  = LevelMap__FindTile(map, source, ORIENTATION_FLOOR, &floor, random);
+    if (tile != NULL) {
+        LevelMap__ClearCell(map, index);
+        map->cells[index].floors[0] = tile;
+        LevelMap__AddCollision(map, index, tile);
+    }
+    return tile;
+}
+
+static bool LevelMap__IsRoad(const Wilderness *wilderness, int x, int y) {
+    for (int i = 1; i < wilderness->road_length; i++) {
+        const PathPoint a = wilderness->road[i - 1];
+        const PathPoint b = wilderness->road[i];
+        if (x >= SDL_min(a.x, b.x) && x <= SDL_max(a.x, b.x) && y >= SDL_min(a.y, b.y) && y <= SDL_max(a.y, b.y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Puts a tree with its shadow on open ground. The trunk is on the given tile, the top and the shadow reach to others.
+static void LevelMap__AddTree(LevelMap *map, const TileSource *source, int x, int y, uint32_t random) {
+    static const int8_t shadow_offsets[][2] = {
+        {-1, 0 },
+        {-1, -1},
+        {0,  0 },
+        {0,  -1},
+        {0,  -2},
+        {1,  0 },
+        {1,  -1}
+    };
+    const int kind  = (int)(random % TREE_KINDS); // 8 kinds, then 5 more with the next index
+    DS1Cell   part  = {.present = true, .main_index = (uint8_t)(1 + (kind / 8))};
+    MapCell  *trunk = &map->cells[(y * map->width) + x];
+    MapCell  *top   = &map->cells[((y - 1) * map->width) + x + 1];
+    if (trunk->walls[0] != NULL || top->walls[0] != NULL) {
+        return;
+    }
+    part.sub_index  = (uint8_t)((kind % 8) * 2);
+    trunk->walls[0] = LevelMap__FindTile(map, source, ORIENTATION_TREE, &part, 0);
+    LevelMap__AddCollision(map, (y * map->width) + x, trunk->walls[0]);
+    part.sub_index++;
+    top->walls[0] = LevelMap__FindTile(map, source, ORIENTATION_TREE, &part, 0);
+    for (int i = 0; i < (int)(sizeof(shadow_offsets) / sizeof(shadow_offsets[0])); i++) {
+        MapCell *cell  = &map->cells[((y + shadow_offsets[i][1]) * map->width) + x + shadow_offsets[i][0]];
+        part.sub_index = (uint8_t)(((kind % 8) * 8) + i);
+        if (cell->shadow == NULL) {
+            cell->shadow = LevelMap__FindTile(map, source, ORIENTATION_SHADOW, &part, 0);
+        }
+    }
+}
+
+// Grass with the road, some stones and trees
+static void LevelMap__PlaceOpenGround(LevelMap *map, const TileSource *source, const Wilderness *wilderness,
+                                      const WildernessPiece *piece, uint32_t seed) {
+    const int left = piece->x - wilderness->left;
+    const int top  = piece->y - wilderness->top;
+    for (int y = 0; y < piece->height; y++) {
+        for (int x = 0; x < piece->width; x++) {
+            const int      index  = ((top + y) * map->width) + left + x;
+            const uint32_t random = LevelMap__Hash(seed + (uint32_t)index + 1);
+            const int      road   = Wilderness_GetRoadTile(LevelMap__IsRoad(wilderness, piece->x + x, piece->y + y),
+                                                           LevelMap__IsRoad(wilderness, piece->x + x + 1, piece->y + y),
+                                                           LevelMap__IsRoad(wilderness, piece->x + x, piece->y + y + 1),
+                                                           LevelMap__IsRoad(wilderness, piece->x + x + 1, piece->y + y + 1));
+            const bool     stone  = road == 0 && random % 40 == 0;
+            if (!stone || LevelMap__SetFloor(map, source, index, 12, 8 + (int)(random / 40 % 13), random) == NULL) {
+                map->missing += LevelMap__SetFloor(map, source, index, 0, road, random) == NULL;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < 3; i++) {
+        // Leave room for the parts around the trunk
+        const uint32_t random = LevelMap__Hash(seed ^ ((uint32_t)((top * map->width) + left) * 31U) ^ (i << 24));
+        const int      x      = 1 + (int)(random % (uint32_t)(piece->width - 2));
+        const int      y      = 2 + (int)(random / 16 % (uint32_t)(piece->height - 2));
+        const int      tile_x = piece->x + x;
+        const int      tile_y = piece->y + y;
+        bool           road   = false;
+        for (int corner = 0; corner < 4; corner++) {
+            road = road || LevelMap__IsRoad(wilderness, tile_x + (corner % 2), tile_y + (corner / 2));
+        }
+        if (!road) {
+            LevelMap__AddTree(map, source, left + x, top + y, random >> 8);
+        }
+    }
+}
+
+// Fills everything that is still empty with woods nobody can enter
+static void LevelMap__PlaceWoods(LevelMap *map, const TileSource *source, uint32_t seed) {
+    const int count = map->width * map->height;
+    bool     *woods = calloc((size_t)count, sizeof(bool));
+    FAIL_IF_NULL(woods);
+    for (int i = 0; i < count; i++) {
+        if (map->cells[i].floors[0] == NULL) {
+            woods[i]      = true;
+            map->missing += LevelMap__SetFloor(map, source, i, 5, 0, LevelMap__Hash(seed + (uint32_t)i + 1)) == NULL;
+        }
+    }
+    // The groups of trees consist of three tiles in a diagonal line
+    for (int y = 2; y < map->height; y++) {
+        for (int x = 0; x < map->width - 2; x++) {
+            const int cells[] = {(y * map->width) + x, ((y - 1) * map->width) + x + 1, ((y - 2) * map->width) + x + 2};
+            const uint32_t random = LevelMap__Hash(~seed + (uint32_t)cells[0]);
+            bool           free   = random % 4 == 0;
+            for (int i = 0; i < 3; i++) {
+                free = free && woods[cells[i]] && map->cells[cells[i]].walls[0] == NULL;
+            }
+            for (int i = 0; free && i < 3; i++) {
+                const DS1Cell tree = {.present = true, .sub_index = (uint8_t)((random / 4 % 7 * 4) + (uint32_t)i)};
+                map->cells[cells[i]].walls[0] = LevelMap__FindTile(map, source, ORIENTATION_TREE, &tree, 0);
+            }
+        }
+    }
+    free(woods);
+}
+
+static bool LevelMap__PlacePieces(LevelMap *map, const DataTable *presets, const Wilderness *wilderness,
+                                  const Palette *palette, uint32_t seed) {
+    for (int i = 0; i < wilderness->piece_count; i++) {
+        const WildernessPiece *piece  = &wilderness->pieces[i];
+        TileSource             source = {&map->wilderness_tiles, OPEN_TILE_SETS, palette};
+        if (piece->preset == WILDERNESS_OPEN) {
+            LevelMap__PlaceOpenGround(map, &source, wilderness, piece, seed);
+            continue;
+        }
+        const int row    = DataTable_FindRow(presets, "Def", piece->preset);
+        DS1      *layout = LevelMap__LoadLayout(presets, row, piece->file);
+        if (layout == NULL) {
+            return false;
+        }
+        source.mask = (uint32_t)DataTable_GetInt(presets, row, "Dt1Mask");
+        LevelMap__PlaceLayout(map, &source, layout, piece->x - wilderness->left, piece->y - wilderness->top,
+                              piece->width, piece->height, seed);
+        if (piece->closed) {
+            LevelMap_Block(map, (piece->x - wilderness->left) * SUBTILES_PER_TILE,
+                           (piece->y - wilderness->top) * SUBTILES_PER_TILE, piece->width * SUBTILES_PER_TILE,
+                           piece->height * SUBTILES_PER_TILE);
+        }
+        DS1_Destroy(&layout);
+    }
+    return true;
+}
+
+static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const DataTable *types, const DataTable *presets,
+                               const Palette *palette, uint32_t seed) {
+    const int  town   = DataTable_FindRow(levels, "Id", LEVEL_ID_ACT_1_TOWN);
+    const int  wild   = DataTable_FindRow(levels, "Id", LEVEL_ID_BLOOD_MOOR);
+    const int  preset = DataTable_FindRow(presets, "LevelId", LEVEL_ID_ACT_1_TOWN);
+    const int  side   = (int)(LevelMap__Hash(seed) % WILDERNESS_SIDE_COUNT);
+    TileSource source = {&map->town_tiles, (uint32_t)DataTable_GetInt(presets, preset, "Dt1Mask"), palette};
+    if (!LevelMap__LoadTileSets(&map->town_tiles, types, DataTable_GetInt(levels, town, "LevelType"), source.mask) ||
+        !LevelMap__LoadTileSets(&map->wilderness_tiles, types, DataTable_GetInt(levels, wild, "LevelType"),
+                                ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the first act cannot be loaded");
+        return false;
+    }
+
+    Wilderness wilderness;
+    Wilderness_Generate(&wilderness, (WildernessSide)side, seed);
+    map->town_name       = strdup(DataTable_GetString(levels, town, "LevelName"));
+    map->wilderness_name = strdup(DataTable_GetString(levels, wild, "LevelName"));
+    map->town_x          = -wilderness.left;
+    map->town_y          = -wilderness.top;
+    map->width           = wilderness.right - wilderness.left;
+    map->height          = wilderness.bottom - wilderness.top;
+    map->den             = (PathPoint){-1, -1};
+    map->cells           = calloc((size_t)map->width * (size_t)map->height, sizeof(MapCell));
+    map->collision       = calloc((size_t)map->width * (size_t)map->height * DT1_SUBTILE_COUNT, 1);
+    FAIL_IF_NULL(map->town_name);
+    FAIL_IF_NULL(map->wilderness_name);
+    FAIL_IF_NULL(map->cells);
+    FAIL_IF_NULL(map->collision);
+
+    // The files of the town are in the order of the sides
+    DS1 *layout = LevelMap__LoadLayout(presets, preset, side + 1);
+    if (layout == NULL || !LevelMap__PlacePieces(map, presets, &wilderness, palette, seed)) {
+        DS1_Destroy(&layout);
+        return false;
+    }
+    map->act   = layout->act;
+    map->start = (PathPoint){(map->town_x + (WILDERNESS_TOWN_WIDTH / 2)) * SUBTILES_PER_TILE,
+                             (map->town_y + (WILDERNESS_TOWN_HEIGHT / 2)) * SUBTILES_PER_TILE};
+    LevelMap__PlaceLayout(map, &source, layout, map->town_x, map->town_y, WILDERNESS_TOWN_WIDTH, WILDERNESS_TOWN_HEIGHT,
+                          seed);
+    DS1_Destroy(&layout);
+    source = (TileSource){&map->wilderness_tiles, WOODS_TILE_SETS, palette};
+    LevelMap__PlaceWoods(map, &source, seed);
+    return true;
+}
+
+LevelMap *LevelMap_CreateAct1(const char *palette_name, uint32_t seed) {
     DataTable *levels  = LevelMap__LoadTable(TABLE_LEVELS);
     DataTable *types   = LevelMap__LoadTable(TABLE_LEVEL_TYPES);
     DataTable *presets = LevelMap__LoadTable(TABLE_LEVEL_PRESETS);
     LevelMap  *result  = calloc(1, sizeof(LevelMap));
     FAIL_IF_NULL(result);
 
-    const int level  = DataTable_FindRow(levels, "Id", level_id);
-    const int type   = DataTable_FindRow(types, "Id", DataTable_GetInt(levels, level, "LevelType"));
-    const int preset = DataTable_FindRow(presets, "LevelId", level_id);
-    DS1      *layout = NULL;
-    if (level == DATA_TABLE_NOT_FOUND || type == DATA_TABLE_NOT_FOUND || preset == DATA_TABLE_NOT_FOUND) {
-        LOG_ERROR("Level %d has no fixed layout", level_id);
-    } else if (LevelMap__LoadTileSets(result, types, type, (uint32_t)DataTable_GetInt(presets, preset, "Dt1Mask"))) {
-        layout = LevelMap__LoadLayout(presets, preset, seed);
-    }
-
-    if (layout == NULL) {
-        LevelMap_Destroy(&result);
+    if (LevelMap__LoadAct1(result, levels, types, presets, Palette_Get(palette_name), seed)) {
+        LOG_INFO("Levels loaded: %s and %s, %dx%d tiles", result->town_name, result->wilderness_name, result->width,
+                 result->height);
+        if (result->missing > 0) {
+            LOG_WARN("%d tiles of the map were not found", result->missing);
+        }
     } else {
-        result->name = strdup(DataTable_GetString(levels, level, "LevelName"));
-        FAIL_IF_NULL(result->name);
-        result->width  = layout->width;
-        result->height = layout->height;
-        result->act    = layout->act;
-        // The map takes over the objects
-        result->objects      = layout->objects;
-        result->object_count = layout->object_count;
-        layout->objects      = NULL;
-        layout->object_count = 0;
-        LevelMap__ResolveCells(result, layout, Palette_Get(palette_name), seed);
-        LOG_INFO("Level loaded: %s, %dx%d tiles", result->name, result->width, result->height);
+        LevelMap_Destroy(&result);
     }
 
-    DS1_Destroy(&layout);
     DataTable_Destroy(&presets);
     DataTable_Destroy(&types);
     DataTable_Destroy(&levels);
@@ -345,24 +601,30 @@ void LevelMap_Destroy(LevelMap **map) {
     if (*map == NULL) {
         return;
     }
-    for (size_t i = 0; (*map)->tiles != NULL && i < (*map)->tile_count; i++) {
-        if ((*map)->tiles[i].texture != NULL) {
-            SDL_DestroyTexture((*map)->tiles[i].texture);
-        }
-    }
-    for (int i = 0; i < MAX_TILE_SETS; i++) {
-        DT1_Destroy(&(*map)->tile_sets[i]);
-    }
+    LevelMap__DestroyTileSets(&(*map)->town_tiles);
+    LevelMap__DestroyTileSets(&(*map)->wilderness_tiles);
     DS1_DestroyObjects(&(*map)->objects, (*map)->object_count);
-    free((*map)->tiles);
     free((*map)->cells);
     free((*map)->collision);
-    free((*map)->name);
+    free((*map)->town_name);
+    free((*map)->wilderness_name);
     free(*map);
     *map = NULL;
 }
 
-const char *LevelMap_GetName(const LevelMap *map) { return map->name; }
+int LevelMap_GetLevelAt(const LevelMap *map, double x, double y) {
+    const double tile_x = (x / SUBTILES_PER_TILE) - map->town_x;
+    const double tile_y = (y / SUBTILES_PER_TILE) - map->town_y;
+    return tile_x >= 0 && tile_y >= 0 && tile_x < WILDERNESS_TOWN_WIDTH && tile_y < WILDERNESS_TOWN_HEIGHT
+               ? LEVEL_ID_ACT_1_TOWN
+               : LEVEL_ID_BLOOD_MOOR;
+}
+
+const char *LevelMap_GetName(const LevelMap *map, int level_id) {
+    return level_id == LEVEL_ID_ACT_1_TOWN ? map->town_name : map->wilderness_name;
+}
+
+PathPoint LevelMap_GetDen(const LevelMap *map) { return map->den; }
 
 PathGrid LevelMap_GetCollision(const LevelMap *map) {
     return (PathGrid){map->width * SUBTILES_PER_TILE, map->height * SUBTILES_PER_TILE, map->collision};

@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #define LEVEL_ID_ACT_1_TOWN 1
+#define LEVEL_ID_BLOOD_MOOR 2
 #define SUBTILES_PER_TILE   5 // Subtiles are the units of movement and collision
 
 typedef struct LevelMap LevelMap;
@@ -20,11 +21,13 @@ typedef struct MapObject {
     bool  flat; // Lies on the ground, everything else is in front of it
 } MapObject;
 
-// Loads a level with a fixed layout. The seed picks the layout and the tile variations.
-// Returns NULL if the level cannot be loaded.
-LevelMap   *LevelMap_Create(int level_id, const char *palette_name, uint32_t seed);
+// Loads the first town together with the Blood Moor around it. The seed picks the layout and the tile variations.
+// Returns NULL if the levels cannot be loaded.
+LevelMap   *LevelMap_CreateAct1(const char *palette_name, uint32_t seed);
 void        LevelMap_Destroy(LevelMap **map);
-const char *LevelMap_GetName(const LevelMap *map);
+int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
+const char *LevelMap_GetName(const LevelMap *map, int level_id);
+PathPoint   LevelMap_GetDen(const LevelMap *map);       // The subtile at the entrance to the Den of Evil
 PathGrid    LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
 void        LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
 int         LevelMap_GetAct(const LevelMap *map);                               // Starts at 1

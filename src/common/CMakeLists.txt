@@ -14,4 +14,5 @@ target_sources(${PROJECT_NAME}
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
         Walker.c Walker.h
+        Wilderness.c Wilderness.h
 )
