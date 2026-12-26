@@ -329,7 +329,7 @@ void *Game_Create(void) {
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     Label_SetText(result->help_label, HELP_TEXT);
 
-    result->map_panel = MapPanel_Create(VIEW_WIDTH - 210, 10, 200, 150, PALETTE_ACT_1);
+    result->map_panel = MapPanel_Create(PALETTE_ACT_1);
 
     Game__UpdateLevel(result);
     return result;
@@ -466,8 +466,8 @@ void Game_Render(void *scene_ref) {
         Game__DrawPortalName(scene, x, y);
         Game__DrawWarpName(scene, x, y);
         Game__DrawFoe(scene);
-        if (MapPanel_IsOpen(scene->map_panel)) {
-            MapPanel_Draw(scene->map_panel, scene->map);
+        if (MapPanel_Draw(scene->map_panel, scene->map)) {
+            return;
         }
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
