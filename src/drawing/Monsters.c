@@ -12,6 +12,8 @@
 
 #define MAX_KINDS       8
 #define GROUP_COUNT     26
+#define CAVE_GROUPS     18
+#define START_DISTANCE  15 // Heroes get some time to look around
 #define MAX_GROUP_SIZE  8
 #define GROUP_RADIUS    4 // Subtiles
 #define SPAWN_ATTEMPTS  4000
@@ -154,15 +156,16 @@ static void Monsters__Add(Monsters *monsters, const MonsterKind *kind, PathPoint
     Character_Update(monster->character, (uint64_t)Monsters__Random(monsters, 0, 1000)); // Do not move in step
 }
 
-static void Monsters__Spawn(Monsters *monsters, PathPoint start) {
+static void Monsters__Spawn(Monsters *monsters, PathPoint start, int group_count) {
     const PathGrid grid      = LevelMap_GetCollision(monsters->map);
     bool          *reachable = PathFinder_FindReachable(&grid, start);
     FAIL_IF_NULL(reachable);
     int groups = 0;
-    for (int i = 0; i < SPAWN_ATTEMPTS && groups < GROUP_COUNT; i++) {
+    for (int i = 0; i < SPAWN_ATTEMPTS && groups < group_count; i++) {
         const PathPoint center = {Monsters__Random(monsters, 0, grid.width - 1),
                                   Monsters__Random(monsters, 0, grid.height - 1)};
         if (!reachable[(center.y * grid.width) + center.x] ||
+            hypot(center.x - start.x, center.y - start.y) < START_DISTANCE ||
             !Monsters__IsFarFromTown(monsters->map, center.x, center.y)) {
             continue;
         }
@@ -182,7 +185,7 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start) {
     free(reachable);
 }
 
-Monsters *Monsters_Create(const LevelMap *map, PathPoint start, const char *palette_name, uint32_t seed) {
+Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed) {
     Monsters *result = calloc(1, sizeof(Monsters));
     FAIL_IF_NULL(result);
     result->map      = map;
@@ -192,7 +195,7 @@ Monsters *Monsters_Create(const LevelMap *map, PathPoint start, const char *pale
 
     DataTable *levels = Monsters__LoadTable(TABLE_LEVELS);
     DataTable *table  = Monsters__LoadTable(TABLE_MONSTERS);
-    const int  level  = DataTable_FindRow(levels, "Id", LEVEL_ID_BLOOD_MOOR);
+    const int  level  = DataTable_FindRow(levels, "Id", level_id);
     const int  kinds  = DataTable_GetInt(levels, level, "Mtot");
     for (int i = 1; i <= SDL_min(kinds, MAX_KINDS); i++) {
         char column[8];
@@ -202,7 +205,7 @@ Monsters *Monsters_Create(const LevelMap *map, PathPoint start, const char *pale
     DataTable_Destroy(&table);
     DataTable_Destroy(&levels);
     if (result->kind_count > 0) {
-        Monsters__Spawn(result, start);
+        Monsters__Spawn(result, start, level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_GROUPS : GROUP_COUNT);
     }
     LOG_INFO("%d monsters created", (int)result->count);
     return result;
@@ -396,6 +399,8 @@ bool Monsters_Strike(Monsters *monsters, int index, const Fighter *attacker) {
         if (Combat_IsStaggering(damage, monster->max_life)) {
             Monsters__SetState(monster, MONSTER_STATE_HIT);
             Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
+        } else if (damage > 0 && monster->state == MONSTER_STATE_IDLE) {
+            Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
         }
         return false;
     }
@@ -444,6 +449,18 @@ int Monsters_FindAt(Monsters *monsters, int world_x, int world_y) {
         if (SDL_PointInRect(&point, &bounds) && (result == NOBODY || y > depth)) {
             result = (int)i;
             depth  = y;
+        }
+    }
+    return result;
+}
+
+int Monsters_FindNear(const Monsters *monsters, double x, double y, double radius) {
+    int result = NOBODY;
+    for (size_t i = 0; i < monsters->count; i++) {
+        const double distance = Monsters__GetDistance(&monsters->monsters[i], x, y);
+        if (distance <= radius && Monsters_IsAlive(monsters, (int)i)) {
+            result = (int)i;
+            radius = distance;
         }
     }
     return result;

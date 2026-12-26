@@ -47,11 +47,13 @@ typedef struct ItemKind {
     bool     weapon;
     bool     two_handed;
     bool     quiver;
+    char     ammunition[8]; // Type of the quivers it shoots with, empty for other weapons
     bool     beltable;
     bool     prefers_belt;
     int      min_damage;
     int      max_damage;
     int      strength_bonus; // Percent of the strength that is added to the damage, in percent
+    int      dexterity_bonus;
     int      defense;
     bool     armor;                           // Listed in the table of armor
     char     look[ITEM_LOOK_MAX_LENGTH + 1];  // Name of the images that show it on a hero
@@ -89,6 +91,15 @@ bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y);
 // Puts on something from the backpack or the stash. What was worn before takes its place or goes to the backpack.
 // Returns false and changes nothing if that is not possible.
 bool Inventory_Equip(Inventory *inventory, int index);
+
+// The weapon in use if it needs ammunition, or NULL
+const ItemKind *Inventory_GetLauncher(const Inventory *inventory);
+
+// Makes sure that there is ammunition for the launcher, if necessary with a quiver from the backpack. Returns false if
+// there is none left.
+bool Inventory_Reload(Inventory *inventory);
+
+bool Inventory_UseAmmunition(Inventory *inventory); // Takes one shot. Returns false if there is none left.
 
 void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 

@@ -23,10 +23,15 @@ bool GamePanels_IsTrading(const GamePanels *panels);
 void GamePanels_ShowMessage(GamePanels *panels, const char *text);
 bool GamePanels_Close(GamePanels *panels);               // Returns false if nothing was open
 int  GamePanels_GetViewCenter(const GamePanels *panels); // The middle of the visible part of the map
+// What the hero can shoot with
+typedef enum Shot { SHOT_NONE, SHOT_EMPTY, SHOT_ARROW, SHOT_BOLT } Shot;
+
 void GamePanels_ToggleRunning(GamePanels *panels);
 bool GamePanels_IsRunning(const GamePanels *panels);
 
 Fighter  GamePanels_GetFighter(const GamePanels *panels); // The hero with everything that is equipped
+Shot     GamePanels_GetShot(GamePanels *panels);          // Takes a new quiver from the backpack if necessary
+Shot     GamePanels_TakeShot(GamePanels *panels);         // The same, but uses it up
 HeroLook GamePanels_GetLook(const GamePanels *panels);
 void     GamePanels_SetInTown(GamePanels *panels, bool in_town); // Portals only lead to the town
 bool     GamePanels_TakePortal(GamePanels *panels);              // True once after the hero used a town portal

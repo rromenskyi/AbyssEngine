@@ -1,5 +1,6 @@
 #include "LevelMap.h"
 #include "../common/AbyssConfiguration.h"
+#include "../common/Cave.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
@@ -26,8 +27,14 @@
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define DEN_MAIN_INDEX_1 5       // Special tiles at the entrance to the den
 #define DEN_MAIN_INDEX_2 6
+#define EXIT_SUB_INDEX   21 // Special tile at the way out of a cave, its main index is zero
+#define WARP_DEN_1       2  // Rows of the table of warps
+#define WARP_DEN_2       3
+#define WARP_CAVE_EXIT   4
+#define BLANK_MAIN_INDEX 30 // Floors with this index stand for solid rock and have no tile
 #define TREE_KINDS       13
 #define FLAG_BLOCK_WALK  0x01
+#define FLAG_BLOCK_SHOTS 0x04 // Set for walls, fences and trees, but not for water
 #define FLAG_BLOCK_HERO  0x08
 
 enum Orientation {
@@ -66,7 +73,8 @@ typedef struct MapCell {
 } MapCell;
 
 struct LevelMap {
-    char      *town_name;
+    int        level_id;  // Zero for the town and the wilderness
+    char      *town_name; // Or the name of the only level
     char      *wilderness_name;
     int        width;
     int        height;
@@ -76,9 +84,12 @@ struct LevelMap {
     TileSets   wilderness_tiles;
     MapCell   *cells;
     uint8_t   *collision; // One entry per subtile, not zero if it is blocked
+    uint8_t   *cover;     // The same for things that fly
     PathPoint  start;
-    PathPoint  den;
-    int        missing; // Number of tiles that were not found
+    PathPoint  warp;
+    int        warp_id;
+    SDL_Rect   warp_bounds; // Relative to the center of its tile
+    int        missing;     // Number of tiles that were not found
     DS1Object *objects;
     uint32_t   object_count;
     int        act;
@@ -267,12 +278,13 @@ static void LevelMap__AddCollision(LevelMap *map, int cell, const MapTile *map_t
     const int left = (cell % map->width) * SUBTILES_PER_TILE;
     const int top  = (cell / map->width) * SUBTILES_PER_TILE;
     for (int i = 0; i < DT1_SUBTILE_COUNT; i++) {
-        if ((map_tile->tile->subtile_flags[i] & (FLAG_BLOCK_WALK | FLAG_BLOCK_HERO)) != 0) {
-            // The rows are stored from the bottom up
-            const int x = left + (i % SUBTILES_PER_TILE);
-            const int y = top + SUBTILES_PER_TILE - 1 - (i / SUBTILES_PER_TILE);
-            map->collision[(y * map->width * SUBTILES_PER_TILE) + x] = 1;
-        }
+        // The rows are stored from the bottom up
+        const int     x          = left + (i % SUBTILES_PER_TILE);
+        const int     y          = top + SUBTILES_PER_TILE - 1 - (i / SUBTILES_PER_TILE);
+        const int     subtile    = (y * map->width * SUBTILES_PER_TILE) + x;
+        const uint8_t flags      = map_tile->tile->subtile_flags[i];
+        map->collision[subtile] |= (flags & (FLAG_BLOCK_WALK | FLAG_BLOCK_HERO)) != 0;
+        map->cover[subtile]     |= (flags & FLAG_BLOCK_SHOTS) != 0;
     }
 }
 
@@ -283,6 +295,7 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
     memset(&map->cells[cell], 0, sizeof(MapCell));
     for (int y = 0; y < SUBTILES_PER_TILE; y++) {
         memset(&map->collision[((top + y) * stride) + left], 0, SUBTILES_PER_TILE);
+        memset(&map->cover[((top + y) * stride) + left], 0, SUBTILES_PER_TILE);
     }
 }
 
@@ -296,7 +309,11 @@ static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const
         if (wall->main_index == START_MAIN_INDEX) {
             map->start = center;
         } else if (wall->main_index == DEN_MAIN_INDEX_1 || wall->main_index == DEN_MAIN_INDEX_2) {
-            map->den = center;
+            map->warp    = center;
+            map->warp_id = wall->main_index == DEN_MAIN_INDEX_1 ? WARP_DEN_1 : WARP_DEN_2;
+        } else if (map->level_id != 0 && wall->main_index == 0 && wall->sub_index == EXIT_SUB_INDEX) {
+            map->warp    = center;
+            map->warp_id = WARP_CAVE_EXIT;
         }
     }
     // Special tiles mark places like entrances and have no image of their own
@@ -366,7 +383,7 @@ static void LevelMap__PlaceLayout(LevelMap *map, const TileSource *source, DS1 *
 
             for (uint32_t layer = 0; layer < layout->floor_count; layer++) {
                 const DS1Cell *floor = &layout->floors[layer][from];
-                if (floor->present && !floor->hidden) {
+                if (floor->present && !floor->hidden && floor->main_index != BLANK_MAIN_INDEX) {
                     cell->floors[layer]  = LevelMap__FindTile(map, source, ORIENTATION_FLOOR, floor, random);
                     map->missing        += cell->floors[layer] == NULL;
                     LevelMap__AddCollision(map, index, cell->floors[layer]);
@@ -532,6 +549,16 @@ static bool LevelMap__PlacePieces(LevelMap *map, const DataTable *presets, const
     return true;
 }
 
+static void LevelMap__AllocateCells(LevelMap *map) {
+    const size_t count = (size_t)map->width * (size_t)map->height;
+    map->cells         = calloc(count, sizeof(MapCell));
+    map->collision     = calloc(count * DT1_SUBTILE_COUNT, 1);
+    map->cover         = calloc(count * DT1_SUBTILE_COUNT, 1);
+    FAIL_IF_NULL(map->cells);
+    FAIL_IF_NULL(map->collision);
+    FAIL_IF_NULL(map->cover);
+}
+
 static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const DataTable *types, const DataTable *presets,
                                const Palette *palette, uint32_t seed) {
     const int  town   = DataTable_FindRow(levels, "Id", LEVEL_ID_ACT_1_TOWN);
@@ -554,13 +581,10 @@ static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const Dat
     map->town_y          = -wilderness.top;
     map->width           = wilderness.right - wilderness.left;
     map->height          = wilderness.bottom - wilderness.top;
-    map->den             = (PathPoint){-1, -1};
-    map->cells           = calloc((size_t)map->width * (size_t)map->height, sizeof(MapCell));
-    map->collision       = calloc((size_t)map->width * (size_t)map->height * DT1_SUBTILE_COUNT, 1);
+    map->warp            = (PathPoint){-1, -1};
     FAIL_IF_NULL(map->town_name);
     FAIL_IF_NULL(map->wilderness_name);
-    FAIL_IF_NULL(map->cells);
-    FAIL_IF_NULL(map->collision);
+    LevelMap__AllocateCells(map);
 
     // The files of the town are in the order of the sides
     DS1 *layout = LevelMap__LoadLayout(presets, preset, side + 1);
@@ -579,16 +603,73 @@ static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const Dat
     return true;
 }
 
-LevelMap *LevelMap_CreateAct1(const char *palette_name, uint32_t seed) {
+// Rooms are placed row by row, because each one covers the additional edge of the one before
+static bool LevelMap__LoadDen(LevelMap *map, const DataTable *levels, const DataTable *types, const DataTable *presets,
+                              const Palette *palette, uint32_t seed) {
+    const int level = DataTable_FindRow(levels, "Id", LEVEL_ID_DEN_OF_EVIL);
+    Cave      cave;
+    Cave_Generate(&cave, seed);
+    if (!LevelMap__LoadTileSets(&map->town_tiles, types, DataTable_GetInt(levels, level, "LevelType"), ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the caves cannot be loaded");
+        return false;
+    }
+    map->level_id  = LEVEL_ID_DEN_OF_EVIL;
+    map->act       = 1;
+    map->town_name = strdup(DataTable_GetString(levels, level, "LevelName"));
+    map->width     = (cave.columns * CAVE_ROOM_SIZE) + 1;
+    map->height    = (cave.rows * CAVE_ROOM_SIZE) + 1;
+    map->warp      = (PathPoint){-1, -1};
+    FAIL_IF_NULL(map->town_name);
+    LevelMap__AllocateCells(map);
+    for (int i = 0; i < CAVE_ROOMS; i++) {
+        const CaveRoom *room   = &cave.rooms[i];
+        const int       row    = DataTable_FindRow(presets, "Def", room->preset);
+        DS1            *layout = LevelMap__LoadLayout(presets, row, room->file);
+        if (layout == NULL) {
+            return false;
+        }
+        const TileSource source = {&map->town_tiles, (uint32_t)DataTable_GetInt(presets, row, "Dt1Mask"), palette};
+        LevelMap__PlaceLayout(map, &source, layout, room->column * CAVE_ROOM_SIZE, room->row * CAVE_ROOM_SIZE,
+                              CAVE_ROOM_SIZE + 1, CAVE_ROOM_SIZE + 1, seed);
+        DS1_Destroy(&layout);
+    }
+    // There is solid rock around the rooms
+    for (int i = 0; i < map->width * map->height; i++) {
+        const int x = (i % map->width) * SUBTILES_PER_TILE;
+        const int y = (i / map->width) * SUBTILES_PER_TILE;
+        for (int row = 0; map->cells[i].floors[0] == NULL && row < SUBTILES_PER_TILE; row++) {
+            const int subtile = ((y + row) * map->width * SUBTILES_PER_TILE) + x;
+            memset(&map->collision[subtile], 1, SUBTILES_PER_TILE);
+            memset(&map->cover[subtile], 1, SUBTILES_PER_TILE);
+        }
+    }
+    map->start = map->warp;
+    if (map->warp.x < 0) {
+        LOG_ERROR("The cave has no way out");
+    }
+    return map->warp.x >= 0;
+}
+
+static void LevelMap__LoadWarp(LevelMap *map) {
+    DataTable *warps = LevelMap__LoadTable(TABLE_LEVEL_WARPS);
+    const int  row   = DataTable_FindRow(warps, "Id", map->warp_id);
+    map->warp_bounds = (SDL_Rect){DataTable_GetInt(warps, row, "SelectX"), DataTable_GetInt(warps, row, "SelectY"),
+                                  DataTable_GetInt(warps, row, "SelectDX"), DataTable_GetInt(warps, row, "SelectDY")};
+    DataTable_Destroy(&warps);
+}
+
+static LevelMap *LevelMap__Create(const char *palette_name, uint32_t seed, bool den) {
     DataTable *levels  = LevelMap__LoadTable(TABLE_LEVELS);
     DataTable *types   = LevelMap__LoadTable(TABLE_LEVEL_TYPES);
     DataTable *presets = LevelMap__LoadTable(TABLE_LEVEL_PRESETS);
     LevelMap  *result  = calloc(1, sizeof(LevelMap));
     FAIL_IF_NULL(result);
 
-    if (LevelMap__LoadAct1(result, levels, types, presets, Palette_Get(palette_name), seed)) {
-        LOG_INFO("Levels loaded: %s and %s, %dx%d tiles", result->town_name, result->wilderness_name, result->width,
-                 result->height);
+    const Palette *palette = Palette_Get(palette_name);
+    if (den ? LevelMap__LoadDen(result, levels, types, presets, palette, seed)
+            : LevelMap__LoadAct1(result, levels, types, presets, palette, seed)) {
+        LOG_INFO("Level loaded: %s, %dx%d tiles", result->town_name, result->width, result->height);
+        LevelMap__LoadWarp(result);
         if (result->missing > 0) {
             LOG_WARN("%d tiles of the map were not found", result->missing);
         }
@@ -602,6 +683,14 @@ LevelMap *LevelMap_CreateAct1(const char *palette_name, uint32_t seed) {
     return result;
 }
 
+LevelMap *LevelMap_CreateAct1(const char *palette_name, uint32_t seed) {
+    return LevelMap__Create(palette_name, seed, false);
+}
+
+LevelMap *LevelMap_CreateDen(const char *palette_name, uint32_t seed) {
+    return LevelMap__Create(palette_name, seed, true);
+}
+
 void LevelMap_Destroy(LevelMap **map) {
     if (*map == NULL) {
         return;
@@ -611,6 +700,7 @@ void LevelMap_Destroy(LevelMap **map) {
     DS1_DestroyObjects(&(*map)->objects, (*map)->object_count);
     free((*map)->cells);
     free((*map)->collision);
+    free((*map)->cover);
     free((*map)->town_name);
     free((*map)->wilderness_name);
     free(*map);
@@ -618,6 +708,9 @@ void LevelMap_Destroy(LevelMap **map) {
 }
 
 int LevelMap_GetLevelAt(const LevelMap *map, double x, double y) {
+    if (map->level_id != 0) {
+        return map->level_id;
+    }
     const double tile_x = (x / SUBTILES_PER_TILE) - map->town_x;
     const double tile_y = (y / SUBTILES_PER_TILE) - map->town_y;
     return tile_x >= 0 && tile_y >= 0 && tile_x < WILDERNESS_TOWN_WIDTH && tile_y < WILDERNESS_TOWN_HEIGHT
@@ -626,13 +719,27 @@ int LevelMap_GetLevelAt(const LevelMap *map, double x, double y) {
 }
 
 const char *LevelMap_GetName(const LevelMap *map, int level_id) {
-    return level_id == LEVEL_ID_ACT_1_TOWN ? map->town_name : map->wilderness_name;
+    return level_id != LEVEL_ID_BLOOD_MOOR ? map->town_name : map->wilderness_name;
 }
 
-PathPoint LevelMap_GetDen(const LevelMap *map) { return map->den; }
+PathPoint LevelMap_GetWarp(const LevelMap *map) { return map->warp; }
+
+SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map) {
+    SDL_Rect result = map->warp_bounds;
+    double   x;
+    double   y;
+    LevelMap_SubtileToWorld(map->warp.x + 0.5, map->warp.y + 0.5, &x, &y);
+    result.x += (int)floor(x);
+    result.y += (int)floor(y);
+    return result;
+}
 
 PathGrid LevelMap_GetCollision(const LevelMap *map) {
     return (PathGrid){map->width * SUBTILES_PER_TILE, map->height * SUBTILES_PER_TILE, map->collision};
+}
+
+PathGrid LevelMap_GetCover(const LevelMap *map) {
+    return (PathGrid){map->width * SUBTILES_PER_TILE, map->height * SUBTILES_PER_TILE, map->cover};
 }
 
 void LevelMap_Block(LevelMap *map, int x, int y, int width, int height) {

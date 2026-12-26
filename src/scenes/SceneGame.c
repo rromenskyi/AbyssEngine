@@ -11,6 +11,7 @@
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
 #include "../drawing/Loot.h"
+#include "../drawing/Missiles.h"
 #include "../drawing/Monsters.h"
 #include "../drawing/Population.h"
 #include "../managers/AudioManager.h"
@@ -26,7 +27,11 @@
 #define WALK_SPEED  7 // Subtiles per second
 #define RUN_SPEED   11
 #define STASH_RANGE 3 // Subtiles
-#define DEN_RANGE   8
+#define WARP_RANGE  3
+#define WARP_LIMIT  10  // The way may end a bit earlier
+#define MIN_REGION  500 // Smaller places without a way out are not entered
+#define SHOT_RANGE  25
+#define SWING_REACH 1.5
 #define LOOT_RANGE  2
 #define GOLD_CODE   "gld"
 #define HIT_RANGE   2.6
@@ -36,15 +41,28 @@
 #define PORTAL_TOKEN    "tp"
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
-#define HELP_TEXT       "I: inventory. R: run. 1-4: potions. Alt: items. Esc: exit"
+#define HELP_TEXT       "I: inventory. R: run. 1-4: potions. Shift: stand still. Alt: items. Esc: exit"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
+enum AreaId { AREA_ACT_1, AREA_DEN, AREA_COUNT };
+
+// A map with everything on it. Areas stay as they are while the hero is in another one.
+typedef struct Area {
+    LevelMap   *map; // NULL until the hero gets there
+    Population *population;
+    Monsters   *monsters;
+    Loot       *loot;
+} Area;
+
 typedef struct SceneGame {
+    Area           areas[AREA_COUNT];
+    enum AreaId    area; // The hero is in, the next four belong to it
     LevelMap      *map;
     Population    *population;
     Monsters      *monsters;
     Loot          *loot;
+    Missiles      *missiles;
     DataTable     *treasures;
     uint32_t       random;
     MapObject     *objects; // The population, the monsters, the loot and the hero, sorted by depth
@@ -53,9 +71,12 @@ typedef struct SceneGame {
     HeroLook       look;   // What the images of the hero show
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
+    enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
     enum PortalEnd found_portal;  // Below the mouse
     enum PortalEnd wanted_portal; // The hero is walking to
+    bool           found_warp;    // The way to the other area is below the mouse
+    bool           wanted_warp;
     GamePanels    *panels;
     Label         *level_label;
     Label         *help_label;
@@ -69,7 +90,10 @@ typedef struct SceneGame {
     int            victim;    // The monster the hero attacks, or NOBODY
     PathPoint      victim_cell;
     bool           attacking;
-    bool           busy; // The hero attacks or was hit and cannot walk
+    bool           shooting; // The attack is a shot
+    bool           standing; // The hero attacks without walking as long as the button and Shift are held
+    bool           swing;    // At least one such attack is still to come
+    bool           busy;     // The hero attacks or was hit and cannot walk
     bool           dead;
     int            hovered; // Whoever is below the mouse, or NOBODY
     int            named;   // Whoever the name label is for, or NOBODY
@@ -77,8 +101,7 @@ typedef struct SceneGame {
     int            trader;  // Whoever the hero trades with, or NOBODY
     int            name_x;  // In the world
     int            name_y;
-    int            level; // Id of the level the hero is in
-    bool           near_den;
+    int            level;     // Id of the level the hero is in
     Walker         walker;    // The hero, in subtiles
     PathPoint      target;    // The subtile the current path was made for
     bool           following; // The hero walks to the mouse until the button is released
@@ -126,20 +149,115 @@ static PathPoint Game__FindFreeSubtile(const LevelMap *map, PathPoint origin) {
 
 // Shows the name and plays the music of the level the hero is in
 static void Game__UpdateLevel(SceneGame *scene) {
+    static const struct {
+        int         level;
+        const char *path;
+    } music[] = {
+        {LEVEL_ID_ACT_1_TOWN,  MUSIC_ACT1_TOWN1},
+        {LEVEL_ID_BLOOD_MOOR,  MUSIC_ACT1_WILD },
+        {LEVEL_ID_DEN_OF_EVIL, MUSIC_ACT1_CAVES}
+    };
     const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
     if (level != scene->level) {
         scene->level = level;
         Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
         GamePanels_SetInTown(scene->panels, level == LEVEL_ID_ACT_1_TOWN);
-        AudioManager_PlayMusic(level == LEVEL_ID_ACT_1_TOWN ? MUSIC_ACT1_TOWN1 : MUSIC_ACT1_WILD, true);
+        for (size_t i = 0; i < sizeof(music) / sizeof(music[0]); i++) {
+            if (music[i].level == level) {
+                AudioManager_PlayMusic(music[i].path, true);
+            }
+        }
     }
+}
 
-    const PathPoint den      = LevelMap_GetDen(scene->map);
-    const bool      near_den = fabs(den.x - scene->walker.x) < DEN_RANGE && fabs(den.y - scene->walker.y) < DEN_RANGE;
-    if (near_den != scene->near_den) {
-        scene->near_den = near_den;
-        Label_SetText(scene->help_label, near_den ? "The Den of Evil is not implemented yet" : HELP_TEXT);
+// Finds the free subtile closest to the way to another area from where the hero can go on
+static PathPoint Game__FindArrival(const LevelMap *map) {
+    const PathPoint warp   = LevelMap_GetWarp(map);
+    const PathGrid  grid   = LevelMap_GetCollision(map);
+    const size_t    cells  = (size_t)grid.width * (size_t)grid.height;
+    uint8_t        *closed = malloc(cells); // Everything that is blocked or too small
+    PathPoint       result = warp;
+    FAIL_IF_NULL(closed);
+    memcpy(closed, grid.blocked, cells);
+    const PathGrid rest = {grid.width, grid.height, closed};
+    for (;;) {
+        int best = -1;
+        for (int y = 0; y < grid.height; y++) {
+            for (int x = 0; x < grid.width; x++) {
+                const int distance = ((x - warp.x) * (x - warp.x)) + ((y - warp.y) * (y - warp.y));
+                if (!PathFinder_IsBlocked(&rest, x, y) && (best < 0 || distance < best)) {
+                    best   = distance;
+                    result = (PathPoint){x, y};
+                }
+            }
+        }
+        if (best < 0) {
+            break;
+        }
+        bool *reachable = PathFinder_FindReachable(&rest, result);
+        FAIL_IF_NULL(reachable);
+        size_t size = 0;
+        for (size_t i = 0; i < cells; i++) {
+            size      += reachable[i];
+            closed[i] |= reachable[i];
+        }
+        free(reachable);
+        if (size >= MIN_REGION) {
+            break;
+        }
     }
+    free(closed);
+    return result;
+}
+
+static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
+    Area          *area = &scene->areas[id];
+    const uint32_t seed = Game__GetSeed();
+    if (area->map != NULL) {
+        return true;
+    }
+    area->map = id == AREA_DEN ? LevelMap_CreateDen(PALETTE_ACT_1, seed) : LevelMap_CreateAct1(PALETTE_ACT_1, seed);
+    if (area->map == NULL) {
+        return false;
+    }
+    area->population = Population_Create(area->map, PALETTE_ACT_1, seed);
+    const PathPoint start =
+        id == AREA_DEN ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
+    const int level = id == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
+    area->monsters  = Monsters_Create(area->map, level, start, PALETTE_ACT_1, seed);
+    area->loot      = Loot_Create(area->map, PALETTE_ACT_1);
+    return true;
+}
+
+// Forgets everything the hero was going to do, all of it belongs to the current area
+static void Game__ForgetGoals(SceneGame *scene) {
+    scene->visited       = NOBODY;
+    scene->wanted        = NO_LOOT;
+    scene->wanted_portal = NO_PORTAL;
+    scene->wanted_warp   = false;
+    scene->victim        = NOBODY;
+    scene->swing         = false;
+}
+
+static void Game__UseArea(SceneGame *scene, enum AreaId id) {
+    const Area *area  = &scene->areas[id];
+    scene->area       = id;
+    scene->map        = area->map;
+    scene->population = area->population;
+    scene->monsters   = area->monsters;
+    scene->loot       = area->loot;
+    Game__ForgetGoals(scene);
+    scene->hovered      = NOBODY;
+    scene->named        = NOBODY;
+    scene->trader       = NOBODY;
+    scene->foe          = NOBODY;
+    scene->named_foe    = NOBODY;
+    scene->found        = NO_LOOT;
+    scene->found_portal = NO_PORTAL;
+    scene->found_warp   = false;
+    scene->following    = false; // The mouse points to something else now
+    scene->standing     = false;
+    Missiles_Clear(scene->missiles);
 }
 
 void *Game_Create(void) {
@@ -174,30 +292,26 @@ void *Game_Create(void) {
     result->loot_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->loot_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
 
-    result->map = LevelMap_CreateAct1(PALETTE_ACT_1, Game__GetSeed());
-    if (result->map != NULL) {
+    if (Game__LoadArea(result, AREA_ACT_1)) {
         result->panels = GamePanels_Create(&current_hero, PALETTE_ACT_1);
         result->look   = GamePanels_GetLook(result->panels);
         result->hero   = Character_CreateHero(current_hero.hero_class, &result->look, PALETTE_ACT_1);
     }
     if (result->hero == NULL) {
         GamePanels_Destroy(&result->panels);
-        LevelMap_Destroy(&result->map);
         Label_SetText(result->help_label, "The game could not be loaded. Esc: exit");
         return result;
     }
 
-    result->population    = Population_Create(result->map, PALETTE_ACT_1, Game__GetSeed());
-    const PathPoint start = Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map));
-    result->monsters      = Monsters_Create(result->map, start, PALETTE_ACT_1, Game__GetSeed());
-    result->loot          = Loot_Create(result->map, PALETTE_ACT_1);
-    result->random        = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
+    result->missiles = Missiles_Create(PALETTE_ACT_1);
+    Game__UseArea(result, AREA_ACT_1);
+    result->random = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
     size_t   size;
     uint8_t *data     = FileManager_ReadFile(TABLE_TREASURE, &size);
     result->treasures = DataTable_Parse((const char *)data, size);
     FAIL_IF_NULL(result->treasures);
     free(data);
-    Game__SetHeroPosition(result, start);
+    Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     Label_SetText(result->help_label, HELP_TEXT);
 
     Game__UpdateLevel(result);
@@ -280,8 +394,21 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
     double          x;
     double          y;
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
-    Label_SetText(scene->loot_label, scene->found_portal == PORTAL_IN_TOWN ? "Blood Moor" : "Rogue Encampment");
+    const char *outside = scene->portal_areas[PORTAL_OUTSIDE] == AREA_DEN ? "Den of Evil" : "Blood Moor";
+    Label_SetText(scene->loot_label, scene->found_portal == PORTAL_IN_TOWN ? outside : "Rogue Encampment");
     Label_Draw(scene->loot_label, (int)x - camera_x, (int)y - camera_y + Character_GetBounds(scene->portal).y - 5);
+}
+
+static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_y) {
+    if (scene->found_warp) {
+        const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map);
+        Label_SetText(scene->loot_label, scene->area == AREA_DEN ? "Blood Moor" : "Den of Evil");
+        Label_Draw(scene->loot_label, bounds.x + (bounds.w / 2) - camera_x, SDL_max(bounds.y - camera_y, 30));
+    }
+}
+
+static bool Game__IsPortalHere(const SceneGame *scene, int end) {
+    return scene->portal_open && scene->portal_areas[end] == scene->area;
 }
 
 void Game_Render(void *scene_ref) {
@@ -290,7 +417,8 @@ void Game_Render(void *scene_ref) {
     if (scene->map != NULL) {
         const size_t people = Population_GetCount(scene->population);
         const size_t alive  = people + Monsters_GetCount(scene->monsters);
-        size_t       count  = alive + Loot_GetCount(scene->loot);
+        const size_t items  = alive + Loot_GetCount(scene->loot);
+        size_t       count  = items + Missiles_GetCount(scene->missiles);
         if (count + PORTAL_END_COUNT + 1 > scene->object_capacity) {
             scene->object_capacity = (count + PORTAL_END_COUNT + 1) * 2;
             free(scene->objects);
@@ -302,7 +430,11 @@ void Game_Render(void *scene_ref) {
         Population_GetMapObjects(scene->population, scene->objects);
         Monsters_GetMapObjects(scene->monsters, scene->objects + people);
         Loot_GetMapObjects(scene->loot, scene->objects + alive);
-        for (int i = 0; scene->portal_open && i < PORTAL_END_COUNT; i++) {
+        Missiles_GetMapObjects(scene->missiles, scene->objects + items);
+        for (int i = 0; i < PORTAL_END_COUNT; i++) {
+            if (!Game__IsPortalHere(scene, i)) {
+                continue;
+            }
             const PathPoint cell    = scene->portal_cells[i];
             scene->objects[count++] = (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal, false};
         }
@@ -315,6 +447,7 @@ void Game_Render(void *scene_ref) {
         }
         Game__DrawLootNames(scene, x, y);
         Game__DrawPortalName(scene, x, y);
+        Game__DrawWarpName(scene, x, y);
         Game__DrawFoe(scene);
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
@@ -324,16 +457,21 @@ void Game_Render(void *scene_ref) {
     }
 }
 
-static void Game__WalkToMouse(SceneGame *scene) {
-    int    mouse_x;
-    int    mouse_y;
-    int    camera_x;
-    int    camera_y;
-    double x;
-    double y;
+// Returns the position on the ground below the mouse, in subtiles
+static void Game__GetMouseSubtile(const SceneGame *scene, double *x, double *y) {
+    int mouse_x;
+    int mouse_y;
+    int camera_x;
+    int camera_y;
     InputManager_GetMousePosition(&mouse_x, &mouse_y);
     Game__GetCamera(scene, &camera_x, &camera_y);
-    LevelMap_WorldToSubtile(camera_x + mouse_x, camera_y + mouse_y, &x, &y);
+    LevelMap_WorldToSubtile(camera_x + mouse_x, camera_y + mouse_y, x, y);
+}
+
+static void Game__WalkToMouse(SceneGame *scene) {
+    double x;
+    double y;
+    Game__GetMouseSubtile(scene, &x, &y);
 
     const PathPoint target = {(int)floor(x), (int)floor(y)};
     if (target.x == scene->target.x && target.y == scene->target.y) {
@@ -345,7 +483,10 @@ static void Game__WalkToMouse(SceneGame *scene) {
 }
 
 static enum PortalEnd Game__FindPortalAt(const SceneGame *scene, int world_x, int world_y) {
-    for (int i = 0; scene->portal_open && i < PORTAL_END_COUNT; i++) {
+    for (int i = 0; i < PORTAL_END_COUNT; i++) {
+        if (!Game__IsPortalHere(scene, i)) {
+            continue;
+        }
         double x;
         double y;
         LevelMap_SubtileToWorld(scene->portal_cells[i].x + 0.5, scene->portal_cells[i].y + 0.5, &x, &y);
@@ -368,6 +509,7 @@ static void Game__UpdateHovered(SceneGame *scene) {
     scene->foe          = NOBODY;
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
+    scene->found_warp   = false;
     if (GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
@@ -386,6 +528,13 @@ static void Game__UpdateHovered(SceneGame *scene) {
     }
     scene->found_portal = Game__FindPortalAt(scene, camera_x + mouse_x, camera_y + mouse_y);
     if (scene->found_portal != NO_PORTAL) {
+        scene->hovered = NOBODY;
+        return;
+    }
+    const SDL_Point point  = {camera_x + mouse_x, camera_y + mouse_y};
+    const SDL_Rect  bounds = LevelMap_GetWarpBounds(scene->map);
+    scene->found_warp      = SDL_PointInRect(&point, &bounds);
+    if (scene->found_warp) {
         scene->hovered = NOBODY;
         return;
     }
@@ -525,8 +674,11 @@ static void Game__OpenPortal(SceneGame *scene) {
         }
     }
     const PathPoint hero                = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
-    const PathPoint start               = Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map));
-    scene->portal_cells[PORTAL_IN_TOWN] = Game__FindPortalPlace(scene->map, start);
+    const LevelMap *town                = scene->areas[AREA_ACT_1].map;
+    const PathPoint start               = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
+    scene->portal_cells[PORTAL_IN_TOWN] = Game__FindPortalPlace(town, start);
+    scene->portal_areas[PORTAL_IN_TOWN] = AREA_ACT_1;
+    scene->portal_areas[PORTAL_OUTSIDE] = scene->area;
     scene->portal_cells[PORTAL_OUTSIDE] = Game__FindPortalPlace(scene->map, hero);
     scene->portal_open                  = true;
     scene->wanted_portal                = NO_PORTAL;
@@ -554,6 +706,7 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     const PathPoint      cell = scene->portal_cells[end];
     if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
         const enum PortalEnd other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
+        Game__UseArea(scene, scene->portal_areas[other]);
         Game__SetHeroPosition(scene, scene->portal_cells[other]);
         scene->portal_open   = end != PORTAL_IN_TOWN;
         scene->wanted_portal = NO_PORTAL;
@@ -562,6 +715,38 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
         scene->wanted_portal = NO_PORTAL;
         scene->target        = (PathPoint){-1, -1};
     }
+}
+
+static void Game__GoToWarp(SceneGame *scene) {
+    const PathGrid grid = LevelMap_GetCollision(scene->map);
+    scene->wanted_warp  = true;
+    scene->target       = LevelMap_GetWarp(scene->map);
+    Walker_GoTo(&scene->walker, &grid, scene->target);
+}
+
+// Enters or leaves the cave as soon as the hero is close to its entrance
+static void Game__UpdateWarp(SceneGame *scene) {
+    if (!scene->wanted_warp || scene->busy) {
+        return;
+    }
+    const PathPoint warp     = LevelMap_GetWarp(scene->map);
+    const double    distance = hypot(warp.x + 0.5 - scene->walker.x, warp.y + 0.5 - scene->walker.y);
+    if (distance > WARP_RANGE && scene->walker.path != NULL) {
+        return;
+    }
+    scene->wanted_warp = false;
+    scene->target      = (PathPoint){-1, -1};
+    if (distance > WARP_LIMIT) {
+        return;
+    }
+    const enum AreaId other = scene->area == AREA_DEN ? AREA_ACT_1 : AREA_DEN;
+    if (!Game__LoadArea(scene, other)) {
+        GamePanels_ShowMessage(scene->panels, "The cave could not be loaded");
+        return;
+    }
+    Game__UseArea(scene, other);
+    Game__SetHeroPosition(scene, Game__FindArrival(scene->map));
+    Game__UpdateLevel(scene);
 }
 
 // Loads other images after the equipment was changed
@@ -601,19 +786,47 @@ static void Game__DropTreasure(SceneGame *scene, int monster) {
     }
 }
 
+static void Game__OnKill(void *context, int monster) {
+    SceneGame *scene = context;
+    Game__DropTreasure(scene, monster);
+    GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
+                             Monsters_GetLevel(scene->monsters, monster));
+}
+
+// While Shift is held the hero attacks towards the mouse instead of walking
+static void Game__UpdateStanding(SceneGame *scene, bool mouse_down) {
+    const bool shift = InputManager_IsKeyPressed(SDL_SCANCODE_LSHIFT) || InputManager_IsKeyPressed(SDL_SCANCODE_RSHIFT);
+    if (!mouse_down) {
+        scene->standing = false;
+    } else if (shift && !scene->busy && (scene->following || scene->victim != NOBODY)) {
+        Walker_Stop(&scene->walker);
+        scene->target    = (PathPoint){-1, -1};
+        scene->following = false;
+        scene->victim    = NOBODY;
+        scene->standing  = true;
+    } else if (!shift && scene->standing) {
+        scene->standing  = false;
+        scene->following = true;
+    }
+}
+
 static void Game__UpdateMouse(SceneGame *scene) {
-    bool mouse_down;
+    const bool shift = InputManager_IsKeyPressed(SDL_SCANCODE_LSHIFT) || InputManager_IsKeyPressed(SDL_SCANCODE_RSHIFT);
+    bool       mouse_down;
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
     if (mouse_down && !scene->mouse_was_down && !GamePanels_IsMouseOver(scene->panels)) {
         Game__UpdateHovered(scene);
         int             quantity = 0;
         const ItemKind *dropped  = GamePanels_TakeHeld(scene->panels, &quantity);
-        scene->visited           = NOBODY;
-        scene->wanted            = NO_LOOT;
-        scene->wanted_portal     = NO_PORTAL;
-        scene->victim            = dropped == NULL ? scene->foe : NOBODY;
+        Game__ForgetGoals(scene);
+        scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;
         if (dropped != NULL) {
             Loot_Drop(scene->loot, dropped, quantity, scene->walker.x, scene->walker.y);
+        } else if (shift) {
+            Walker_Stop(&scene->walker);
+            scene->target   = (PathPoint){-1, -1};
+            scene->standing = true;
+            scene->swing    = true;
         } else if (scene->victim != NOBODY) {
             scene->victim_cell = (PathPoint){-1, -1};
             scene->target      = (PathPoint){-1, -1};
@@ -621,6 +834,8 @@ static void Game__UpdateMouse(SceneGame *scene) {
             Game__GoToLoot(scene, scene->found);
         } else if (scene->found_portal != NO_PORTAL) {
             Game__GoToPortal(scene, scene->found_portal);
+        } else if (scene->found_warp) {
+            Game__GoToWarp(scene);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
                                                 Game__GetTrader(scene, scene->hovered) != NO_TRADER)) {
             Game__Visit(scene, scene->hovered);
@@ -635,6 +850,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
     }
     scene->mouse_was_down  = mouse_down;
     scene->following      &= mouse_down;
+    Game__UpdateStanding(scene, mouse_down);
     if (scene->following) {
         Game__WalkToMouse(scene);
     }
@@ -648,6 +864,77 @@ static void Game__PlayHero(SceneGame *scene, CharacterMode mode) {
     Character_Play(scene->hero, mode);
 }
 
+// Returns the direction from the hero to the chosen monster, to the one below the mouse or to the mouse itself
+static void Game__GetAim(const SceneGame *scene, double *x, double *y) {
+    const int monster = scene->victim != NOBODY ? scene->victim : scene->foe;
+    if (monster != NOBODY) {
+        Monsters_GetPosition(scene->monsters, monster, x, y);
+    } else {
+        Game__GetMouseSubtile(scene, x, y);
+    }
+    *x -= scene->walker.x;
+    *y -= scene->walker.y;
+}
+
+static void Game__StartAttack(SceneGame *scene, bool shooting) {
+    double x;
+    double y;
+    Game__GetAim(scene, &x, &y);
+    Character_LookAt(scene->hero, x, y);
+    Game__PlayHero(scene, CHARACTER_MODE_ATTACK);
+    scene->attacking = true;
+    scene->shooting  = shooting;
+    scene->swing     = false;
+}
+
+// The moment in which an attack hits or an arrow leaves the bow
+static void Game__FinishAttack(SceneGame *scene) {
+    const Fighter hero = GamePanels_GetFighter(scene->panels); // Before the last arrow is gone
+    double        x;
+    double        y;
+    Game__GetAim(scene, &x, &y);
+    if (scene->shooting) {
+        const Shot shot = GamePanels_TakeShot(scene->panels);
+        if (shot > SHOT_EMPTY) {
+            Character_LookAt(scene->hero, x, y);
+            Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, &hero, scene->walker.x,
+                           scene->walker.y, x, y);
+        }
+        return;
+    }
+    const double distance = hypot(x, y);
+    int          target   = scene->victim != NOBODY ? scene->victim : scene->foe;
+    if (target == NOBODY || (scene->victim == NOBODY && distance > HIT_RANGE)) {
+        // Whoever stands in the way
+        const double reach = distance > 0 ? SWING_REACH / distance : 0;
+        target = Monsters_FindNear(scene->monsters, scene->walker.x + (x * reach), scene->walker.y + (y * reach),
+                                   SWING_REACH);
+    }
+    if (target == NOBODY) {
+        return;
+    }
+    const PathGrid grid = LevelMap_GetCover(scene->map);
+    Monsters_GetPosition(scene->monsters, target, &x, &y);
+    if (hypot(x - scene->walker.x, y - scene->walker.y) <= HIT_RANGE + 1 &&
+        Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)}) &&
+        Monsters_Strike(scene->monsters, target, &hero)) {
+        Game__OnKill(scene, target);
+    }
+}
+
+// Attacks towards the mouse without walking. Nobody fights in the town.
+static void Game__AttackInPlace(SceneGame *scene) {
+    if (scene->level == LEVEL_ID_ACT_1_TOWN) {
+        double x;
+        double y;
+        Game__GetAim(scene, &x, &y);
+        Character_LookAt(scene->hero, x, y);
+        scene->swing = false;
+        return;
+    }
+    Game__StartAttack(scene, GamePanels_GetShot(scene->panels) > SHOT_EMPTY);
+}
+
 // Goes to the chosen monster and attacks it, once per click or as long as the button is held
 static void Game__UpdateFight(SceneGame *scene) {
     double x = 0;
@@ -657,14 +944,8 @@ static void Game__UpdateFight(SceneGame *scene) {
     }
     const double distance = hypot(x - scene->walker.x, y - scene->walker.y);
     if (scene->busy) {
-        if (scene->attacking && Character_TakeAction(scene->hero) && scene->victim != NOBODY &&
-            distance <= HIT_RANGE + 1) {
-            const Fighter hero = GamePanels_GetFighter(scene->panels);
-            if (Monsters_Strike(scene->monsters, scene->victim, &hero)) {
-                Game__DropTreasure(scene, scene->victim);
-                GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, scene->victim),
-                                         Monsters_GetLevel(scene->monsters, scene->victim));
-            }
+        if (scene->attacking && Character_TakeAction(scene->hero)) {
+            Game__FinishAttack(scene);
         }
         if (!Character_IsFinished(scene->hero)) {
             return;
@@ -675,6 +956,10 @@ static void Game__UpdateFight(SceneGame *scene) {
         }
         scene->attacking = false;
     }
+    if (scene->standing || scene->swing) {
+        Game__AttackInPlace(scene);
+        return;
+    }
     if (scene->victim == NOBODY) {
         return;
     }
@@ -683,12 +968,13 @@ static void Game__UpdateFight(SceneGame *scene) {
         return;
     }
 
-    const PathGrid  grid = LevelMap_GetCollision(scene->map);
-    const PathPoint cell = {(int)floor(x), (int)floor(y)};
-    if (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell)) {
-        Character_LookAt(scene->hero, x - scene->walker.x, y - scene->walker.y);
-        Game__PlayHero(scene, CHARACTER_MODE_ATTACK);
-        scene->attacking = true;
+    const PathGrid  grid  = LevelMap_GetCollision(scene->map);
+    const PathPoint cell  = {(int)floor(x), (int)floor(y)};
+    const PathGrid  cover = LevelMap_GetCover(scene->map);
+    const bool      shoot = distance <= SHOT_RANGE && scene->level != LEVEL_ID_ACT_1_TOWN &&
+                       Walker_IsWayFree(&scene->walker, &cover, cell) && GamePanels_GetShot(scene->panels) > SHOT_EMPTY;
+    if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
+        Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {
         scene->victim_cell = cell;
         Walker_GoTo(&scene->walker, &grid, cell);
@@ -703,13 +989,11 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
     }
     GamePanels_TakeDamage(scene->panels, damage);
     if (GamePanels_IsDead(scene->panels)) {
-        scene->dead          = true;
-        scene->attacking     = false;
-        scene->following     = false;
-        scene->victim        = NOBODY;
-        scene->visited       = NOBODY;
-        scene->wanted        = NO_LOOT;
-        scene->wanted_portal = NO_PORTAL;
+        scene->dead      = true;
+        scene->attacking = false;
+        scene->following = false;
+        scene->standing  = false;
+        Game__ForgetGoals(scene);
         Game__PlayHero(scene, CHARACTER_MODE_DEATH);
         Label_SetText(scene->help_label, "You have died. Esc: return to the town");
     } else if (Combat_IsStaggering(damage, GamePanels_GetMaxLife(scene->panels))) {
@@ -723,9 +1007,9 @@ static void Game__ReviveHero(SceneGame *scene) {
     scene->busy = false;
     GamePanels_Revive(scene->panels);
     Character_SetMode(scene->hero, CHARACTER_MODE_NEUTRAL);
+    Game__UseArea(scene, AREA_ACT_1);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
     Label_SetText(scene->help_label, HELP_TEXT);
-    scene->near_den = false;
 }
 
 void Game_Update(void *scene_ref, uint64_t delta) {
@@ -778,6 +1062,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool    safe = scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN;
     const Fighter hero = GamePanels_GetFighter(scene->panels);
     const int damage   = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    Missiles_Update(scene->missiles, step, scene->map, scene->monsters, Game__OnKill, scene);
     Character_Update(scene->hero, step);
     if (scene->dead) {
         if (Character_IsFinished(scene->hero)) {
@@ -789,6 +1074,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateWanted(scene);
         Game__UpdatePortal(scene, step);
         Game__HurtHero(scene, damage);
+        Game__UpdateWarp(scene); // Last, because everything before belongs to the old area
     }
     Game__UpdateHovered(scene);
     Game__UpdateFoeLabel(scene);
@@ -807,9 +1093,7 @@ void Game_Free(void **scene_ref) {
 
     GamePanels_Destroy(&scene->panels);
     Walker_Stop(&scene->walker);
-    Population_Destroy(&scene->population);
-    Monsters_Destroy(&scene->monsters);
-    Loot_Destroy(&scene->loot);
+    Missiles_Destroy(&scene->missiles);
     DataTable_Destroy(&scene->treasures);
     free(scene->objects);
     Label_Destroy(&scene->loot_label);
@@ -817,7 +1101,12 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->name_label);
     Character_Destroy(&scene->hero);
     Character_Destroy(&scene->portal);
-    LevelMap_Destroy(&scene->map);
+    for (int i = 0; i < AREA_COUNT; i++) {
+        Population_Destroy(&scene->areas[i].population);
+        Monsters_Destroy(&scene->areas[i].monsters);
+        Loot_Destroy(&scene->areas[i].loot);
+        LevelMap_Destroy(&scene->areas[i].map);
+    }
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
 

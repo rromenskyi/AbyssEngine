@@ -39,6 +39,7 @@
 #define TILES_PATH          "/data/global/tiles/%s"
 #define TABLE_LEVELS        "/data/global/excel/Levels.txt"
 #define TABLE_LEVEL_TYPES   "/data/global/excel/LvlTypes.txt"
+#define TABLE_LEVEL_WARPS   "/data/global/excel/LvlWarp.txt"
 #define TABLE_LEVEL_PRESETS "/data/global/excel/LvlPrest.txt"
 
 // -- Characters
@@ -48,6 +49,8 @@
 #define CHARACTER_COF_PATH        "/data/global/%s/%s/cof/%s%s%s.cof"
 #define CHARACTER_PART_PATH       "/data/global/%s/%s/%s/%s%s%s%s%s.dcc"
 #define TABLE_OBJECTS             "/data/global/excel/Objects.txt"
+#define TABLE_MISSILES            "/data/global/excel/Missiles.txt"
+#define MISSILE_IMAGE_PATH        "/data/global/missiles/%s.dcc"
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
 
 // -- Items and heroes

@@ -25,24 +25,26 @@ Working:
 - The Blood Moor around the town, generated from the seed of the hero, with a road to the Den of Evil
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
+- The Den of Evil, a cave of seven rooms generated from the seed of the hero; levels keep their state until the game is left
+- Bows and crossbows shoot arrows and bolts that use up the quiver; Shift attacks without walking
 - Loot: monsters leave items and gold by the treasure classes of the game files; heroes pick them up and drop items
-- Sounds of items that fall and land on the ground, as named and set in the game files
+- Sounds of shots and of items that fall and land on the ground, as named and set in the game files
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
 - Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing potions, town portal scrolls and books
 
-Not implemented: the Den of Evil cannot be entered and there is no way to the Cold
-Plains. The rules that arrange the wilderness are our own, only its pieces come from the game files. Nobody can be talked to, traders open their shop at once. They do not repair or gamble, and
+Not implemented: there is no way to the Cold Plains, and the Den of Evil has neither its quest nor its unique monster.
+The rules that arrange the wilderness and the cave are our own, only the pieces come from the game files. Caves are not dark. Nobody can be talked to, traders open their shop at once. They do not repair or gamble, and
 the level at which they offer better items is our own choice. The waypoint does nothing and animated tiles stand still. Items can be moved
 around, equipped, dropped, picked up, bought and sold. Potions for mana, stamina, poison and cold, keys and identify
 scrolls only say that there is no need for them, because what they are for does not exist yet. A town portal is gone when
 the game is left. Damage and
 defense of items count, their requirements do not. Gold can be collected and spent, but not
 put into the stash. Found items are always plain, without magic properties, and what lies on the ground is
-gone when the game is left. The amount of gold in a pile is our own approximation. Monsters come back with every new game and are never champions or uniques. All attacks are
-melee, even with bows, and fights are silent, as is everything but music and falling items. Death costs nothing, levels give no points to spend, and mana and stamina
+gone when the game is left. The amount of gold in a pile is our own approximation. Monsters come back with every new game and are never champions or uniques. Monsters
+and thrown weapons only hit from close by. Fights are silent except for shots, as is everything but music and falling items. Death costs nothing, levels give no points to spend, and mana and stamina
 are always full. The behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own
 approximations. The character, skill,
 map, quest and menu buttons only say that they are not implemented.
@@ -59,9 +61,9 @@ A rough order, not a contract:
 2. Render the Act I town with a camera (done, animated tiles are missing)
 3. Animated characters (DCC/COF), walking, collision and pathfinding (done for the hero)
 4. In-game UI: health and mana, inventory (done), character and skill panels
-5. Monsters, combat, skills, experience and death (skills, ranged attacks and sounds are missing)
+5. Monsters, combat, skills, experience and death (skills, thrown weapons and most sounds are missing)
 6. Items, loot, vendors and the stash (magic items, repairs and gambling are missing)
-7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor is done)
+7. NPCs, dialogs, quests, waypoints and generated levels (the Blood Moor and the Den of Evil are done)
 8. All five acts, difficulty levels and complete hero saves
 
 Update this section and "Current state" when a milestone lands.
@@ -82,11 +84,11 @@ Update this section and "Current state" when a milestone lands.
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, shops, pathfinding and walking, wilderness generator, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, shops, pathfinding, walking and flying, wilderness and cave generators, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
-| `src/audio`     | Audio streams and the mixer for short sounds                  |
-| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population, monsters and loot |
+| `src/audio`     | Audio streams, the sound table and the mixer for short sounds                 |
+| `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population, monsters, missiles and loot |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
 | `tests`         | Unit tests run by CTest                                       |

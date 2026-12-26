@@ -3,12 +3,14 @@
 
 #include "../common/PathFinder.h"
 #include "../types/DS1.h"
+#include <SDL2/SDL.h>
 #include <stdbool.h>
 #include <stdint.h>
 
-#define LEVEL_ID_ACT_1_TOWN 1
-#define LEVEL_ID_BLOOD_MOOR 2
-#define SUBTILES_PER_TILE   5 // Subtiles are the units of movement and collision
+#define LEVEL_ID_ACT_1_TOWN  1
+#define LEVEL_ID_BLOOD_MOOR  2
+#define LEVEL_ID_DEN_OF_EVIL 8
+#define SUBTILES_PER_TILE    5 // Subtiles are the units of movement and collision
 
 typedef struct LevelMap LevelMap;
 
@@ -24,11 +26,14 @@ typedef struct MapObject {
 // Loads the first town together with the Blood Moor around it. The seed picks the layout and the tile variations.
 // Returns NULL if the levels cannot be loaded.
 LevelMap   *LevelMap_CreateAct1(const char *palette_name, uint32_t seed);
+LevelMap   *LevelMap_CreateDen(const char *palette_name, uint32_t seed); // The Den of Evil
 void        LevelMap_Destroy(LevelMap **map);
 int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
 const char *LevelMap_GetName(const LevelMap *map, int level_id);
-PathPoint   LevelMap_GetDen(const LevelMap *map);       // The subtile at the entrance to the Den of Evil
-PathGrid    LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
+PathPoint   LevelMap_GetWarp(const LevelMap *map);       // The subtile at the way into the Den of Evil or out of it
+SDL_Rect    LevelMap_GetWarpBounds(const LevelMap *map); // Where it can be clicked, in the world
+PathGrid    LevelMap_GetCollision(const LevelMap *map);  // One cell per subtile, valid as long as the map
+PathGrid    LevelMap_GetCover(const LevelMap *map);      // The same for arrows, which fly over water
 void        LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
 int         LevelMap_GetAct(const LevelMap *map);                               // Starts at 1
 PathPoint   LevelMap_GetStart(const LevelMap *map); // The subtile where heroes enter the level

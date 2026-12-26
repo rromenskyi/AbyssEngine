@@ -28,6 +28,13 @@ endif ()
 
 add_test(NAME walker_test COMMAND $<TARGET_FILE:walker_test>)
 
+add_executable(flight_test ./FlightTest.c ../src/common/Flight.c ../src/common/PathFinder.c)
+if (UNIX)
+    target_link_libraries(flight_test m)
+endif ()
+
+add_test(NAME flight_test COMMAND $<TARGET_FILE:flight_test>)
+
 add_executable(inventory_test ./InventoryTest.c ../src/common/Inventory.c)
 
 add_test(NAME inventory_test COMMAND $<TARGET_FILE:inventory_test>)
@@ -47,6 +54,10 @@ add_test(NAME sound_mixer_test COMMAND $<TARGET_FILE:sound_mixer_test>)
 add_executable(wilderness_test ./WildernessTest.c ../src/common/Wilderness.c)
 
 add_test(NAME wilderness_test COMMAND $<TARGET_FILE:wilderness_test>)
+
+add_executable(cave_test ./CaveTest.c ../src/common/Cave.c)
+
+add_test(NAME cave_test COMMAND $<TARGET_FILE:cave_test>)
 
 add_executable(combat_test ./CombatTest.c ../src/common/Combat.c)
 

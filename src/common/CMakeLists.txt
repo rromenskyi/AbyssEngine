@@ -1,8 +1,10 @@
 target_sources(${PROJECT_NAME}
         PRIVATE
         AbyssConfiguration.c AbyssConfiguration.h
+        Cave.c Cave.h
         Combat.c Combat.h
         FileManager.c FileManager.h
+        Flight.c Flight.h
         Globals.c Globals.h
         HeroLook.c HeroLook.h
         HeroSave.c HeroSave.h

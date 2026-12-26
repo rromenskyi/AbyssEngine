@@ -7,16 +7,17 @@
 // The monsters of a level. They are referred to by index, or by NOBODY.
 typedef struct Monsters Monsters;
 
-// Spreads monsters over the parts of the Blood Moor that can be reached from the start
-Monsters *Monsters_Create(const LevelMap *map, PathPoint start, const char *palette_name, uint32_t seed);
+// Spreads the monsters of a level over its parts that can be reached from the start
+Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed);
 void      Monsters_Destroy(Monsters **monsters);
 
 // The monsters go for the hero, who is NULL if there is nobody to attack. Returns the damage done to the hero.
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y);
 
 size_t      Monsters_GetCount(const Monsters *monsters);
-void        Monsters_GetMapObjects(Monsters *monsters, MapObject *result); // Has room for all of them
-int         Monsters_FindAt(Monsters *monsters, int world_x, int world_y); // Only finds those alive
+void        Monsters_GetMapObjects(Monsters *monsters, MapObject *result);                  // Has room for all of them
+int         Monsters_FindAt(Monsters *monsters, int world_x, int world_y);                  // Only finds those alive
+int         Monsters_FindNear(const Monsters *monsters, double x, double y, double radius); // The closest one alive
 const char *Monsters_GetName(const Monsters *monsters, int index);
 bool        Monsters_IsAlive(const Monsters *monsters, int index);
 double      Monsters_GetLife(const Monsters *monsters, int index); // Between 0 and 1

@@ -1,10 +1,9 @@
 #include "Loot.h"
+#include "../audio/GameSound.h"
 #include "../common/FileManager.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Walker.h"
-#include "../managers/AudioManager.h"
-#include "../types/DataTable.h"
 #include "Sprite.h"
 #include <math.h>
 #include <stdlib.h>
@@ -63,11 +62,6 @@ static const char *const sound_names[SOUND_COUNT] = {"FLIPPY",
                                                      "HEAD",
                                                      "ORB"};
 
-typedef struct ItemSound {
-    char  path[128]; // Empty if there is no such sound
-    float volume;
-} ItemSound;
-
 typedef struct GroundImage {
     char    name[16];
     Sprite *sprite; // NULL if there is no image
@@ -89,36 +83,22 @@ struct Loot {
     size_t          capacity;
     GroundImage    *images;
     size_t          image_count;
-    ItemSound       sounds[SOUND_COUNT];
+    GameSound       sounds[SOUND_COUNT];
 };
 
 static void Loot__LoadSounds(Loot *loot) {
-    size_t     size;
-    uint8_t   *data  = FileManager_ReadFile(TABLE_SOUNDS, &size);
-    DataTable *table = DataTable_Parse((const char *)data, size);
-    FAIL_IF_NULL(table);
-    free(data);
+    DataTable *table = GameSound_LoadTable();
     for (int i = 0; i < SOUND_COUNT; i++) {
         char handle[48];
         snprintf(handle, sizeof(handle), "ESOUND_ITEM_%s", sound_names[i]);
-        const int row = DataTable_FindRowByText(table, "Handle", handle);
-        if (row == DATA_TABLE_NOT_FOUND) {
-            LOG_WARN("Unknown sound '%s'", handle);
-            continue;
-        }
-        ItemSound *sound = &loot->sounds[i];
-        snprintf(sound->path, sizeof(sound->path), SOUND_PATH, DataTable_GetString(table, row, "FileName"));
-        for (char *ch = sound->path; *ch != '\0'; ch++) {
-            *ch = *ch == '\\' ? '/' : *ch;
-        }
-        sound->volume = (float)SDL_clamp(DataTable_GetInt(table, row, "Volume"), 0, 255) / 255.0F;
+        loot->sounds[i] = GameSound_Find(table, handle);
     }
     DataTable_Destroy(&table);
 }
 
 static void Loot__PlaySound(const Loot *loot, int sound) {
-    if (sound >= 0 && sound < SOUND_COUNT && loot->sounds[sound].path[0] != '\0') {
-        AudioManager_PlaySound(loot->sounds[sound].path, loot->sounds[sound].volume);
+    if (sound >= 0 && sound < SOUND_COUNT) {
+        GameSound_Play(&loot->sounds[sound]);
     }
 }
 

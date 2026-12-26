@@ -125,5 +125,47 @@ int main(void) {
     assert(Inventory_PickUp(&ring, 1));
     assert(Inventory_PutDown(&ring, ITEM_PLACE_BACKPACK, 0, 0));
     assert(ring.items[0].saved.quantity == 12 && ring.items[Inventory_FindHeld(&ring)].saved.quantity == 4);
+
+    // Bows only go with arrows, crossbows with bolts
+    static const ItemKind bow    = {.code       = "sbw",
+                                    .type       = "bow",
+                                    .width      = 2,
+                                    .height     = 3,
+                                    .slots      = ARMS,
+                                    .weapon     = true,
+                                    .two_handed = true,
+                                    .ammunition = "bowq"};
+    static const ItemKind arrows = {
+        .code = "aqv", .type = "bowq", .width = 1, .height = 3, .slots = ARMS, .quiver = true, .max_stack = 350};
+    static const ItemKind bolts = {
+        .code = "cqv", .type = "xboq", .width = 1, .height = 3, .slots = ARMS, .quiver = true, .max_stack = 250};
+    static Inventory archer;
+    assert(Inventory_GetLauncher(&archer) == NULL && !Inventory_UseAmmunition(&archer));
+    add(&archer, &bow, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    archer.items[add(&archer, &bolts, ITEM_PLACE_BACKPACK, 0, 0)].saved.quantity = 9;
+    assert(Inventory_GetLauncher(&archer) == &bow && !Inventory_Reload(&archer));
+    assert(archer.count == 2);
+
+    // The next quiver comes from the backpack, never from the stash
+    archer.items[add(&archer, &arrows, ITEM_PLACE_BACKPACK, 1, 0)].saved.quantity = 2;
+    archer.items[add(&archer, &arrows, ITEM_PLACE_BACKPACK, 2, 0)].saved.quantity = 1;
+    archer.items[add(&archer, &arrows, ITEM_PLACE_STASH, 0, 0)].saved.quantity    = 5;
+    assert(Inventory_Reload(&archer));
+    assert(Inventory_FindAt(&archer, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) != NO_ITEM);
+    for (int i = 0; i < 3; i++) {
+        assert(Inventory_UseAmmunition(&archer));
+    }
+    assert(!Inventory_UseAmmunition(&archer));
+    assert(archer.count == 3); // The bow, the bolts and what is in the stash
+
+    // Other weapons do not keep the quiver
+    static Inventory hunter;
+    add(&hunter, &bow, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0);
+    add(&hunter, &arrows, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    assert(hunter.items[1].saved.place == ITEM_PLACE_EQUIPMENT);
+    assert(Inventory_Equip(&hunter, add(&hunter, &sword, ITEM_PLACE_BACKPACK, 0, 0)));
+    assert(hunter.count == 3 && Inventory_GetLauncher(&hunter) == NULL);
+    assert(Inventory_FindAt(&hunter, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) == NO_ITEM ||
+           Inventory_FindAt(&hunter, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0) == NO_ITEM);
     return 0;
 }

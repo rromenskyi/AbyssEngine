@@ -31,7 +31,9 @@ static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y)
 // TODO: Barbarians and assassins can use two weapons at once
 static bool Inventory__CanHoldBoth(const ItemKind *a, const ItemKind *b) {
     if (a->quiver || b->quiver) {
-        return a->weapon || b->weapon;
+        const ItemKind *quiver = a->quiver ? a : b;
+        const ItemKind *weapon = a->quiver ? b : a;
+        return weapon->weapon && strcmp(weapon->ammunition, quiver->type) == 0;
     }
     return a->weapon != b->weapon && !a->two_handed && !b->two_handed;
 }
@@ -224,6 +226,51 @@ bool Inventory_Equip(Inventory *inventory, int index) {
         }
     }
     *inventory = copy;
+    return true;
+}
+
+const ItemKind *Inventory_GetLauncher(const Inventory *inventory) {
+    for (int i = 0; i < inventory->count; i++) {
+        const InventoryItem *item = &inventory->items[i];
+        if (item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->weapon && item->kind->ammunition[0] != '\0') {
+            return item->kind;
+        }
+    }
+    return NULL;
+}
+
+static int Inventory__FindQuiver(const Inventory *inventory, const char *type, ItemPlace place) {
+    for (int i = 0; i < inventory->count; i++) {
+        const InventoryItem *item = &inventory->items[i];
+        if (item->saved.place == place && item->kind->quiver && strcmp(item->kind->type, type) == 0 &&
+            (place == ITEM_PLACE_EQUIPMENT || item->saved.quantity > 0)) {
+            return i;
+        }
+    }
+    return NO_ITEM;
+}
+
+bool Inventory_Reload(Inventory *inventory) {
+    const ItemKind *launcher = Inventory_GetLauncher(inventory);
+    if (launcher == NULL) {
+        return false;
+    }
+    const int used = Inventory__FindQuiver(inventory, launcher->ammunition, ITEM_PLACE_EQUIPMENT);
+    if (used != NO_ITEM && inventory->items[used].saved.quantity > 0) {
+        return true;
+    }
+    Inventory_Remove(inventory, used); // Empty
+    return Inventory_Equip(inventory, Inventory__FindQuiver(inventory, launcher->ammunition, ITEM_PLACE_BACKPACK));
+}
+
+bool Inventory_UseAmmunition(Inventory *inventory) {
+    if (!Inventory_Reload(inventory)) {
+        return false;
+    }
+    const ItemKind *launcher = Inventory_GetLauncher(inventory);
+    const int       used     = Inventory__FindQuiver(inventory, launcher->ammunition, ITEM_PLACE_EQUIPMENT);
+    inventory->items[used].saved.quantity--;
+    Inventory_Reload(inventory);
     return true;
 }
 

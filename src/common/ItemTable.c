@@ -105,13 +105,17 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     kind->two_handed   = DataTable_GetInt(items, row, "2handed") != 0;
     kind->beltable     = DataTable_GetInt(types, type_row, "Beltable") != 0;
     kind->prefers_belt = DataTable_GetInt(items, row, "autobelt") != 0;
+    if (kind->weapon) {
+        snprintf(kind->ammunition, sizeof(kind->ammunition), "%s", DataTable_GetString(types, type_row, "Shoots"));
+    }
     // Weapons that need both hands have their own columns
     const char *min_column = kind->two_handed ? "2handmindam" : "mindam";
     const char *max_column = kind->two_handed ? "2handmaxdam" : "maxdam";
     if (kind->weapon) {
-        kind->min_damage     = DataTable_GetInt(items, row, min_column);
-        kind->max_damage     = DataTable_GetInt(items, row, max_column);
-        kind->strength_bonus = DataTable_GetInt(items, row, "StrBonus");
+        kind->min_damage      = DataTable_GetInt(items, row, min_column);
+        kind->max_damage      = DataTable_GetInt(items, row, max_column);
+        kind->strength_bonus  = DataTable_GetInt(items, row, "StrBonus");
+        kind->dexterity_bonus = DataTable_GetInt(items, row, "DexBonus");
     }
     // TODO: Roll the defense of each item
     kind->defense         = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;

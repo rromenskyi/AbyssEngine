@@ -448,17 +448,48 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
                                .defense       = stats->dexterity / 4,
                                .min_damage    = 1, // With bare hands
                                .max_damage    = 2};
+    bool             armed  = false;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
+    }
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         if (item->saved.place != ITEM_PLACE_EQUIPMENT) {
             continue;
         }
         result.defense += item->kind->defense;
-        if (item->kind->weapon) {
-            // TODO: Bows and thrown weapons should hit from a distance
-            const int percent = 100 + (stats->strength * item->kind->strength_bonus / 100);
+        // A bow without arrows is no better than bare hands
+        if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
+            // TODO: Thrown weapons should hit from a distance
+            const int percent = 100 + (stats->strength * item->kind->strength_bonus / 100) +
+                                (stats->dexterity * item->kind->dexterity_bonus / 100);
             result.min_damage = item->kind->min_damage * percent / 100;
             result.max_damage = item->kind->max_damage * percent / 100;
+        }
+    }
+    return result;
+}
+
+Shot GamePanels_GetShot(GamePanels *panels) {
+    const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
+    if (launcher == NULL) {
+        return SHOT_NONE;
+    }
+    if (!Inventory_Reload(&panels->inventory)) {
+        return SHOT_EMPTY;
+    }
+    return strcmp(launcher->ammunition, "xboq") == 0 ? SHOT_BOLT : SHOT_ARROW;
+}
+
+Shot GamePanels_TakeShot(GamePanels *panels) {
+    const Shot result = GamePanels_GetShot(panels);
+    if (result > SHOT_EMPTY) {
+        Inventory_UseAmmunition(&panels->inventory);
+        panels->changed = true;
+        if (GamePanels_GetShot(panels) == SHOT_EMPTY) {
+            GamePanels__ShowMessage(panels,
+                                    result == SHOT_BOLT ? "That was your last bolt" : "That was your last arrow");
         }
     }
     return result;
