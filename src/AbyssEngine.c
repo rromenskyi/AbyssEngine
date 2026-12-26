@@ -10,17 +10,24 @@
 #include "managers/VideoManager.h"
 #include "scenes/Scene.h"
 #include "scenes/SceneIntroVideos.h"
+#include "scenes/SceneMainMenu.h"
 #include "types/Palette.h"
 #include "util/Crypto.h"
 #include <libavutil/log.h>
 
 int main(int argc, char **argv) {
-    (void)(argc);
-    (void)(argv);
-
     Log_SetLevel(LOG_LEVEL_EVERYTHING);
     av_log_set_level(AV_LOG_FATAL);
     LOG_INFO("Abyss Engine");
+
+    bool skip_intro = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--nointro") == 0) {
+            skip_intro = true;
+        } else {
+            LOG_WARN("Unknown argument '%s'", argv[i]);
+        }
+    }
 
     LOG_DEBUG("Initializing SDL...");
     if (SDL_Init(SDL_INIT_EVERYTHING) != 0) {
@@ -79,7 +86,7 @@ int main(int argc, char **argv) {
     Cursor_CreateSingleton();
     Scene_InitializeManager();
     Cursor_SetType(CURSOR_STANDARD);
-    Scene_Set(SCENE_REF(IntroVideos));
+    Scene_Set(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
     Label_InitializeCaches();
     AudioManager_InitSingleton();
     InputManager_InitializeSingleton();

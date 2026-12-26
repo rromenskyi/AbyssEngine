@@ -78,6 +78,10 @@ of the app bundle on the command line:
 ./AbyssEngine.app/Contents/MacOS/AbyssEngine
 ```
 
+### Command Line Options
+
+- `--nointro`: skip the intro videos and go straight to the main menu
+
 ## Configuration
 
 ### MPQ files
