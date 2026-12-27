@@ -35,9 +35,6 @@ static inline int Treasure_Roll(const DataTable *classes, const char *name, uint
     return Treasure_RollEx(classes, name, 0, random, drops);
 }
 
-// Base gold amount before multiplier; 0 if this treasure class has no gold entry.
-int Treasure_GoldBase(const DataTable *classes, const char *name);
-
 // The amount of gold in a pile left by a monster of the given level.
 int Treasure_RollGold(int level, int multiplier, uint32_t *random);
 

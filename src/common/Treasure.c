@@ -9,7 +9,9 @@
 #define MAX_PROBABILITY   100000
 #define NORMAL_MULTIPLIER 256
 
-#define BASE_GOLD_AMOUNT 1280
+// Our own numbers, chosen for the balance of this game
+#define GOLD_BASE      10
+#define GOLD_PER_LEVEL 4
 
 typedef struct TreasureRoll {
     const DataTable *classes;
@@ -104,29 +106,11 @@ int Treasure_RollEx(const DataTable *classes, const char *name, int monster_leve
     return roll.count;
 }
 
-int Treasure_GoldBase(const DataTable *classes, const char *name) {
-    const int row = DataTable_FindRowByText(classes, "Treasure Class", name);
-    if (row == DATA_TABLE_NOT_FOUND) {
-        return 0;
-    }
-    // If any entry is gold with a multiplier, its base is what we use.
-    for (int i = 1; i <= MAX_ENTRIES; i++) {
-        char column[16];
-        snprintf(column, sizeof(column), "Item%d", i);
-        const char *text = DataTable_GetString(classes, row, column);
-        if (strstr(text, "gld") == text) {
-            return BASE_GOLD_AMOUNT;
-        }
-    }
-    return 0;
-}
-
 int Treasure_RollGold(int level, int multiplier, uint32_t *random) {
-    (void)level;
-    (void)random;
-    // Gold pile amount from the treasure-class multiplier.
-    const int64_t amount = BASE_GOLD_AMOUNT;
-    const int64_t result = amount * multiplier / NORMAL_MULTIPLIER;
+    // Our own approximation: grows with the level, from half to one and a half of the average
+    const int     average = GOLD_BASE + (GOLD_PER_LEVEL * (level < 1 ? 1 : level));
+    const int64_t amount  = (average / 2) + (int64_t)Combat_Random(random, (uint32_t)average + 1);
+    const int64_t result  = amount * multiplier / NORMAL_MULTIPLIER;
     return result < 1 ? 1 : (result > INT32_MAX ? INT32_MAX : (int)result);
 }
 
