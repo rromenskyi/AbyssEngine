@@ -1263,17 +1263,29 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels) { return panels->item_table; }
 
-bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found) {
+static bool GamePanels__Take(GamePanels *panels, const ItemKind *kind, const HeroItem *found, bool hold) {
     HeroItem item = *found;
     snprintf(item.code, sizeof(item.code), "%s", kind->code);
     // Unknown items need room in the file, too
     if (panels->inventory.count + panels->unknown_count >= HERO_ITEMS_MAX ||
-        !Inventory_Carry(&panels->inventory, kind, &item)) {
-        GamePanels__ShowMessage(panels, "There is no room for it");
+        (!Inventory_Carry(&panels->inventory, kind, &item) &&
+         !(hold && Inventory_Hold(&panels->inventory, kind, &item)))) {
         return false;
     }
     panels->changed = true;
     return true;
+}
+
+bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found) {
+    const bool result = GamePanels__Take(panels, kind, found, false);
+    if (!result) {
+        GamePanels__ShowMessage(panels, "There is no room for it");
+    }
+    return result;
+}
+
+bool GamePanels_TakeLoot(GamePanels *panels, const ItemKind *kind, const HeroItem *found) {
+    return GamePanels__Take(panels, kind, found, panels->right == RIGHT_INVENTORY);
 }
 
 int GamePanels_AddGold(GamePanels *panels, int amount) {
@@ -2551,9 +2563,24 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
     ItemSpot        spot;
     if (GamePanels__FindSpot(panels, x, y, &spot)) {
         // Try it with a copy
-        Inventory      copy = panels->inventory;
-        const bool     fits = Inventory_PutDown(&copy, spot.place, spot.x, spot.y);
-        const SDL_Rect area = GamePanels__GetArea(panels, &spot, kind->width, kind->height);
+        Inventory  copy = panels->inventory;
+        const bool fits = Inventory_PutDown(&copy, spot.place, spot.x, spot.y);
+        SDL_Rect   area = GamePanels__GetArea(panels, &spot, kind->width, kind->height);
+        // Show all of the thing that it goes into
+        int       receiver = Inventory_FindReceiver(&panels->inventory, spot.place, spot.x, spot.y);
+        const int below    = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
+        if (below != NO_ITEM && kind->socketable) {
+            HeroItem filled = panels->inventory.items[below].saved;
+            if (ItemMagic_Insert(&panels->magic, panels->inventory.items[below].kind, &filled, kind,
+                                 &panels->inventory.items[held].saved)) {
+                receiver = below;
+            }
+        }
+        if (receiver != NO_ITEM) {
+            const InventoryItem *item  = &panels->inventory.items[receiver];
+            const ItemSpot       whole = {item->saved.place, item->saved.x, item->saved.y};
+            area                       = GamePanels__GetArea(panels, &whole, item->kind->width, item->kind->height);
+        }
         GamePanels__Fill(&area, fits ? 0x00 : 0xC0, fits ? 0xA0 : 0x00, 0x00, 0x50);
     }
     GamePanels__DrawItem(panels, kind, x, y);

@@ -133,6 +133,17 @@ static bool Inventory__Join(Inventory *inventory, int from, int to) {
     return true;
 }
 
+int Inventory_FindReceiver(const Inventory *inventory, ItemPlace place, int x, int y) {
+    const int held  = Inventory_FindHeld(inventory);
+    int       other = NO_ITEM;
+    if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y) ||
+        Inventory__CountInTheWay(inventory, inventory->items[held].kind, place, x, y, &other) != 1) {
+        return NO_ITEM;
+    }
+    Inventory copy = *inventory; // Joining changes it
+    return Inventory__Join(&copy, held, other) ? other : NO_ITEM;
+}
+
 bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
     const int held = Inventory_FindHeld(inventory);
     if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y)) {
@@ -185,6 +196,14 @@ bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *i
            (kind->prefers_belt && Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BELT)) ||
            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_BACKPACK) ||
            Inventory__AddAnywhere(inventory, kind, item, ITEM_PLACE_STASH);
+}
+
+bool Inventory_Hold(Inventory *inventory, const ItemKind *kind, const HeroItem *item) {
+    HeroItem held = *item;
+    held.place    = ITEM_PLACE_HAND;
+    held.x        = 0;
+    held.y        = 0;
+    return Inventory_FindHeld(inventory) == NO_ITEM && Inventory_Add(inventory, kind, &held);
 }
 
 bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem *item) {

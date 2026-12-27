@@ -1014,6 +1014,28 @@ static void Game__GoToLoot(SceneGame *scene, int index) {
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
+// The hero lifts it up, finds out that there is no room and lets it fall again
+static void Game__DropAgain(SceneGame *scene, int index) {
+    const char     *hero = HeroClass_GetName(current_hero.hero_class);
+    const ItemKind *kind = Loot_GetKind(scene->loot, index);
+    const HeroItem  item = *Loot_GetItem(scene->loot, index);
+    const PathPoint cell = Loot_GetCell(scene->loot, index);
+    const bool      last = Combat_Random(&scene->random, 2) != 0; // Which of the two lines
+    char            sound[64];
+    Loot_Remove(scene->loot, index);
+    Loot_Drop(scene->loot, kind, &item, cell.x + 0.5, cell.y + 0.5);
+    if (current_hero.hero_class == HERO_CLASS_ASSASSIN) {
+        snprintf(sound, sizeof(sound), "ESOUND_ASSASSIN_CANT_CARRY%s", last ? "2" : "");
+    } else {
+        snprintf(sound, sizeof(sound), "ESOUND_%s_CANTCARRY_%d", hero, last ? 2 : 1);
+    }
+    for (char *ch = sound; *ch != '\0'; ch++) {
+        *ch = (char)toupper((unsigned char)*ch);
+    }
+    Dialog_PlayVoice(scene->dialog, sound);
+    GamePanels_ShowMessage(scene->panels, last ? "I'm overburdened" : "I can't carry any more");
+}
+
 static void Game__TakeLoot(SceneGame *scene, int index) {
     const ItemKind *kind     = Loot_GetKind(scene->loot, index);
     const HeroItem  item     = *Loot_GetItem(scene->loot, index);
@@ -1024,7 +1046,9 @@ static void Game__TakeLoot(SceneGame *scene, int index) {
             Loot_SetQuantity(scene->loot, index, left);
             return;
         }
-    } else if (!GamePanels_PickUp(scene->panels, kind, &item)) {
+    } else if (!GamePanels_TakeLoot(scene->panels, kind, &item)) {
+        Game__DropAgain(scene, index);
+        scene->found = NO_LOOT;
         return;
     }
     Loot_Remove(scene->loot, index);

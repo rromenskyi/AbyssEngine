@@ -158,6 +158,34 @@ int main(void) {
     assert(!Inventory_UseAmmunition(&archer));
     assert(archer.count == 3); // The bow, the bolts and what is in the stash
 
+    // What does not fit anywhere can be held and exchanged for something else
+    static const ItemKind plate = {.code = "aar", .type = "tors", .width = 2, .height = 3};
+    static Inventory      laden;
+    HeroItem              heavy = {.quantity = 0};
+    while (Inventory_Carry(&laden, &plate, &heavy)) {
+    }
+    const int before = laden.count;
+    assert(before > 0 && Inventory_Hold(&laden, &plate, &heavy) && laden.count == before + 1);
+    assert(!Inventory_Hold(&laden, &plate, &heavy) && laden.count == before + 1);
+    const int in_hand = Inventory_FindHeld(&laden);
+    assert(Inventory_PutDown(&laden, ITEM_PLACE_BACKPACK, 0, 0));
+    assert(laden.items[in_hand].saved.place == ITEM_PLACE_BACKPACK && Inventory_FindHeld(&laden) != NO_ITEM);
+
+    // A scroll finds its book at each of its cells, but not a book for other scrolls
+    static const ItemKind tome      = {.code = "tbk", .width = 1, .height = 2, .max_stack = 20};
+    static const ItemKind parchment = {.code = "tsc", .width = 1, .height = 1};
+    static const ItemKind riddle    = {.code = "isc", .width = 1, .height = 1};
+    static Inventory      shelf;
+    const int             tome_index = add(&shelf, &tome, ITEM_PLACE_BACKPACK, 3, 1);
+    assert(Inventory_FindReceiver(&shelf, ITEM_PLACE_BACKPACK, 3, 1) == NO_ITEM);
+    add(&shelf, &parchment, ITEM_PLACE_HAND, 0, 0);
+    assert(Inventory_FindReceiver(&shelf, ITEM_PLACE_BACKPACK, 3, 1) == tome_index);
+    assert(Inventory_FindReceiver(&shelf, ITEM_PLACE_BACKPACK, 3, 2) == tome_index);
+    assert(Inventory_FindReceiver(&shelf, ITEM_PLACE_BACKPACK, 4, 1) == NO_ITEM && shelf.count == 2);
+    Inventory_Remove(&shelf, Inventory_FindHeld(&shelf));
+    add(&shelf, &riddle, ITEM_PLACE_HAND, 0, 0);
+    assert(Inventory_FindReceiver(&shelf, ITEM_PLACE_BACKPACK, 3, 1) == NO_ITEM);
+
     // Weapons that are thrown come from the hand, the next ones from the backpack
     static const ItemKind potion = {
         .code = "opl", .type = "tpot", .width = 1, .height = 1, .slots = ARMS, .weapon = true, .missile = 46};

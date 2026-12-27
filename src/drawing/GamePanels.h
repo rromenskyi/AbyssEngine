@@ -54,6 +54,10 @@ void     GamePanels_SetMonstersLeft(GamePanels *panels, int count);  // In the D
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
 bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found); // Returns false without room
+
+// Takes something from the ground. Without room it stays in the hand if the inventory is open. Returns false if it
+// cannot be kept.
+bool GamePanels_TakeLoot(GamePanels *panels, const ItemKind *kind, const HeroItem *found);
 int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of it the hero could take
 
 // Takes the item out of the hand. Returns NULL if there is none.

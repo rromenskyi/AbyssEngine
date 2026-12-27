@@ -134,4 +134,10 @@ bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *i
 // Adds an item to the belt or the backpack, whatever its position says. Returns false if there is no room.
 bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
 
+// Finds the stack or the book that the held item would join at a position, or NO_ITEM
+int Inventory_FindReceiver(const Inventory *inventory, ItemPlace place, int x, int y);
+
+// Takes an item into the hand. Returns false if there is one already.
+bool Inventory_Hold(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
+
 #endif // ABYSS_INVENTORY_H
