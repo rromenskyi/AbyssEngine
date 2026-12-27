@@ -32,14 +32,18 @@ int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id 
 const char *LevelMap_GetName(const LevelMap *map, int level_id);
 PathPoint   LevelMap_GetWarp(const LevelMap *map);       // The subtile at the way into the Den of Evil or out of it
 SDL_Rect    LevelMap_GetWarpBounds(const LevelMap *map); // Where it can be clicked, in the world
-PathGrid    LevelMap_GetCollision(const LevelMap *map);  // One cell per subtile, valid as long as the map
-PathGrid    LevelMap_GetCover(const LevelMap *map);      // The same for arrows, which fly over water
-void        LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
-int         LevelMap_GetAct(const LevelMap *map);                               // Starts at 1
-PathPoint   LevelMap_GetStart(const LevelMap *map);  // The subtile where heroes enter the level
-int         LevelMap_GetWidth(const LevelMap *map);  // Tiles
-int         LevelMap_GetHeight(const LevelMap *map); // Tiles
-int         LevelMap_GetLevelId(const LevelMap *map);
+
+#define FLAG_BLOCK_WALK  0x01                         // Tile cannot be walked on
+#define FLAG_BLOCK_SHOTS 0x04                         // Tile blocks arrows and shots
+PathGrid  LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
+PathGrid  LevelMap_GetCover(const LevelMap *map);     // The same for arrows, which fly over water
+void      LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
+int       LevelMap_GetAct(const LevelMap *map);                               // Starts at 1
+PathPoint LevelMap_GetStart(const LevelMap *map);  // The subtile where heroes enter the level
+int       LevelMap_GetWidth(const LevelMap *map);  // Tiles
+int       LevelMap_GetHeight(const LevelMap *map); // Tiles
+int       LevelMap_GetLevelId(const LevelMap *map);
+uint8_t   LevelMap_GetTileFlags(const LevelMap *map, int tx, int ty); // Flags of the tile center subtile
 
 // The things placed on the map by its layout, valid as long as the map
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count);

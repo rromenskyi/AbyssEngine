@@ -609,13 +609,19 @@ static void Game__UpdateHovered(SceneGame *scene) {
         scene->hovered = NOBODY;
         return;
     }
-    scene->hovered =
+    const int found =
         Population_FindAt(scene->population, camera_x + mouse_x, camera_y + mouse_y, &scene->name_x, &scene->name_y);
-    if (scene->hovered != NOBODY && scene->hovered != scene->named) {
-        Label_SetText(scene->name_label, Population_GetName(scene->population, scene->hovered));
-        scene->named = scene->hovered;
+    if (found != NOBODY && Population_IsOpenable(scene->population, found)) {
+        // Chests are opened by clicking, not by walking onto them
+        scene->found_chest = found;
+        Label_SetText(scene->name_label, "Chest");
+        scene->named = found;
+    } else if (found != NOBODY && found != scene->named) {
+        scene->hovered = found;
+        Label_SetText(scene->name_label, Population_GetName(scene->population, found));
+        scene->named = found;
     }
-    if (scene->hovered == NOBODY) {
+    if (scene->hovered == NOBODY && scene->found_chest == NOBODY) {
         // Objects are only checked when nothing else is below the mouse
         for (size_t i = 0; i < Population_GetCount(scene->population); i++) {
             double x;

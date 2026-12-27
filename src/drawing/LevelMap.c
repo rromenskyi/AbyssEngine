@@ -760,6 +760,24 @@ int LevelMap_GetWidth(const LevelMap *map) { return map->width; }
 int LevelMap_GetHeight(const LevelMap *map) { return map->height; }
 int LevelMap_GetLevelId(const LevelMap *map) { return map->level_id; }
 
+uint8_t LevelMap_GetTileFlags(const LevelMap *map, int tx, int ty) {
+    if (tx < 0 || ty < 0 || tx >= map->width || ty >= map->height) {
+        return 0;
+    }
+    const MapCell *cell = &map->cells[(ty * map->width) + tx];
+    for (int i = 0; i < DS1_MAX_FLOORS; i++) {
+        if (cell->floors[i] != NULL && cell->floors[i]->tile != NULL) {
+            return cell->floors[i]->tile->subtile_flags[DT1_SUBTILE_COUNT / 2];
+        }
+    }
+    for (int i = 0; i < MAX_LAYERS; i++) {
+        if (cell->walls[i] != NULL && cell->walls[i]->tile != NULL) {
+            return cell->walls[i]->tile->subtile_flags[DT1_SUBTILE_COUNT / 2];
+        }
+    }
+    return 0;
+}
+
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count) {
     *count = map->object_count;
     return map->objects;
