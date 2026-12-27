@@ -18,6 +18,7 @@
 #define PI               3.14159265358979323846
 
 #define DEFAULT_WEAPON_CLASS "hth"
+#define MONSTER_SPELL_MODE   "a2" // The second attack, for monsters without images of a spell
 
 typedef struct Frame {
     SDL_Texture *texture; // NULL if the frame is empty
@@ -157,11 +158,16 @@ Character *Character_CreateMonster(const char *token, const char *palette_name) 
         char path[256];
         snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token,
                  monster_mode_tokens[i], DEFAULT_WEAPON_CLASS);
+        const char *mode = monster_mode_tokens[i];
+        if (i == CHARACTER_MODE_CAST && !FileManager_FileExists(path)) {
+            mode = MONSTER_SPELL_MODE;
+            snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode,
+                     DEFAULT_WEAPON_CLASS);
+        }
         if (i > CHARACTER_MODE_WALK && !FileManager_FileExists(path)) {
             continue; // Not every monster can do everything
         }
-        if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_MONSTERS, token,
-                                      monster_mode_tokens[i], NULL)) {
+        if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_MONSTERS, token, mode, NULL)) {
             Character_Destroy(&result);
             return NULL;
         }

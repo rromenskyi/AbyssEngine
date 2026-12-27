@@ -32,6 +32,19 @@ const char *Monsters_GetTreasure(const Monsters *monsters, int index); // Name o
 int         Monsters_GetExperience(const Monsters *monsters, int index);
 void        Monsters_GetPosition(const Monsters *monsters, int index, double *x, double *y); // In subtiles
 
+// Something a monster shoots at the hero, in subtiles
+typedef struct MonsterShot {
+    double x;
+    double y;
+    double direction_x;
+    double direction_y;
+    int    damage;
+} MonsterShot;
+
+bool Monsters_TakeShot(Monsters    *monsters,
+                       MonsterShot *shot); // Returns false if there are no more since the last update
+bool Monsters_WasRaised(const Monsters *monsters, int index); // It was dead before, so there is nothing to gain
+
 // Called for each monster that dies
 typedef void (*MonsterKillCallback)(void *context, int monster);
 

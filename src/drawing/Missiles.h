@@ -37,6 +37,8 @@ typedef enum MissileKind {
     MISSILE_FREEZE_EXPLOSION,
     MISSILE_TEETH_EXPLOSION,
     MISSILE_CORPSE_EXPLOSION,
+    MISSILE_SHAMAN_FIRE,
+    MISSILE_SHAMAN_EXPLOSION,
     MISSILE_KIND_COUNT,
     NO_MISSILE
 } MissileKind;
@@ -54,6 +56,12 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
                     double direction_x, double direction_y);
 void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Monsters *monsters,
                      MonsterKillCallback on_kill, void *context);
+
+// Shoots at the hero instead of the monsters
+void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot);
+
+// Returns the damage of everything that hits the hero at a position now
+int Missiles_HitHero(Missiles *missiles, double x, double y);
 
 size_t Missiles_GetCount(const Missiles *missiles);
 void   Missiles_GetMapObjects(Missiles *missiles, MapObject *result); // Has room for all of them

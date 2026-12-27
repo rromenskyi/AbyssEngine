@@ -13,6 +13,8 @@ target_sources(${PROJECT_NAME}
         Population.c Population.h
         QuestPanel.c QuestPanel.h
         MapPanel.c MapPanel.h
+        Screen.c Screen.h
+        SharpFont.c SharpFont.h
         SkillEffects.c SkillEffects.h
         SkillPanel.c SkillPanel.h
         Sprite.c Sprite.h

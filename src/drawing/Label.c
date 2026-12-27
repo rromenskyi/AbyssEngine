@@ -2,24 +2,37 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "Screen.h"
+#include "SharpFont.h"
 
 struct Label {
-    DC6           *DC6;
-    Font          *Font;
-    const Palette *Palette;
-    SDL_Texture   *texture;
-    uint16_t       width;
-    uint16_t       height;
-    label_align_t  horizontal_align;
-    label_align_t  vertical_align;
-    int            offset_x;
-    int            offset_y;
-    char          *text;
-    SDL_Color      color;
+    DC6             *DC6;
+    Font            *Font;
+    const Palette   *Palette;
+    SDL_Texture     *texture;
+    uint16_t         width;
+    uint16_t         height;
+    label_align_t    horizontal_align;
+    label_align_t    vertical_align;
+    int              offset_x;
+    int              offset_y;
+    char            *text;
+    SDL_Color        color;
+    const SharpFont *sharp_font; // NULL if there is none
+    SDL_Texture     *sharp_texture;
+    float            sharp_scale; // The scale the texture was made for, zero if it was not tried yet
 };
 
 void Label__UpdateOffsets(Label *Label);
 void Label__ApplyColor(const Label *label);
+
+static void Label__DestroySharp(Label *label) {
+    if (label->sharp_texture != NULL) {
+        SDL_DestroyTexture(label->sharp_texture);
+    }
+    label->sharp_texture = NULL;
+    label->sharp_scale   = 0;
+}
 
 Label *Label_Create(const char *font_path, const char *palette_name) {
     char dc6_path[4096];
@@ -32,10 +45,11 @@ Label *Label_Create(const char *font_path, const char *palette_name) {
     snprintf(dc6_path, sizeof(dc6_path), font_path, AbyssConfiguration_GetLocale());
     strncat(dc6_path, ".DC6", sizeof(dc6_path) - strlen(dc6_path) - 1);
 
-    result->color   = (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF};
-    result->Font    = Font_Load(font_path);
-    result->DC6     = DC6_Load(dc6_path);
-    result->Palette = Palette_Get(palette_name);
+    result->color      = (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF};
+    result->Font       = Font_Load(font_path);
+    result->DC6        = DC6_Load(dc6_path);
+    result->Palette    = Palette_Get(palette_name);
+    result->sharp_font = SharpFont_Find(font_path);
 
     return result;
 }
@@ -44,6 +58,8 @@ void Label_Destroy(Label **label) {
     if ((*label)->texture != NULL) {
         SDL_DestroyTexture((*label)->texture);
     }
+
+    Label__DestroySharp(*label);
 
     if ((*label)->text != NULL) {
         free((*label)->text);
@@ -70,6 +86,7 @@ void Label_SetText(Label *label, const char *text) {
         label->texture = NULL;
     }
 
+    Label__DestroySharp(label);
     free(label->text);
     label->text   = NULL;
     label->width  = 0;
@@ -149,13 +166,69 @@ void Label_SetText(Label *label, const char *text) {
     Label__UpdateOffsets(label);
 }
 
-void Label_Draw(const Label *Label, int x, int y) {
-    if (Label->texture == NULL) {
+// Finds out what the text looks like, so that the sharp one takes its place
+static TextStyle Label__GetStyle(const Label *label) {
+    TextStyle result = {.width = label->width, .height = label->height};
+    uint16_t  frame;
+    uint32_t  width;
+    uint32_t  height;
+    int       top     = -1;
+    int       bottom  = -1;
+    uint32_t  sums[3] = {0, 0, 0};
+    uint32_t  count   = 0;
+    Font_GetGlyphMetrics(label->Font, 'H', &frame, NULL, NULL);
+    DC6_GetFrameSize(label->DC6, frame, &width, &height);
+    const uint8_t *pixels = DC6_GetFramePixelData(label->DC6, frame);
+    // Letters are darker at their edges, take the colors of the brighter half
+    uint32_t brightest = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t i = 0; i < width * height; i++) {
+            const uint32_t color = pixels[i] == 0 ? 0 : label->Palette->entries[pixels[i]];
+            const uint32_t light = (color >> 24) + ((color >> 16) & 0xFF) + ((color >> 8) & 0xFF);
+            if (pixels[i] == 0) {
+                continue;
+            }
+            if (pass == 0) {
+                brightest = light > brightest ? light : brightest;
+                top       = top < 0 ? (int)(i / width) : top;
+                bottom    = (int)(i / width);
+            } else if (light * 2 >= brightest) {
+                for (int channel = 0; channel < 3; channel++) {
+                    sums[channel] += (color >> (24 - (channel * 8))) & 0xFF;
+                }
+                count++;
+            }
+        }
+    }
+    if (count > 0) {
+        result.capital_height = (float)(bottom - top + 1);
+        result.baseline       = (float)(bottom + 1);
+        result.color =
+            (SDL_Color){(uint8_t)(sums[0] / count), (uint8_t)(sums[1] / count), (uint8_t)(sums[2] / count), 0xFF};
+    }
+    return result;
+}
+
+void Label_Draw(Label *label, int x, int y) {
+    if (label->texture == NULL) {
         return;
     }
-
-    const SDL_Rect dest = {x + Label->offset_x, y + Label->offset_y, Label->width, Label->height};
-    SDL_RenderCopy(sdl_renderer, Label->texture, NULL, &dest);
+    const float scale = Screen_GetScale();
+    if (scale > 1 && label->sharp_font != NULL && label->sharp_scale != scale) {
+        Label__DestroySharp(label);
+        const TextStyle style = Label__GetStyle(label);
+        label->sharp_texture  = SharpFont_Render(label->sharp_font, label->text, &style, scale);
+        label->sharp_scale    = scale;
+        Label__ApplyColor(label);
+    }
+    if (scale > 1 && label->sharp_texture != NULL) {
+        const SDL_FRect area = {(float)(x + label->offset_x), (float)(y + label->offset_y), (float)label->width,
+                                (float)label->height};
+        Screen_DrawSharp(label->sharp_texture, NULL, &area);
+        return;
+    }
+    const SDL_Rect dest = {x + label->offset_x, y + label->offset_y, label->width, label->height};
+    SDL_RenderCopy(sdl_renderer, label->texture, NULL, &dest);
 }
 
 int Label_GetWidth(const Label *Label) { return Label->width; }
@@ -170,6 +243,10 @@ void Label_SetColor(Label *label, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
 void Label__ApplyColor(const Label *label) {
     SDL_SetTextureColorMod(label->texture, label->color.r, label->color.g, label->color.b);
     SDL_SetTextureAlphaMod(label->texture, label->color.a);
+    if (label->sharp_texture != NULL) {
+        SDL_SetTextureColorMod(label->sharp_texture, label->color.r, label->color.g, label->color.b);
+        SDL_SetTextureAlphaMod(label->sharp_texture, label->color.a);
+    }
 }
 
 void Label_SetAlignment(Label *label, label_align_t horizontal, label_align_t vertical) {

@@ -1,4 +1,5 @@
 #include "Monsters.h"
+#include "../audio/GameSound.h"
 #include "../common/FileManager.h"
 #include "../common/Flight.h"
 #include "../common/GameText.h"
@@ -34,6 +35,16 @@
 #define WANDER_RADIUS   4
 #define UNIQUE_ATTEMPTS 200
 #define PUSH_STEP       0.25
+#define MAX_SHOTS       16
+
+// What shamans do, our own approximation
+#define MIN_FOLLOWERS  4
+#define MAX_FOLLOWERS  7
+#define SPELL_DISTANCE 14
+#define KEEP_DISTANCE  9 // They come no closer to the hero
+#define RAISE_DISTANCE 12
+#define SPELL_PAUSE    1800 // Milliseconds
+#define SPELL_DAMAGE   2    // As often as with the staff
 
 // How much stronger unique monsters and their companions are, our own approximation
 #define UNIQUE_LEVELS     3
@@ -56,7 +67,8 @@ typedef struct MonsterKind {
     int        experience;
     double     walk_speed; // Subtiles per second
     double     run_speed;
-    bool       coward; // Runs away when a friend dies
+    bool       coward; // Runs away when a friend dies, and is raised by shamans
+    bool       shaman;
     bool       unique;
     bool       undead;
     int        resistances[ELEMENT_COUNT];
@@ -89,18 +101,25 @@ typedef struct Monster {
     uint32_t           curse_time;
     Curse              curse;
     int                curse_percent;
-    bool               used; // There is nothing left of the corpse
+    bool               used;    // There is nothing left of the corpse
+    bool               raised;  // By a shaman
+    int                raising; // The dead monster a shaman is raising, or NOBODY
+    bool               casting; // The attack is a spell
 } Monster;
 
 struct Monsters {
     const LevelMap *map;
     MonsterKind     kinds[MAX_KINDS];
     int             kind_count;
+    int             follower_kinds; // The last kinds only follow others
     Monster        *monsters;
     size_t          count;
     uint32_t        random;
     double          hero_x; // At the last update
     double          hero_y;
+    MonsterShot     shots[MAX_SHOTS];
+    int             shot_count;
+    GameSound       raise_sound;
 };
 
 static DataTable *Monsters__LoadTable(const char *path) {
@@ -164,6 +183,7 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
     kind->walk_speed = SDL_max(DataTable_GetInt(table, row, "Velocity"), 1);
     kind->run_speed  = SDL_max(DataTable_GetInt(table, row, "Run"), 1);
     kind->coward     = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
+    kind->shaman     = strcmp(DataTable_GetString(table, row, "Type"), "FallenShaman") == 0;
     kind->undead     = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
     for (int i = 0; i < ELEMENT_COUNT; i++) {
         kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
@@ -184,7 +204,7 @@ static bool Monsters__IsFarFromTown(const LevelMap *map, int x, int y) {
 
 static void Monsters__Add(Monsters *monsters, const MonsterKind *kind, PathPoint cell) {
     Monster *monster = &monsters->monsters[monsters->count++];
-    *monster         = (Monster){.kind = kind, .home = cell};
+    *monster         = (Monster){.kind = kind, .home = cell, .raising = NOBODY};
     Walker_Place(&monster->walker, cell);
     monster->max_life   = Monsters__Random(monsters, kind->min_life, kind->max_life);
     monster->life       = monster->max_life;
@@ -228,9 +248,18 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
             !Monsters__IsFarFromTown(monsters->map, center.x, center.y)) {
             continue;
         }
-        const MonsterKind *kind = &monsters->kinds[Monsters__Random(monsters, 0, monsters->kind_count - 1)];
-        const int          size = Monsters__Random(monsters, kind->min_group, kind->max_group);
-        Monsters__AddGroup(monsters, kind, kind, size, center, &grid, reachable);
+        const MonsterKind *kind =
+            &monsters->kinds[Monsters__Random(monsters, 0, monsters->kind_count - monsters->follower_kinds - 1)];
+        const MonsterKind *others = kind;
+        int                size   = Monsters__Random(monsters, kind->min_group, kind->max_group);
+        for (int k = 0; kind->shaman && k < monsters->kind_count; k++) {
+            if (monsters->kinds[k].coward) {
+                others = &monsters->kinds[k];
+                size   = 1 + Monsters__Random(monsters, MIN_FOLLOWERS, MAX_FOLLOWERS);
+                break;
+            }
+        }
+        Monsters__AddGroup(monsters, kind, others, size, center, &grid, reachable);
         groups++;
     }
     free(reachable);
@@ -254,6 +283,20 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
         Monsters__LoadKind(result, table, DataTable_GetInt(levels, level, column), palette_name);
     }
     const int density = DataTable_GetInt(levels, level, "MonDen");
+    bool      shaman  = false;
+    bool      fallen  = false;
+    for (int i = 0; i < result->kind_count; i++) {
+        shaman |= result->kinds[i].shaman;
+        fallen |= result->kinds[i].coward;
+    }
+    if (shaman && !fallen) {
+        const int row = DataTable_FindRowByText(table, "Type", "Fallen"); // The weakest ones come first
+        Monsters__LoadKind(result, table, DataTable_GetInt(table, row, "PopulateId"), palette_name);
+        result->follower_kinds = 1;
+    }
+    DataTable *sounds   = GameSound_LoadTable();
+    result->raise_sound = GameSound_Find(sounds, "ESOUND_FALLENSHAMAN_RESURRECT");
+    DataTable_Destroy(&sounds);
     DataTable_Destroy(&table);
     DataTable_Destroy(&levels);
     if (result->kind_count > 0) {
@@ -385,6 +428,74 @@ static bool Monsters__IsCrowded(const Monsters *monsters, const Monster *monster
     return false;
 }
 
+// Finds a dead friend that a shaman can raise
+static int Monsters__FindFallen(const Monsters *monsters, const Monster *shaman) {
+    int    result   = NOBODY;
+    double shortest = RAISE_DISTANCE;
+    for (int i = 0; i < (int)monsters->count; i++) {
+        const Monster *monster  = &monsters->monsters[i];
+        const double   distance = Monsters__GetDistance(monster, shaman->walker.x, shaman->walker.y);
+        if (monster->kind->coward && monster->state == MONSTER_STATE_DEAD && !monster->used && distance < shortest) {
+            result   = i;
+            shortest = distance;
+        }
+    }
+    return result;
+}
+
+static void Monsters__Raise(Monsters *monsters, int index) {
+    Monster *monster = index == NOBODY ? NULL : &monsters->monsters[index];
+    if (monster == NULL || monster->state != MONSTER_STATE_DEAD || monster->used) {
+        return; // Somebody else was faster
+    }
+    monster->life       = monster->max_life;
+    monster->raised     = true;
+    monster->flee_time  = 0;
+    monster->stun_time  = 0;
+    monster->chill_time = 0;
+    monster->curse      = CURSE_NONE;
+    Character_SetMode(monster->character, CHARACTER_MODE_NEUTRAL);
+    Monsters__SetState(monster, MONSTER_STATE_CHASE);
+    GameSound_Play(&monsters->raise_sound);
+}
+
+static void Monsters__Shoot(Monsters *monsters, const Monster *monster) {
+    const Fighter *fighter = &monster->kind->fighter;
+    int            damage  = Monsters__Random(monsters, fighter->min_damage, fighter->max_damage) * SPELL_DAMAGE;
+    if (monster->curse == CURSE_WEAKEN) {
+        damage = damage * (100 - monster->curse_percent) / 100;
+    }
+    if (monsters->shot_count < MAX_SHOTS) {
+        monsters->shots[monsters->shot_count++] =
+            (MonsterShot){monster->walker.x, monster->walker.y, monsters->hero_x - monster->walker.x,
+                          monsters->hero_y - monster->walker.y, SDL_max(damage, 1)};
+    }
+}
+
+// Raising friends is more important than the hero. Returns false if there is nothing to do.
+static bool Monsters__StartSpell(Monsters *monsters, Monster *monster) {
+    const PathGrid cover    = LevelMap_GetCover(monsters->map);
+    const double   distance = Monsters__GetDistance(monster, monsters->hero_x, monsters->hero_y);
+    if (!monster->kind->shaman || monster->attack_time > 0 || distance > LOSE_DISTANCE) {
+        return false;
+    }
+    const PathPoint hero = {(int)floor(monsters->hero_x), (int)floor(monsters->hero_y)};
+    double          x    = monsters->hero_x;
+    double          y    = monsters->hero_y;
+    monster->raising     = Monsters__FindFallen(monsters, monster);
+    if (monster->raising != NOBODY) {
+        x = monsters->monsters[monster->raising].walker.x;
+        y = monsters->monsters[monster->raising].walker.y;
+    } else if (distance > SPELL_DISTANCE || !Walker_IsWayFree(&monster->walker, &cover, hero)) {
+        return false;
+    }
+    Monsters__SetState(monster, MONSTER_STATE_ATTACK);
+    monster->casting = true;
+    Character_LookAt(monster->character, x - monster->walker.x, y - monster->walker.y);
+    Character_Play(monster->character, CHARACTER_MODE_CAST);
+    return true;
+}
+
 static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid *grid, bool has_hero, double hero_x,
                             double hero_y) {
     const double distance = Monsters__GetDistance(monster, hero_x, hero_y);
@@ -399,6 +510,11 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
     }
     if (has_hero && distance < (monster->state == MONSTER_STATE_CHASE ? LOSE_DISTANCE : SIGHT_DISTANCE)) {
         monster->state = MONSTER_STATE_CHASE;
+        if (monster->kind->shaman && distance < KEEP_DISTANCE) {
+            Walker_Stop(&monster->walker);
+            monster->think_time = THINK_TIME;
+            return;
+        }
         // Do not all go to the same place
         Monsters__GoNear(monsters, monster, grid, hero_x, hero_y, distance > ATTACK_DISTANCE ? 1 : 0);
         monster->think_time = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
@@ -492,6 +608,21 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         }
         break;
     case MONSTER_STATE_ATTACK:
+        if (monster->casting) {
+            if (Character_TakeAction(monster->character)) {
+                if (monster->raising != NOBODY) {
+                    Monsters__Raise(monsters, monster->raising);
+                } else if (hero != NULL) {
+                    Monsters__Shoot(monsters, monster);
+                }
+            }
+            if (Character_IsFinished(monster->character)) {
+                monster->casting     = false;
+                monster->attack_time = SPELL_PAUSE + (uint32_t)Monsters__Random(monsters, 0, SPELL_PAUSE);
+                Monsters__SetState(monster, MONSTER_STATE_CHASE);
+            }
+            break;
+        }
         // The hero may have stepped back in the meantime
         if (Character_TakeAction(monster->character) && hero != NULL && distance <= ATTACK_DISTANCE + 1) {
             result = Combat_Strike(&monster->kind->fighter, hero, &monsters->random);
@@ -507,6 +638,9 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
     default:
         if (monster->state == MONSTER_STATE_FLEE && monster->flee_time == 0) {
             Monsters__SetState(monster, MONSTER_STATE_IDLE);
+        }
+        if (monster->state == MONSTER_STATE_CHASE && hero != NULL && Monsters__StartSpell(monsters, monster)) {
+            break;
         }
         if (monster->state != MONSTER_STATE_FLEE && hero != NULL && distance <= ATTACK_DISTANCE &&
             Walker_IsWayFree(&monster->walker, grid, (PathPoint){(int)floor(hero_x), (int)floor(hero_y)})) {
@@ -534,6 +668,7 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
     int            result = 0;
     monsters->hero_x      = hero_x;
     monsters->hero_y      = hero_y;
+    monsters->shot_count  = 0;
     for (size_t i = 0; i < monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__GetDistance(monster, hero_x, hero_y) < ACTIVE_DISTANCE) {
@@ -541,6 +676,14 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
         }
     }
     return result;
+}
+
+bool Monsters_TakeShot(Monsters *monsters, MonsterShot *shot) {
+    if (monsters->shot_count == 0) {
+        return false;
+    }
+    *shot = monsters->shots[--monsters->shot_count];
+    return true;
 }
 
 // Throws a monster away from the hero until something is in the way
@@ -557,7 +700,8 @@ static void Monsters__Push(const Monsters *monsters, Monster *monster, double di
 }
 
 static void Monsters__Kill(Monsters *monsters, Monster *monster) {
-    monster->life = 0;
+    monster->life    = 0;
+    monster->casting = false;
     Monsters__SetState(monster, MONSTER_STATE_DYING);
     Character_Play(monster->character, CHARACTER_MODE_DEATH);
     for (size_t i = 0; monster->kind->coward && i < monsters->count; i++) {
@@ -600,6 +744,7 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         Monsters__Push(monsters, monster, hit->push);
     }
     if (Combat_IsStaggering((int)result, monster->max_life)) {
+        monster->casting = false;
         Monsters__SetState(monster, MONSTER_STATE_HIT);
         Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
     } else if (monster->state == MONSTER_STATE_IDLE) {
@@ -647,6 +792,7 @@ void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__IsInside(monsters, i, &circle) && !monster->kind->unique) {
             monster->flee_time = (uint32_t)milliseconds;
+            monster->casting   = false;
             Monsters__SetState(monster, MONSTER_STATE_FLEE);
         }
     }
@@ -737,6 +883,8 @@ int Monsters_FindNear(const Monsters *monsters, double x, double y, double radiu
 }
 
 const char *Monsters_GetName(const Monsters *monsters, int index) { return monsters->monsters[index].kind->name; }
+
+bool Monsters_WasRaised(const Monsters *monsters, int index) { return monsters->monsters[index].raised; }
 
 bool Monsters_IsUnique(const Monsters *monsters, int index) { return monsters->monsters[index].kind->unique; }
 

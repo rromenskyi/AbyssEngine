@@ -57,6 +57,7 @@ typedef struct Missile {
     double      age;    // Milliseconds
     unsigned    volley; // Shared by those that were shot together
     bool        harmless;
+    int         hero_damage; // Zero unless it flies at the hero
     Hit         hit;
     int         struck[MAX_STRUCK]; // The monsters it already met
     int         struck_count;
@@ -121,6 +122,8 @@ static const struct {
     [MISSILE_TEETH_EXPLOSION]  = {"TeethExplode",          NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
     [MISSILE_CORPSE_EXPLOSION] = {"CorpseExplosion",       "ESOUND_NECROMANCER_CORPSEEXP_%d",  6, NO_MISSILE,               0, NO_MISSILE,
                              false                                                                                                                  },
+    [MISSILE_SHAMAN_FIRE] = {"ShaFire1",              "ESOUND_MONSTER_FIREBALL",          1, MISSILE_SHAMAN_EXPLOSION, 0, NO_MISSILE,          false},
+    [MISSILE_SHAMAN_EXPLOSION] = {"ShamanExp",             NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
 };
 
 static void Missiles__LoadSounds(GameSound *sounds, const DataTable *table, const char *format, int count) {
@@ -232,6 +235,29 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
         }
     }
     Missiles__PlayShot(missiles, kind);
+}
+
+void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
+    const size_t index = missiles->count;
+    Missiles_Shoot(missiles, MISSILE_SHAMAN_FIRE, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);
+    if (missiles->count > index) {
+        missiles->missiles[index].hero_damage = shot->damage;
+    }
+}
+
+int Missiles_HitHero(Missiles *missiles, double x, double y) {
+    int result = 0;
+    for (size_t i = 0; i < missiles->count;) {
+        const Missile missile = missiles->missiles[i];
+        if (missile.hero_damage == 0 || hypot(missile.flight.x - x, missile.flight.y - y) > HIT_RADIUS) {
+            i++;
+            continue;
+        }
+        result                += missile.hero_damage;
+        missiles->missiles[i]  = missiles->missiles[--missiles->count];
+        Missiles_Shoot(missiles, MISSILE_SHAMAN_EXPLOSION, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
+    }
+    return result;
 }
 
 static bool Missiles__WasStruck(const Missile *missile, int monster) {

@@ -6,6 +6,8 @@
 #include "common/Logging.h"
 #include "drawing/Cursor.h"
 #include "drawing/Label.h"
+#include "drawing/Screen.h"
+#include "drawing/SharpFont.h"
 #include "managers/AudioManager.h"
 #include "managers/InputManager.h"
 #include "managers/VideoManager.h"
@@ -19,18 +21,6 @@
 
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
-
-// Everything is drawn at the original size first. Scaling the finished picture instead of its parts leaves no seams.
-static SDL_Texture *CreateFrame(void) {
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetSmoothing() ? "linear" : "nearest");
-    SDL_Texture *result = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
-                                            SCREEN_WIDTH, SCREEN_HEIGHT);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
-    if (result == NULL) {
-        LOG_WARN("The picture cannot be smoothed: %s", SDL_GetError());
-    }
-    return result;
-}
 
 int main(int argc, char **argv) {
     Log_SetLevel(LOG_LEVEL_EVERYTHING);
@@ -98,7 +88,7 @@ int main(int argc, char **argv) {
 
     SDL_RenderSetLogicalSize(sdl_renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
     Cursor_HideSystemCursor();
-    SDL_Texture *frame = CreateFrame();
+    Screen_CreateSingleton();
 
     if (AbyssConfiguration_GetFullScreen()) {
         SDL_SetWindowFullscreen(sdl_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -169,19 +159,14 @@ int main(int argc, char **argv) {
         AudioManager_Update();
         Cursor_Update();
 
-        SDL_SetRenderTarget(sdl_renderer, frame); // The window itself if there is no frame
-        SDL_RenderClear(sdl_renderer);
+        Screen_Begin();
         if (VideoManager_IsPlayingVideo()) {
             VideoManager_Render();
         } else {
             Scene_RenderCurrentScene();
             Cursor_Draw();
         }
-        if (frame != NULL) {
-            SDL_SetRenderTarget(sdl_renderer, NULL);
-            SDL_RenderClear(sdl_renderer);
-            SDL_RenderCopy(sdl_renderer, frame, NULL, NULL);
-        }
+        Screen_End();
         SDL_RenderPresent(sdl_renderer);
     }
 
@@ -196,9 +181,8 @@ int main(int argc, char **argv) {
     GameText_DestroySingleton();
     FileManager_DestroySingleton();
 
-    if (frame != NULL) {
-        SDL_DestroyTexture(frame);
-    }
+    SharpFont_DestroyAll();
+    Screen_DestroySingleton();
     SDL_DestroyRenderer(sdl_renderer);
     SDL_DestroyWindow(sdl_window);
     SDL_Quit();

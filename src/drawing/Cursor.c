@@ -1,7 +1,13 @@
 #include "Cursor.h"
 
+#include "../common/AbyssConfiguration.h"
+#include "../common/FileManager.h"
 #include "../common/Globals.h"
+#include "../common/Logging.h"
+#include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
+#include "../util/PngImage.h"
+#include "Screen.h"
 #include "Sprite.h"
 #ifdef __APPLE__
 #include <CoreGraphics/CoreGraphics.h>
@@ -17,16 +23,66 @@ bool            cursor_visible;
 
 static SDL_Cursor *blank_cursor;
 
+static SDL_Texture *sharp_texture; // NULL if there is none
+static int          sharp_size;    // Of a frame
+static float        sharp_ink;     // Its width without the empty border
+
+// The width of the first frame without its empty border
+static float Cursor__MeasureInk(const uint8_t *pixels, int width, int size) {
+    int left  = size;
+    int right = 0;
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            if (pixels[(((y * width) + x) * 4) + 3] > 0x40) {
+                left  = SDL_min(left, x);
+                right = SDL_max(right, x + 1);
+            }
+        }
+    }
+    return (float)SDL_max(right - left, 1);
+}
+
+static void Cursor__LoadSharp(void) {
+    size_t   size   = 0;
+    int      width  = 0;
+    int      height = 0;
+    uint8_t *data   = FileManager_FileExists(SHARP_CURSOR) ? FileManager_ReadFile(SHARP_CURSOR, &size) : NULL;
+    uint8_t *pixels = PngImage_Decode(data, size, &width, &height);
+    free(data);
+    if (pixels == NULL || width < height) {
+        free(pixels);
+        return;
+    }
+    // Only the first frame is needed
+    sharp_size = height;
+    sharp_ink  = Cursor__MeasureInk(pixels, width, height);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    sharp_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, height, height);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
+    if (sharp_texture == NULL) {
+        LOG_WARN("The sharp cursor cannot be used: %s", SDL_GetError());
+    } else {
+        SDL_UpdateTexture(sharp_texture, NULL, pixels, width * 4);
+        SDL_SetTextureBlendMode(sharp_texture, SDL_BLENDMODE_BLEND);
+    }
+    free(pixels);
+}
+
 void Cursor_CreateSingleton(void) {
     cursor_sprite  = Sprite_Create(CURSOR_DEFAULT, PALETTE_UNITS);
     cursor_visible = true;
     Cursor_SetType(CURSOR_STANDARD);
 
     Sprite_SetBlendMode(cursor_sprite, SDL_BLENDMODE_BLEND);
+    Cursor__LoadSharp();
 }
 
 void Cursor_Destroy(void) {
     Sprite_Destroy(&cursor_sprite);
+    if (sharp_texture != NULL) {
+        SDL_DestroyTexture(sharp_texture);
+        sharp_texture = NULL;
+    }
     if (blank_cursor != NULL) {
         SDL_FreeCursor(blank_cursor);
         blank_cursor = NULL;
@@ -71,6 +127,15 @@ void Cursor_Draw(void) {
     int mouse_y;
     InputManager_GetMousePosition(&mouse_x, &mouse_y);
 
+    if (sharp_texture != NULL && Screen_GetScale() > 1) {
+        int width;
+        int height;
+        Sprite_GetFrameSize(cursor_sprite, cursor_sprite_type, &width, &height);
+        const float     size = (float)sharp_size * (float)width / sharp_ink;
+        const SDL_FRect area = {(float)mouse_x, (float)mouse_y, size, size};
+        Screen_DrawSharp(sharp_texture, NULL, &area);
+        return;
+    }
     Sprite_Draw(cursor_sprite, cursor_sprite_type, mouse_x, mouse_y + 2);
 }
 

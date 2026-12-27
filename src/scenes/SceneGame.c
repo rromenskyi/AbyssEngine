@@ -29,29 +29,31 @@
 #include <string.h>
 #include <time.h>
 
-#define VIEW_WIDTH  800
-#define VIEW_HEIGHT 600
-#define WALK_SPEED  7 // Subtiles per second
-#define RUN_SPEED   11
-#define STASH_RANGE 3 // Subtiles
-#define WARP_RANGE  3
-#define WARP_LIMIT  10  // The way may end a bit earlier
-#define MIN_REGION  500 // Smaller places without a way out are not entered
-#define SHOT_RANGE  25
-#define SWING_REACH 1.5
-#define LOOT_RANGE  2
-#define GOLD_CODE   "gld"
-#define HIT_RANGE   2.6
-#define FEW_LEFT    5 // From this number on every kill in the Den of Evil is announced
-#define DEN_UNIQUE  "Corpsefire"
+#define VIEW_WIDTH   800
+#define VIEW_HEIGHT  600
+#define WALK_SPEED   7 // Subtiles per second
+#define RUN_SPEED    11
+#define STASH_RANGE  3 // Subtiles
+#define WARP_RANGE   3
+#define WARP_LIMIT   10  // The way may end a bit earlier
+#define MIN_REGION   500 // Smaller places without a way out are not entered
+#define SHOT_RANGE   25
+#define SWING_REACH  1.5
+#define LOOT_RANGE   2
+#define MAX_PLATES   64
+#define PLATE_HEIGHT 17
+#define GOLD_CODE    "gld"
+#define HIT_RANGE    2.6
+#define FEW_LEFT     5 // From this number on every kill in the Den of Evil is announced
+#define DEN_UNIQUE   "Corpsefire"
 
 #define PORTAL_RANGE    2 // Subtiles
 #define PORTAL_DISTANCE 4 // Between a new portal and the hero
 #define PORTAL_TOKEN    "tp"
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
-#define PORTAL_SOUND    "player_townportal_cast"
-#define TRAVEL_SOUND    "player_townportal_enter"
+#define PORTAL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_CAST"
+#define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
 #define HELP_TEXT       "I: inventory. S: skills. Q: quests. Tab: map. R: run. 1-4: potions"
 
@@ -66,6 +68,12 @@ typedef struct Area {
     Monsters   *monsters;
     Loot       *loot;
 } Area;
+
+// The name of something on the ground
+typedef struct NamePlate {
+    SDL_Rect area; // On the screen
+    int      loot;
+} NamePlate;
 
 typedef struct SceneGame {
     Area           areas[AREA_COUNT];
@@ -100,7 +108,9 @@ typedef struct SceneGame {
     Label         *name_label;
     Label         *foe_label;
     Label         *loot_label;
-    int            found;     // The loot below the mouse, or NO_LOOT
+    int            found; // The loot below the mouse, or NO_LOOT
+    NamePlate      plates[MAX_PLATES];
+    int            plate_count;
     int            wanted;    // The loot the hero is walking to, or NO_LOOT
     int            foe;       // The monster below the mouse, or NOBODY
     int            named_foe; // The monster the label is for, or NOBODY
@@ -390,7 +400,25 @@ static void Game__DrawFoe(const SceneGame *scene) {
     Label_Draw(scene->foe_label, VIEW_WIDTH / 2, back.y + 2);
 }
 
-static void Game__DrawLootName(const SceneGame *scene, int index, int camera_x, int camera_y) {
+// Alt shows the names of everything on the ground
+static bool Game__ShowsNames(void) {
+    return InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT) ||
+           (SDL_GetModState() & KMOD_ALT) != 0;
+}
+
+// Moves a name up until it does not cover any of the others
+static void Game__PlaceName(const SceneGame *scene, SDL_Rect *area) {
+    for (int i = 0; i < scene->plate_count;) {
+        if (SDL_HasIntersection(area, &scene->plates[i].area)) {
+            area->y = scene->plates[i].area.y - area->h - 1;
+            i       = 0;
+        } else {
+            i++;
+        }
+    }
+}
+
+static void Game__DrawLootName(SceneGame *scene, int index, int camera_x, int camera_y) {
     const PathPoint cell = Loot_GetCell(scene->loot, index);
     const ItemKind *kind = Loot_GetKind(scene->loot, index);
     double          x;
@@ -399,7 +427,7 @@ static void Game__DrawLootName(const SceneGame *scene, int index, int camera_x, 
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
     x -= camera_x;
     y -= camera_y;
-    if (x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT) {
+    if (x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT || scene->plate_count >= MAX_PLATES) {
         return;
     }
     if (strcmp(kind->code, GOLD_CODE) == 0) {
@@ -408,18 +436,38 @@ static void Game__DrawLootName(const SceneGame *scene, int index, int camera_x, 
         snprintf(text, sizeof(text), "%s", kind->name);
     }
     Label_SetText(scene->loot_label, text);
-    Label_Draw(scene->loot_label, (int)x, (int)y - 30);
+    const int width = Label_GetWidth(scene->loot_label) + 8;
+    SDL_Rect  area  = {(int)x - (width / 2), (int)y - 30 - PLATE_HEIGHT, width, PLATE_HEIGHT};
+    Game__PlaceName(scene, &area);
+    scene->plates[scene->plate_count++] = (NamePlate){area, index};
+    SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, index == scene->found ? 0x60 : 0, 0xA0);
+    SDL_RenderFillRect(sdl_renderer, &area);
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+    Label_Draw(scene->loot_label, (int)x, area.y + area.h - 1);
 }
 
-// All names are shown while Alt is held
-static void Game__DrawLootNames(const SceneGame *scene, int camera_x, int camera_y) {
-    const bool all = InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT);
+static void Game__DrawLootNames(SceneGame *scene, int camera_x, int camera_y) {
+    const bool all     = Game__ShowsNames();
+    scene->plate_count = 0;
     for (int i = 0; all && i < (int)Loot_GetCount(scene->loot); i++) {
         Game__DrawLootName(scene, i, camera_x, camera_y);
     }
     if (!all && scene->found != NO_LOOT) {
         Game__DrawLootName(scene, scene->found, camera_x, camera_y);
     }
+}
+
+// The names that were drawn last can be clicked, too
+static int Game__FindPlateAt(const SceneGame *scene, int x, int y) {
+    const SDL_Point point = {x, y};
+    for (int i = 0; Game__ShowsNames() && i < scene->plate_count; i++) {
+        if (SDL_PointInRect(&point, &scene->plates[i].area) &&
+            scene->plates[i].loot < (int)Loot_GetCount(scene->loot)) {
+            return scene->plates[i].loot;
+        }
+    }
+    return NO_LOOT;
 }
 
 static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camera_y) {
@@ -569,6 +617,11 @@ static void Game__UpdateHovered(SceneGame *scene) {
     }
     InputManager_GetMousePosition(&mouse_x, &mouse_y);
     Game__GetCamera(scene, &camera_x, &camera_y);
+    scene->found = Game__FindPlateAt(scene, mouse_x, mouse_y);
+    if (scene->found != NO_LOOT) {
+        scene->hovered = NOBODY;
+        return;
+    }
     scene->foe = Monsters_FindAt(scene->monsters, camera_x + mouse_x, camera_y + mouse_y);
     if (scene->foe != NOBODY) {
         scene->hovered = NOBODY;
@@ -956,6 +1009,10 @@ static void Game__OnKill(void *context, int monster) {
     SceneGame *scene = context;
     double     x;
     double     y;
+    if (Monsters_WasRaised(scene->monsters, monster)) {
+        Game__CountDenKill(scene);
+        return;
+    }
     Monsters_GetPosition(scene->monsters, monster, &x, &y);
     Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
                        Monsters_GetLevel(scene->monsters, monster), x, y);
@@ -1390,8 +1447,15 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     // Nobody is attacked in the town
     const bool    safe = scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN;
     const Fighter hero = GamePanels_GetFighter(scene->panels);
-    const int damage   = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    int         damage = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    MonsterShot shot;
+    while (Monsters_TakeShot(scene->monsters, &shot)) {
+        Missiles_ShootAtHero(scene->missiles, &shot);
+    }
     Missiles_Update(scene->missiles, step, scene->map, scene->monsters, Game__OnKill, scene);
+    if (!safe) {
+        damage += Missiles_HitHero(scene->missiles, scene->walker.x, scene->walker.y);
+    }
     Character_Update(scene->hero, scene->attacking ? step * (uint64_t)(100 + bonuses.attack_speed) / 100 : step);
     if (scene->dead) {
         if (Character_IsFinished(scene->hero)) {

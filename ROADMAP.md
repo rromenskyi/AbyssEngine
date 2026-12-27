@@ -41,7 +41,7 @@ Levels start to matter, and classes start to play differently.
 - [ ] Requirements of items
 - [x] Skill panel, skill points and skills on the left and right mouse button
 - [x] The first working skills of each class
-- [ ] Fallen shamans that cast and raise the dead
+- [x] Fallen shamans that cast and raise the dead
 - [ ] Thrown weapons, and two weapons for barbarians and assassins
 
 **Done when** two heroes of different classes, built differently, fight differently.

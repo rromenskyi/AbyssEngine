@@ -254,6 +254,23 @@ uint32_t MpqStream__Copy(MpqStream *mpq_stream, void *buffer, uint32_t offset, u
     return bytes_to_copy;
 }
 
+static void *MpqStream__Explode(void *data, uint32_t size, uint32_t expected_length) {
+    char          *work_buffer = calloc(1, 15000);
+    char          *result      = calloc(1, (size_t)expected_length + 1);
+    struct pk_info pk_info     = {.buff_in = data, .to_read = size, .buff_out = result, .to_write = expected_length};
+    FAIL_IF_NULL(work_buffer);
+    FAIL_IF_NULL(result);
+    const unsigned int error = explode(explode_read, explode_write, work_buffer, &pk_info);
+    if (error != CMP_NO_ERROR) {
+        LOG_FATAL("Failed to decompress using PkWare Explode: %u.", error);
+    }
+    if (pk_info.out_pos != expected_length) {
+        LOG_FATAL("Decompression failed. Expected %u bytes but got %u instead!", expected_length, pk_info.out_pos);
+    }
+    free(work_buffer);
+    return result;
+}
+
 void *MpqStream__LoadBlock(MpqStream *mpq_stream, uint32_t block_index, uint32_t expected_length) {
     assert(mpq_stream != NULL);
     assert(expected_length > 0);
@@ -299,7 +316,10 @@ void *MpqStream__LoadBlock(MpqStream *mpq_stream, uint32_t block_index, uint32_t
     }
 
     if ((mpq_stream->block->flags & FILE_FLAG_IMPLODE) && (to_read != expected_length)) {
-        LOG_FATAL("TODO: PK decompress");
+        void *result = MpqStream__Explode(data, to_read, expected_length);
+        free(data);
+        MPQ_ReleaseFileHandle(mpq_stream->mpq);
+        return result;
     }
 
     MPQ_ReleaseFileHandle(mpq_stream->mpq);
@@ -339,34 +359,9 @@ void *MpqStream__DecompressMulti(void *buffer, uint32_t to_read, uint32_t expect
         return out_buffer;
     }
     case COMPRESSION_TYPE_PKLIB_IMPLODE: {
-        void *out_buffer = malloc(expected_length + 1);
-        FAIL_IF_NULL(out_buffer);
-
-        struct pk_info pk_info;
-        memset(&pk_info, 0, sizeof(struct pk_info));
-        pk_info.buff_out = out_buffer;
-        pk_info.buff_in  = (char *)buffer + 1;
-        pk_info.to_read  = to_read - 1;
-        pk_info.to_write = expected_length;
-
-        char *work_buff = malloc(15000);
-        FAIL_IF_NULL(work_buff);
-
-        memset(work_buff, 0, 15000);
-        memset(out_buffer, 0, expected_length + 1);
-        const int pk_result = explode(explode_read, explode_write, work_buff, &pk_info);
-
-        if (pk_result != CMP_NO_ERROR) {
-            LOG_FATAL("Failed to decompress using PkWare Explode: %d.", pk_result);
-        }
-
-        if (pk_info.out_pos != expected_length) {
-            LOG_FATAL("Decompression failed. Expected %d bytes but got %d instead!", expected_length, pk_info.out_pos);
-        }
-
-        free(work_buff);
+        void *result = MpqStream__Explode((char *)buffer + 1, to_read - 1, expected_length);
         free(buffer);
-        return out_buffer;
+        return result;
     }
     case COMPRESSION_TYPE_HUFFMAN_THEN_ADPCM_MONO: {
         uint32_t huffman_buffer_size = 0;

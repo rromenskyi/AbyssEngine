@@ -6,5 +6,6 @@ target_sources(${PROJECT_NAME}
         Huffman.c Huffman.h
         Implode.c Implode.h
         Mutex.c Mutex.h
+        PngImage.c PngImage.h
         WavDecompress.c WavDecompress.h
 )

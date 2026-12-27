@@ -123,6 +123,11 @@
 #define PALETTE_UNITS      "units"
 
 // -- Fonts
+// From an archive with sharper images, which the user may add to the list in the configuration
+#define SHARP_FONT_TITLE  "/data/assets/fonts/ExocetBlizzardMedium.otf"
+#define SHARP_FONT_FORMAL "/data/assets/fonts/Formal436BT.ttf"
+#define SHARP_CURSOR      "/data/assets/textures/cursor/hand.png"
+
 #define FONTS_FONT6          "/data/local/FONT/%s/font6"
 #define FONTS_FONT8          "/data/local/FONT/%s/font8"
 #define FONTS_FONT16         "/data/local/FONT/%s/font16"

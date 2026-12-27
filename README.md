@@ -58,6 +58,10 @@ own copy of Diablo II with Lord of Destruction.
    open build-ninja/AbyssEngine.app --args --nointro
    ```
 
+Texts and the cursor are much sharper with the fonts and images of [D2GL](https://github.com/bayaraa/d2gl). If you have
+it, add its archive at the end of the list `[MPQs]` in `abyss.ini`. The path starts at `BasePath`, for example
+`../Diablo II HD/d2gl.mpq`.
+
 After changing the code, repeat `cmake --build build-ninja` and start the game again.
 
 ## Controls
@@ -74,7 +78,7 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 | `I` or `B`           | Inventory                                                     |
 | `Q`                  | Quests                                                        |
 | `R`                  | Walk or run                                                   |
-| `Alt`                | Show the names of all items on the ground while held          |
+| `Alt`                | Show the names of all items on the ground while held, they can be clicked |
 | `Space`              | Close all panels                                              |
 | `Esc`                | Stop a speech, close a menu or panel, return to the town after death, or exit        |
 | Left `Alt` + `Enter` | Full screen                                                   |

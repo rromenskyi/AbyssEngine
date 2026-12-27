@@ -37,7 +37,10 @@ Working:
   and mana. The table in `src/common/Skills.c` lists the skills that work
 - The automap over the picture of the game, put together from the table and the images of the game files
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
-- Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
+- Smooth scaling of the finished 800x600 picture and sharpening (`Smoothing` and `Sharpness` in `abyss.ini`)
+- Texts and the cursor with all pixels of the window, if the user has an archive with outline fonts. `Screen.c` keeps
+  the order of everything that is drawn
+- Fallen shamans that shoot fire and raise the dead
 - Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
@@ -54,15 +57,16 @@ but not put into the stash. Found items are always plain, without magic properti
 when the game is left. The amount of gold in a pile is our own approximation. The number and the places of chests are
 our own choice as well; they may stand on the road, are never locked or trapped, open without a sound, and are full
 again in every new game. The other things that the object groups of a level ask for, like rocks, corpses and wells, are
-missing. Monsters come back with every new game and are never champions or random uniques. Monsters and thrown weapons
-only hit from close by. Fights are silent except for shots, as is everything but music, speech and falling items. Death
-costs nothing, levels only give skill points, and stamina is always full. About half of the skills are missing and
-cannot be learned, among them all summons, traps, shape shifting and martial arts. Skills other than missiles are
-silent. Buffs and auras are not shown on the hero, and auras only help the hero. The angles between missiles, the radius
-of rings, the speed at which mana comes back and what mana potions give are our own choice. What the automap has shown
-is forgotten when the game is left. The behavior of monsters, their numbers and the combat formulas in
-`src/common/Combat.c` are our own approximations. The character, message and menu buttons only say that they are not
-implemented.
+missing. Monsters come back with every new game and are never champions or random uniques. Monsters other than shamans,
+and thrown weapons, only hit from close by. How many followers shamans have, how often they cast and that raised
+monsters leave nothing is our own choice, as is the number of monsters for the density in the tables. Fights are silent
+except for shots, as is everything but music, speech and falling items. Death costs nothing, levels only give skill
+points, and stamina is always full. About half of the skills are missing and cannot be learned, among them all summons,
+traps, shape shifting and martial arts. Skills other than missiles are silent. Buffs and auras are not shown on the
+hero, and auras only help the hero. The angles between missiles, the radius of rings, the speed at which mana comes back
+and what mana potions give are our own choice. What the automap has shown is forgotten when the game is left. The
+behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own approximations. The
+character, message and menu buttons only say that they are not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
 and has to be written from observation. The numbers of the things on a map are not explained by the files either; the
@@ -96,6 +100,7 @@ The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something l
 | `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population, monsters, missiles and loot, dialogs and the list of quests |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
+| `external`      | Code of others: the font rasterizer `stb_truetype.h`, in the public domain |
 | `tests`         | Unit tests run by CTest                                       |
 | `content`       | Template `abyss.ini`                                          |
 
