@@ -93,6 +93,7 @@ typedef enum MissileKind {
     MISSILE_SHAMAN_EXPLOSION,
     MISSILE_ROGUE_ARROW, // These fly at the hero
     MISSILE_SKELETON_ARROW,
+    MISSILE_RAVEN_FIRE, // Of Blood Raven
     MISSILE_QUILL,
     MISSILE_POTION_EXPLOSION,
     MISSILE_GAS_CLOUD,

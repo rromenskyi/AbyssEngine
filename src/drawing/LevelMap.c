@@ -31,9 +31,12 @@
 #define WAY_COUNT          8       // Of a level in the table
 #define FIRST_WILD_WAY     5       // Entrances in the wilderness have special tiles with these numbers
 #define LAST_WILD_WAY      6
+#define GRAVEYARD_WAYS     2 // The first ones lead to the crypts
 #define NEXT_WAY           1
 #define DOWN_WAY           4
 #define MAX_WARPS          4
+#define BLOOD_RAVEN_ID     12 // Of characters in the layouts
+#define BONEBREAK_ID       35
 #define BLANK_MAIN_INDEX   30 // Floors with this index stand for solid rock and have no tile
 #define TREE_KINDS         13
 #define FLAG_BLOCK_WALK    0x01
@@ -319,7 +322,12 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 
 // The number of a special tile tells which way of the level begins there
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
-    const bool possible = map->cave ? number < WAY_COUNT : number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY;
+    bool possible = number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY;
+    if (map->cave) {
+        possible = number < WAY_COUNT;
+    } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
+        possible = number < GRAVEYARD_WAYS;
+    }
     return possible && map->ways[number].level > 0;
 }
 
@@ -336,14 +344,22 @@ static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const
             map->warps[map->warp_count++] = (Warp){center, &map->ways[wall->main_index]};
         }
     }
-    // Special tiles mark places like entrances and have no image of their own
-    if (!wall->present || wall->hidden || orientation == ORIENTATION_FLOOR || orientation == ORIENTATION_SPECIAL_1 ||
-        orientation == ORIENTATION_SPECIAL_2) {
+    // The stairs of crypts have two tiles of another kind, the first one is enough
+    if (wall->present && orientation == ORIENTATION_SPECIAL_2 && LevelMap_IsCrypt(map) && wall->sub_index == 0 &&
+        LevelMap__IsWay(map, wall->main_index) && map->warp_count < MAX_WARPS) {
+        map->warps[map->warp_count++] = (Warp){center, &map->ways[wall->main_index]};
+    }
+    if (!wall->present || wall->hidden || orientation == ORIENTATION_FLOOR) {
         return;
     }
 
-    MapTile *tile  = LevelMap__FindTile(map, source, orientation, wall, random);
-    map->missing  += tile == NULL;
+    // Special tiles mark places like entrances. Most of them have no image, but the stairs of crypts do
+    const bool special = orientation == ORIENTATION_SPECIAL_1 || orientation == ORIENTATION_SPECIAL_2;
+    MapTile   *tile    = LevelMap__FindTile(map, source, orientation, wall, random);
+    if (special && tile == NULL) {
+        return;
+    }
+    map->missing += tile == NULL;
     LevelMap__AddCollision(map, index, tile);
     if (orientation == ORIENTATION_ROOF) {
         cell->roofs[layer] = tile;
@@ -571,6 +587,16 @@ static void LevelMap__AllocateCells(LevelMap *map) {
     FAIL_IF_NULL(map->cover);
 }
 
+// Layouts tell where some of the unique monsters are
+static void LevelMap__FindInhabitant(LevelMap *map, uint32_t id) {
+    for (uint32_t i = 0; i < map->object_count; i++) {
+        const DS1Object *object = &map->objects[i];
+        if (object->type == DS1_OBJECT_CHARACTER && object->id == id) {
+            map->goal = (PathPoint){object->position.x, object->position.y};
+        }
+    }
+}
+
 // Takes the size and the ways from a generated wilderness
 static void LevelMap__UseWilderness(LevelMap *map, const Wilderness *wilderness) {
     map->width      = wilderness->right - wilderness->left;
@@ -684,11 +710,11 @@ static bool LevelMap__LoadWilderness(LevelMap *map, int level_id, const DataTabl
         int            level;
         WildernessPlan plan;
     } plans[] = {
-        {LEVEL_ID_COLD_PLAINS, {WILDERNESS_CAMP, true, true, true, 0xC01DU}             },
-        {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, 0x570E1U}          },
-        {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, 0xDA2CU}            },
-        {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, 0xB1ACU}          },
-        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, false, 0x7A30EU}}
+        {LEVEL_ID_COLD_PLAINS, {WILDERNESS_CAMP, true, true, true, true, 0xC01DU}              },
+        {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, false, 0x570E1U}          },
+        {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, false, 0xDA2CU}            },
+        {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, false, 0xB1ACU}          },
+        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, false, false, 0x7A30EU}}
     };
     size_t index = 0;
     while (index + 1 < sizeof(plans) / sizeof(plans[0]) && plans[index].level != level_id) {
@@ -701,7 +727,12 @@ static bool LevelMap__LoadWilderness(LevelMap *map, int level_id, const DataTabl
         return false;
     }
     Wilderness wilderness;
-    Wilderness_GenerateLevel(&wilderness, &plans[index].plan, LevelMap__GetTownSide(seed), seed);
+    const bool graveyard = level_id == LEVEL_ID_GRAVEYARD;
+    if (graveyard) {
+        Wilderness_GenerateGraveyard(&wilderness, LevelMap__GetTownSide(seed), seed);
+    } else {
+        Wilderness_GenerateLevel(&wilderness, &plans[index].plan, LevelMap__GetTownSide(seed), seed);
+    }
     map->level_id = level_id;
     LevelMap__LoadWays(map, levels, level);
     map->act       = 1;
@@ -711,7 +742,11 @@ static bool LevelMap__LoadWilderness(LevelMap *map, int level_id, const DataTabl
     if (!LevelMap__PlacePieces(map, presets, &wilderness, palette, seed)) {
         return false;
     }
-    map->start = plans[index].plan.back || map->warp_count == 0 ? LevelMap_GetArrival(map, 0) : map->warps[0].cell;
+    if (graveyard) {
+        LevelMap__FindInhabitant(map, BLOOD_RAVEN_ID);
+    }
+    map->start =
+        graveyard || plans[index].plan.back || map->warp_count == 0 ? LevelMap_GetArrival(map, 0) : map->warps[0].cell;
     const TileSource source = {&map->wilderness_tiles, WOODS_TILE_SETS, palette};
     if (DataTable_GetInt(levels, level, "Waypoint") < NO_WAYPOINT_NUMBER) {
         LevelMap__PlaceWaypoint(map, &source, wilderness.waypoint.x - wilderness.left,
@@ -742,7 +777,11 @@ static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *lev
     int       specials[CAVE_MAX_SPECIALS];
     int       count = 0;
     map->cave       = true;
+    map->level_id   = level_id;
     LevelMap__LoadWays(map, levels, level);
+    if (level_id == LEVEL_ID_CRYPT || level_id == LEVEL_ID_MAUSOLEUM) {
+        specials[count++] = level_id == LEVEL_ID_CRYPT ? CAVE_SPECIAL_BONEBREAK : CAVE_SPECIAL_TREASURE;
+    }
     if (level_id == LEVEL_ID_DEN_OF_EVIL || level_id == LEVEL_ID_CAVE_1) {
         specials[count++] = level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_SPECIAL_DEN : CAVE_SPECIAL_COLDCROW;
     }
@@ -753,20 +792,19 @@ static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *lev
         specials[count++] = CAVE_SPECIAL_DOWN;
     }
     // Other levels need other random numbers
-    Cave_Generate(&cave, level_id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)level_id), specials,
-                  count);
+    Cave_Generate(&cave, LevelMap_IsCrypt(map) ? CAVE_KIND_CRYPT : CAVE_KIND_CAVE,
+                  level_id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)level_id), specials, count);
     if (!LevelMap__LoadTileSets(&map->town_tiles, types, DataTable_GetInt(levels, level, "LevelType"), ALL_TILE_SETS)) {
         LOG_ERROR("The tiles of the caves cannot be loaded");
         return false;
     }
-    map->level_id  = level_id;
     map->act       = 1;
     map->town_name = strdup(DataTable_GetString(levels, level, "LevelName"));
-    map->width     = (cave.columns * CAVE_ROOM_SIZE) + 1;
-    map->height    = (cave.rows * CAVE_ROOM_SIZE) + 1;
+    map->width     = (cave.columns * cave.room_size) + 1;
+    map->height    = (cave.rows * cave.room_size) + 1;
     FAIL_IF_NULL(map->town_name);
     LevelMap__AllocateCells(map);
-    for (int i = 0; i < CAVE_ROOMS; i++) {
+    for (int i = 0; i < cave.room_count; i++) {
         const CaveRoom *room   = &cave.rooms[i];
         const int       row    = DataTable_FindRow(presets, "Def", room->preset);
         DS1            *layout = LevelMap__LoadLayout(presets, row, room->file);
@@ -774,8 +812,8 @@ static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *lev
             return false;
         }
         const TileSource source = {&map->town_tiles, (uint32_t)DataTable_GetInt(presets, row, "Dt1Mask"), palette};
-        LevelMap__PlaceLayout(map, &source, layout, room->column * CAVE_ROOM_SIZE, room->row * CAVE_ROOM_SIZE,
-                              CAVE_ROOM_SIZE + 1, CAVE_ROOM_SIZE + 1, seed);
+        LevelMap__PlaceLayout(map, &source, layout, room->column * cave.room_size, room->row * cave.room_size,
+                              cave.room_size + 1, cave.room_size + 1, seed);
         DS1_Destroy(&layout);
     }
     LevelMap__FillRock(map);
@@ -784,6 +822,7 @@ static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *lev
         return false;
     }
     map->start = map->warps[0].cell;
+    LevelMap__FindInhabitant(map, BONEBREAK_ID);
     return true;
 }
 
@@ -832,7 +871,8 @@ LevelMap *LevelMap_Create(const char *palette_name, int level_id, uint32_t seed)
         loaded = LevelMap__LoadAct1(result, levels, types, presets, palette, seed);
     } else if (DataTable_FindRow(presets, "LevelId", level_id) != DATA_TABLE_NOT_FOUND) {
         loaded = LevelMap__LoadPlace(result, level_id, levels, types, presets, palette, seed);
-    } else if (level_id >= LEVEL_ID_DEN_OF_EVIL && level_id <= LEVEL_ID_PIT_1) {
+    } else if ((level_id >= LEVEL_ID_DEN_OF_EVIL && level_id <= LEVEL_ID_PIT_1) || level_id == LEVEL_ID_CRYPT ||
+               level_id == LEVEL_ID_MAUSOLEUM) {
         loaded = LevelMap__LoadCave(result, level_id, levels, types, presets, palette, seed);
     } else {
         loaded = LevelMap__LoadWilderness(result, level_id, levels, types, presets, palette, seed);
@@ -909,6 +949,10 @@ int LevelMap_FindWarp(const LevelMap *map, int level_id) {
 }
 
 bool LevelMap_IsCave(const LevelMap *map) { return map->cave; }
+
+bool LevelMap_IsCrypt(const LevelMap *map) {
+    return map->level_id == LEVEL_ID_CRYPT || map->level_id == LEVEL_ID_MAUSOLEUM;
+}
 
 int LevelMap_GetPassAt(const LevelMap *map, double x, double y) {
     for (int i = 0; i < map->pass_count; i++) {

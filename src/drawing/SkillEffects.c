@@ -158,15 +158,18 @@ void SkillEffects_ShootForAlly(Missiles *missiles, const AllyShot *shot) {
         MissileKind kind;
         double      spread;
     } kinds[] = {
-        [SUMMON_SHOT_FIRE]      = {MISSILE_FIRE_BOLT,        0          },
-        [SUMMON_SHOT_COLD]      = {MISSILE_ICE_BOLT,         0          },
-        [SUMMON_SHOT_LIGHTNING] = {MISSILE_CHARGED_BOLT,     0          },
-        [SUMMON_SHOT_POISON]    = {MISSILE_POISON_NOVA,      0          },
-        [SUMMON_SHOT_BOLTS]     = {MISSILE_CHARGED_BOLT,     BOLT_SPREAD},
-        [SUMMON_SHOT_BEAM]      = {MISSILE_LIGHTNING,        0          },
-        [SUMMON_SHOT_FLAME]     = {MISSILE_INFERNO,          0.2        },
-        [SUMMON_SHOT_FIREBALL]  = {MISSILE_FIRE_BALL,        0          },
-        [SUMMON_SHOT_EXPLOSION] = {MISSILE_CORPSE_EXPLOSION, 0          }
+        [SUMMON_SHOT_FIRE]       = {MISSILE_FIRE_BOLT,        0          },
+        [SUMMON_SHOT_COLD]       = {MISSILE_ICE_BOLT,         0          },
+        [SUMMON_SHOT_LIGHTNING]  = {MISSILE_CHARGED_BOLT,     0          },
+        [SUMMON_SHOT_POISON]     = {MISSILE_POISON_NOVA,      0          },
+        [SUMMON_SHOT_BOLTS]      = {MISSILE_CHARGED_BOLT,     BOLT_SPREAD},
+        [SUMMON_SHOT_BEAM]       = {MISSILE_LIGHTNING,        0          },
+        [SUMMON_SHOT_FLAME]      = {MISSILE_INFERNO,          0.2        },
+        [SUMMON_SHOT_FIREBALL]   = {MISSILE_FIRE_BALL,        0          },
+        [SUMMON_SHOT_EXPLOSION]  = {MISSILE_CORPSE_EXPLOSION, 0          },
+        [SUMMON_SHOT_ARROW]      = {MISSILE_ARROW,            0          },
+        [SUMMON_SHOT_FIRE_ARROW] = {MISSILE_FIRE_ARROW,       0          },
+        [SUMMON_SHOT_COLD_ARROW] = {MISSILE_COLD_ARROW,       0          }
     };
     const bool show = shot->kind == SUMMON_SHOT_EXPLOSION; // The damage was done already
     Missiles_Shoot(missiles, kinds[shot->kind].kind, shot->count, kinds[shot->kind].spread, show ? NULL : &shot->hit,

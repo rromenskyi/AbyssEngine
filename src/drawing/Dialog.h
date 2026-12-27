@@ -6,12 +6,18 @@
 
 typedef enum DialogChoice {
     DIALOG_CHOICE_QUEST,
+    DIALOG_CHOICE_RAVEN,
     DIALOG_CHOICE_CAIN,
     DIALOG_CHOICE_INTRODUCTION,
     DIALOG_CHOICE_GOSSIP,
     DIALOG_CHOICE_TRADE,
     DIALOG_CHOICE_GAMBLE,
     DIALOG_CHOICE_IDENTIFY,
+    DIALOG_CHOICE_HIRE,
+    DIALOG_CHOICE_REVIVE, // This one and the offers need a text
+    DIALOG_CHOICE_OFFER_1,
+    DIALOG_CHOICE_OFFER_2,
+    DIALOG_CHOICE_OFFER_3,
     DIALOG_CHOICE_LEAVE,
     DIALOG_CHOICE_COUNT,
     NO_DIALOG_CHOICE
@@ -23,6 +29,7 @@ typedef struct Dialog Dialog;
 Dialog *Dialog_Create(void);
 void    Dialog_Destroy(Dialog **dialog);
 void    Dialog_Open(Dialog *dialog, const char *name, unsigned choices); // One bit for each choice in the menu
+void    Dialog_SetChoiceText(Dialog *dialog, DialogChoice choice, const char *text);
 void    Dialog_Say(Dialog *dialog, const SpokenLine *line); // Shows the text on top of the menu until it was spoken
 void    Dialog_PlayVoice(const Dialog *dialog, const char *sound); // Without any text, also if nothing is open
 bool    Dialog_IsOpen(const Dialog *dialog);

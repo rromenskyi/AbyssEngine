@@ -16,7 +16,8 @@
 #define WILDERNESS_TREE            161 // Layout of the tree of Inifuss
 #define WILDERNESS_CAIRN           160 // Layout of the Cairn Stones
 #define WILDERNESS_CAVE            51  // Layout with the entrance to a cave
-#define WILDERNESS_MAX_PASSES      2
+#define WILDERNESS_GRAVEYARD       108 // Layout of the Burial Grounds
+#define WILDERNESS_MAX_PASSES      3
 
 // Sides of a map. For the Blood Moor it is the side of the town with the exit, in the order of the town layouts.
 typedef enum WildernessSide {
@@ -53,6 +54,8 @@ typedef struct Wilderness {
     int             road_length;
     PathPoint       branch[WILDERNESS_MAX_ROAD]; // Another road, it connects the pass with the first one
     int             branch_length;
+    PathPoint       side_road[2]; // A short one in front of the pass to the Burial Grounds
+    int             side_road_length;
     WildernessPass  passes[WILDERNESS_MAX_PASSES]; // The first one of all but the Blood Moor leads back
     int             pass_count;
     PathPoint       waypoint; // In the middle of the road of the Cold Plains, in tiles
@@ -71,11 +74,15 @@ typedef struct WildernessPlan {
     bool     back; // Has a pass to the level before, the road begins at the cave otherwise
     bool     cave;
     bool     onward; // Has another pass on the far side
+    bool     beside; // Has a third one to the Burial Grounds
     uint32_t salt;   // Makes other random numbers of the same seed
 } WildernessPlan;
 
 // Creates a level behind a pass. The side is that of the town in the Blood Moor, all these levels go on in one line.
 void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan, WildernessSide side, uint32_t seed);
+
+// Creates the Burial Grounds, a small level with a single pass that leads back
+void Wilderness_GenerateGraveyard(Wilderness *wilderness, WildernessSide side, uint32_t seed);
 
 bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y); // Whether somebody leaves there, in tiles
 bool Wilderness_IsRoad(const Wilderness *wilderness, int x, int y);       // Whether a corner of tiles is on a road

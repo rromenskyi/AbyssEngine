@@ -106,33 +106,59 @@ typedef enum CainQuest {
     CAIN_QUEST_COUNT
 } CainQuest;
 
+// The hunt for Blood Raven
+typedef enum RavenQuest {
+    RAVEN_QUEST_UNKNOWN,
+    RAVEN_QUEST_GIVEN,
+    RAVEN_QUEST_ENTERED, // Was in the Burial Grounds after that
+    RAVEN_QUEST_KILLED,
+    RAVEN_QUEST_REWARDED,
+    RAVEN_QUEST_COUNT
+} RavenQuest;
+
+typedef enum HirelingKind { HIRELING_KIND_FIRE, HIRELING_KIND_COLD, HIRELING_KIND_COUNT } HirelingKind;
+
+#define HIRELING_NAME_COUNT 41
+#define HIRELING_MAX_LEVEL  99
+
+// Somebody who follows the hero for gold
+typedef struct HeroHireling {
+    int          name; // Number of the name in the texts of the game, zero if there is nobody
+    HirelingKind kind;
+    int          level;
+    int64_t      experience;
+    bool         dead; // Can come back for gold
+} HeroHireling;
+
 typedef struct HeroSkill {
     int id; // In the skill table of the game
     int level;
 } HeroSkill;
 
 typedef struct HeroSave {
-    char      name[HERO_NAME_MAX_LENGTH + 1];
-    HeroClass hero_class;
-    int       level;
-    int64_t   experience;
-    int       gold;
-    DenQuest  den_quest;
-    CainQuest cain_quest;
-    unsigned  waypoints; // One bit for each that was found, by their numbers in the table of levels
-    int       attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
-    int       attribute_points;                 // Not spent yet
-    bool      second_set;                       // The hero uses the second weapon and shield now
-    int       skill_points;                     // Not spent yet
-    int       skill_count;
-    HeroSkill skills[HERO_SKILL_COUNT]; // Those that were learned
-    int       left_skill;               // Ids of the skills on the mouse buttons, zero is the normal attack
-    int       right_skill;
-    int       hotkeys[HERO_HOTKEY_COUNT]; // The same for the function keys
-    int64_t   modified;                   // Time of the last save, filled in by HeroSave_List
-    bool      has_items;                  // False until the hero got the first equipment
-    int       item_count;
-    HeroItem  items[HERO_ITEMS_MAX];
+    char         name[HERO_NAME_MAX_LENGTH + 1];
+    HeroClass    hero_class;
+    int          level;
+    int64_t      experience;
+    int          gold;
+    DenQuest     den_quest;
+    CainQuest    cain_quest;
+    RavenQuest   raven_quest;
+    HeroHireling hireling;
+    unsigned     waypoints; // One bit for each that was found, by their numbers in the table of levels
+    int          attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
+    int          attribute_points;                 // Not spent yet
+    bool         second_set;                       // The hero uses the second weapon and shield now
+    int          skill_points;                     // Not spent yet
+    int          skill_count;
+    HeroSkill    skills[HERO_SKILL_COUNT]; // Those that were learned
+    int          left_skill;               // Ids of the skills on the mouse buttons, zero is the normal attack
+    int          right_skill;
+    int          hotkeys[HERO_HOTKEY_COUNT]; // The same for the function keys
+    int64_t      modified;                   // Time of the last save, filled in by HeroSave_List
+    bool         has_items;                  // False until the hero got the first equipment
+    int          item_count;
+    HeroItem     items[HERO_ITEMS_MAX];
 } HeroSave;
 
 typedef enum HeroSaveResult { HERO_SAVE_OK, HERO_SAVE_INVALID, HERO_SAVE_EXISTS, HERO_SAVE_IO_ERROR } HeroSaveResult;

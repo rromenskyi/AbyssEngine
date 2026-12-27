@@ -12,7 +12,8 @@
 
 #define CENTER_X      400
 #define TOP           70
-#define MENU_WIDTH    220
+#define MENU_WIDTH    220 // Or more for long texts
+#define MENU_MARGIN   20
 #define TEXT_WIDTH    420
 #define TITLE_HEIGHT  30
 #define ROW_HEIGHT    20
@@ -42,14 +43,20 @@ Dialog *Dialog_Create(void) {
         const char *key;
         const char *fallback;
     } names[DIALOG_CHOICE_COUNT] = {
-        [DIALOG_CHOICE_QUEST]        = {"qstsa1q1",        "Den of Evil"        },
-        [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"       },
-        [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"             },
-        [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"              },
-        [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"             },
-        [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"},
-        [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"     },
-        [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"              },
+        [DIALOG_CHOICE_QUEST]        = {"qstsa1q1",        "Den of Evil"            },
+        [DIALOG_CHOICE_RAVEN]        = {"qstsa1q2",        "Sisters' Burial Grounds"},
+        [DIALOG_CHOICE_HIRE]         = {"NPCMenuHire",     "hire"                   },
+        [DIALOG_CHOICE_REVIVE]       = {"hireresurrect",   "resurrect"              },
+        [DIALOG_CHOICE_OFFER_1]      = {"NPCMenuHire",     "hire"                   },
+        [DIALOG_CHOICE_OFFER_2]      = {"NPCMenuHire",     "hire"                   },
+        [DIALOG_CHOICE_OFFER_3]      = {"NPCMenuHire",     "hire"                   },
+        [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"           },
+        [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"                 },
+        [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"                  },
+        [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"                 },
+        [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"    },
+        [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"         },
+        [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"                  },
     };
     Dialog *result = calloc(1, sizeof(Dialog));
     FAIL_IF_NULL(result);
@@ -96,6 +103,10 @@ void Dialog_Open(Dialog *dialog, const char *name, unsigned choices) {
     }
     dialog->speaking = false;
     dialog->armed    = false;
+}
+
+void Dialog_SetChoiceText(Dialog *dialog, DialogChoice choice, const char *text) {
+    Label_SetText(dialog->choice_labels[choice], text);
 }
 
 static uint32_t Dialog__Speak(const Dialog *dialog, const char *sound) {
@@ -145,8 +156,11 @@ bool Dialog_GoBack(Dialog *dialog) {
 }
 
 static SDL_Rect Dialog__GetMenuBounds(const Dialog *dialog) {
-    return (SDL_Rect){CENTER_X - (MENU_WIDTH / 2), TOP, MENU_WIDTH,
-                      TITLE_HEIGHT + (dialog->choice_count * ROW_HEIGHT) + 5};
+    int width = MENU_WIDTH;
+    for (int i = 0; i < dialog->choice_count; i++) {
+        width = SDL_max(width, Label_GetWidth(dialog->choice_labels[dialog->choices[i]]) + (2 * MENU_MARGIN));
+    }
+    return (SDL_Rect){CENTER_X - (width / 2), TOP, width, TITLE_HEIGHT + (dialog->choice_count * ROW_HEIGHT) + 5};
 }
 
 static DialogChoice Dialog__FindChoice(const Dialog *dialog) {

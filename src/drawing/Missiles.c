@@ -175,6 +175,8 @@ static const KindExtra kind_infos[MISSILE_KIND_COUNT] = {
         .explosion = MISSILE_GAS_CLOUD, .radius = 3},
     [MISSILE_ROGUE_ARROW] = {.name = "CRArrow1", .sound = "ESOUND_WEAPON_BOW_%d", .sound_count = 5},
     [MISSILE_SKELETON_ARROW] = {.name = "SKBowArrow1", .sound = "ESOUND_WEAPON_BOW_%d", .sound_count = 5},
+    [MISSILE_RAVEN_FIRE] = {.name = "Raven2", .sound = "ESOUND_AMAZON_FIREARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_FIRE_EXPLOSION},
     [MISSILE_QUILL] = {.name = "Spike1"},
     [MISSILE_POTION_EXPLOSION] = {.name = "ExplosivePotionExp", .sound = "ESOUND_EXPLOSION_MEDIUM_%d",
         .sound_count = 3},
@@ -429,10 +431,11 @@ void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
 
 // It meets the hero or an ally
 static void Missiles__Land(Missiles *missiles, size_t index) {
-    const Missile missile     = missiles->missiles[index];
-    missiles->missiles[index] = missiles->missiles[--missiles->count];
-    if (missile.kind == MISSILE_SHAMAN_FIRE) {
-        Missiles_Shoot(missiles, MISSILE_SHAMAN_EXPLOSION, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
+    const Missile missile       = missiles->missiles[index];
+    missiles->missiles[index]   = missiles->missiles[--missiles->count];
+    const MissileKind explosion = kind_infos[missile.kind].explosion;
+    if (explosion != NO_MISSILE) {
+        Missiles_Shoot(missiles, explosion, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
     } else {
         GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
     }
@@ -447,7 +450,8 @@ int Missiles_HitHero(Missiles *missiles, double x, double y, int *fire) {
             i++;
             continue;
         }
-        *(missile->kind == MISSILE_SHAMAN_FIRE ? fire : &result) += missile->hero_damage;
+        const bool burns           = missile->kind == MISSILE_SHAMAN_FIRE || missile->kind == MISSILE_RAVEN_FIRE;
+        *(burns ? fire : &result) += missile->hero_damage;
         Missiles__Land(missiles, i);
     }
     return result;

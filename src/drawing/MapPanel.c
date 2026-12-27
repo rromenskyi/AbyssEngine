@@ -82,6 +82,9 @@ static const char *MapPanel__GetKind(const LevelMap *map, int level_id) {
     if (level_id == LEVEL_ID_TRISTRAM) {
         return "1 Tristram";
     }
+    if (LevelMap_IsCrypt(map)) {
+        return "1 Crypt";
+    }
     return LevelMap_IsCave(map) ? "1 Cave" : "1 Wilderness";
 }
 

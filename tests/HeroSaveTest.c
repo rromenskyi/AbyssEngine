@@ -67,6 +67,8 @@ int main(void) {
     hero.den_quest    = DEN_QUEST_CLEARED;
     hero.waypoints    = 5;
     hero.cain_quest   = CAIN_QUEST_OPENED;
+    hero.raven_quest  = RAVEN_QUEST_KILLED;
+    hero.hireling     = (HeroHireling){7, HIRELING_KIND_COLD, 9, 12345678901, true};
     hero.skill_points = 3;
     hero.skill_count  = 2;
     hero.skills[0]    = (HeroSkill){225, 4};
@@ -82,6 +84,9 @@ int main(void) {
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
     assert(heroes[0].waypoints == 5 && heroes[0].cain_quest == CAIN_QUEST_OPENED);
+    const HeroHireling *hireling = &heroes[0].hireling;
+    assert(heroes[0].raven_quest == RAVEN_QUEST_KILLED && hireling->name == 7 && hireling->dead);
+    assert(hireling->kind == HIRELING_KIND_COLD && hireling->level == 9 && hireling->experience == 12345678901);
     assert(heroes[0].den_quest == DEN_QUEST_CLEARED && heroes[0].skill_points == 3);
     assert(heroes[0].skill_count == 2 && heroes[0].skills[0].id == 225 && heroes[0].skills[0].level == 4);
     assert(heroes[0].skills[1].id == 229 && heroes[0].left_skill == 225 && heroes[0].right_skill == 229);
@@ -93,6 +98,9 @@ int main(void) {
         assert(item->x == hero.items[i].x && item->y == hero.items[i].y && item->quantity == hero.items[i].quantity);
     }
     free(heroes);
+
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nhireling=99 fire 3 0 0\n");
+    assert(count_heroes() == 0);
 
     // Files with missing or broken items are invalid
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nitems=1\n");

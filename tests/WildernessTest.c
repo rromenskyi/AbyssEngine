@@ -20,9 +20,9 @@ static const PathPoint steps[WILDERNESS_SIDE_COUNT] = {
 };
 
 static const WildernessPlan plans[] = {
-    {WILDERNESS_CAMP,  true,  true, true,  123},
-    {WILDERNESS_CAIRN, true,  true, false, 456},
-    {WILDERNESS_TREE,  false, true, true,  789}
+    {WILDERNESS_CAMP,  true,  true, true,  true,  123},
+    {WILDERNESS_CAIRN, true,  true, false, false, 456},
+    {WILDERNESS_TREE,  false, true, true,  false, 789}
 };
 
 static void generate(Wilderness *w, const WildernessPlan *plan, WildernessSide side, uint32_t seed) {
@@ -88,12 +88,13 @@ static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan
     assert(abs(end.x - den_x) + abs(end.y - den_y) == WILDERNESS_CHUNK_SIZE);
 
     // The passes are on the side away from the town or back to it, in open borders
-    assert(w.pass_count == (plains ? plan->back + plan->onward : 1));
+    assert(w.pass_count == (plains ? plan->back + plan->onward + plan->beside : 1));
     for (int k = 0; k < w.pass_count; k++) {
         const WildernessPass *pass = &w.passes[k];
         const PathPoint       out  = steps[pass->side];
         const int             gap  = map[pass->y - w.top][pass->x - w.left];
-        assert(pass->side == (plains && plan->back && k == 0 ? (side + 2) % WILDERNESS_SIDE_COUNT : side));
+        const int             turn = plains && plan->back && k == 0 ? 2 : (k == 2 ? 1 : 0);
+        assert((int)pass->side == ((int)side + turn) % WILDERNESS_SIDE_COUNT);
         assert(w.pieces[gap - 1].file == 4 && w.pieces[gap - 1].preset >= 4 && w.pieces[gap - 1].preset <= 7);
         const int behind =
             map[pass->y + (out.y * WILDERNESS_CHUNK_SIZE) - w.top][pass->x + (out.x * WILDERNESS_CHUNK_SIZE) - w.left];
@@ -138,6 +139,30 @@ static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan
     }
 }
 
+static void check_graveyard(WildernessSide side, uint32_t seed) {
+    Wilderness plains;
+    Wilderness w;
+    Wilderness_GenerateLevel(&plains, &plans[0], side, seed);
+    Wilderness_GenerateGraveyard(&w, side, seed);
+    assert(w.pass_count == 1 && w.right - w.left == 56 && w.bottom - w.top == 64);
+    // Both passes face each other
+    assert((int)w.passes[0].side == ((int)plains.passes[2].side + 2) % WILDERNESS_SIDE_COUNT);
+    bool seen[8][7] = {{false}};
+    int  graves     = 0;
+    for (int i = 0; i < w.piece_count; i++) {
+        const WildernessPiece *piece  = &w.pieces[i];
+        graves                       += piece->preset == WILDERNESS_GRAVEYARD;
+        for (int y = piece->y; y < piece->y + piece->height; y += WILDERNESS_CHUNK_SIZE) {
+            for (int x = piece->x; x < piece->x + piece->width; x += WILDERNESS_CHUNK_SIZE) {
+                bool *chunk = &seen[(y - w.top) / WILDERNESS_CHUNK_SIZE][(x - w.left) / WILDERNESS_CHUNK_SIZE];
+                assert(!*chunk);
+                *chunk = true;
+            }
+        }
+    }
+    assert(graves == 1);
+}
+
 int main(void) {
     for (int side = 0; side < WILDERNESS_SIDE_COUNT; side++) {
         for (uint32_t seed = 0; seed < 700; seed++) {
@@ -145,6 +170,7 @@ int main(void) {
             check((WildernessSide)side, seed * 7919U, &plans[0]);
             check((WildernessSide)side, seed * 7919U, &plans[1]);
             check((WildernessSide)side, seed * 7919U, &plans[2]);
+            check_graveyard((WildernessSide)side, seed * 7919U);
         }
     }
 

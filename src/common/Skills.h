@@ -375,13 +375,17 @@ typedef enum SummonShot {
     SUMMON_SHOT_BEAM,
     SUMMON_SHOT_FLAME,
     SUMMON_SHOT_FIREBALL,
-    SUMMON_SHOT_EXPLOSION // Of a corpse
+    SUMMON_SHOT_EXPLOSION, // Of a corpse
+    SUMMON_SHOT_ARROW,
+    SUMMON_SHOT_FIRE_ARROW,
+    SUMMON_SHOT_COLD_ARROW
 } SummonShot;
 
 // Somebody who fights for the hero. Everything but the name is added to what the table of monsters says.
 typedef struct Summon {
     int         skill;   // The id
     const char *monster; // Its class in the table of monsters, NULL if it is what the corpse was
+    const char *name;    // The key of its name in the table, used instead of the class
     const char *code;    // Of the images, if the class has no name of its own
     const char *sound;   // It makes when it appears
     bool        needs_corpse;
@@ -393,6 +397,7 @@ typedef struct Summon {
     int         max_damage;
     int         damage_percent;
     int         attack;
+    int         defense;
     int         resistance; // Against missiles, in percent
     int         blows;      // It leaves after that many, or never if this is zero
     int         group;      // The limit is for all that have the same number here
@@ -412,6 +417,11 @@ typedef struct Summon {
     double      aura;      // Radius, or zero
     int         life_part; // Of its damage that heals it and the hero, in percent
     int         thorns;
+    bool        archer;         // Comes no closer than necessary
+    SummonShot  special;        // Another shot from time to time
+    int         special_chance; // In percent
+    Hit         special_hit;
+    double      regeneration; // Of its life, in points per second
 } Summon;
 
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind

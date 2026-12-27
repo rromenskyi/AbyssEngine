@@ -15,6 +15,10 @@
 #define ARRIVAL_DEPTH    3
 #define NO_CHUNK         (-1)
 #define PASS_SEED        0x50A55U
+#define BESIDE_SEED      0x6BA7EU
+#define GRAVES_SEED      0x9BA7EU
+#define GRAVES_WIDTH     3 // Chunks
+#define GRAVES_HEIGHT    4
 
 // Numbers of the layouts in the table of level presets
 enum Preset {
@@ -68,6 +72,8 @@ typedef struct Generator {
     uint32_t    random;
     int         x; // Position of the grid in tiles
     int         y;
+    int         columns; // Size of the grid in chunks
+    int         rows;
     bool        used[GRID_SIZE][GRID_SIZE]; // By row and column
 } Generator;
 
@@ -109,15 +115,16 @@ static void Wilderness__AddRiver(Generator *generator, int x, int y) {
 
 // Closes all sides of the grid that are still free
 static void Wilderness__PlaceBorders(Generator *generator) {
-    const int last = GRID_SIZE - 1;
-    for (int row = 0; row < GRID_SIZE; row++) {
-        for (int column = 0; column < GRID_SIZE; column++) {
+    const int right  = generator->columns - 1;
+    const int bottom = generator->rows - 1;
+    for (int row = 0; row < generator->rows; row++) {
+        for (int column = 0; column < generator->columns; column++) {
             int preset = 0;
             if (row == 0) {
-                preset = column == 0 ? PRESET_CORNER_NW : (column == last ? PRESET_CORNER_NE : PRESET_BORDER_NORTH);
-            } else if (row == last) {
-                preset = column == 0 ? PRESET_CORNER_SW : (column == last ? PRESET_CORNER_SE : PRESET_BORDER_SOUTH);
-            } else if (column == 0 || column == last) {
+                preset = column == 0 ? PRESET_CORNER_NW : (column == right ? PRESET_CORNER_NE : PRESET_BORDER_NORTH);
+            } else if (row == bottom) {
+                preset = column == 0 ? PRESET_CORNER_SW : (column == right ? PRESET_CORNER_SE : PRESET_BORDER_SOUTH);
+            } else if (column == 0 || column == right) {
                 preset = column == 0 ? PRESET_BORDER_WEST : PRESET_BORDER_EAST;
             }
             if (preset != 0 && !generator->used[row][column]) {
@@ -268,6 +275,46 @@ static void Wilderness__PlaceBranch(Generator *generator, int column, int row) {
     }
 }
 
+static bool Wilderness__IsOpen(const Generator *generator, int column, int row) {
+    const Wilderness *result = generator->result;
+    for (int i = 0; i < result->piece_count; i++) {
+        const WildernessPiece *piece = &result->pieces[i];
+        if (piece->x == generator->x + (column * CHUNK) && piece->y == generator->y + (row * CHUNK)) {
+            return piece->preset == WILDERNESS_OPEN;
+        }
+    }
+    return false;
+}
+
+// Opens a side where there is open ground behind the border, after everything else has its place
+static void Wilderness__PlaceSidePass(Generator *generator, WildernessSide side, uint32_t seed) {
+    const int       last   = GRID_SIZE - 1;
+    const PathPoint out    = Wilderness__GetStep(side);
+    Generator       other  = {.random = (seed ^ BESIDE_SEED) == 0 ? 1 : seed ^ BESIDE_SEED};
+    int             column = 0;
+    int             row    = 0;
+    for (int i = 0; i < 8; i++) {
+        Wilderness__Random(&other, 1);
+    }
+    const int first = Wilderness__Random(&other, GRID_SIZE - 2);
+    for (int i = 0; i < GRID_SIZE - 2; i++) {
+        const int place = 1 + ((first + i) % (GRID_SIZE - 2));
+        column          = out.x == 0 ? place : (out.x < 0 ? 0 : last);
+        row             = out.y == 0 ? place : (out.y < 0 ? 0 : last);
+        if (Wilderness__IsOpen(generator, column - out.x, row - out.y)) {
+            break; // Otherwise the last one has to do
+        }
+    }
+    Wilderness__OpenPass(generator, side, column, row);
+    Wilderness     *result = generator->result;
+    const PathPoint center = {generator->x + (column * CHUNK) + (CHUNK / 2),
+                              generator->y + (row * CHUNK) + (CHUNK / 2)};
+    result->side_road[0]   = (PathPoint){center.x - (out.x * CHUNK), center.y - (out.y * CHUNK)};
+    result->side_road[1] =
+        (PathPoint){center.x + (out.x * (CHUNK + (CHUNK / 2))), center.y + (out.y * (CHUNK + (CHUNK / 2)))};
+    result->side_road_length = 2;
+}
+
 // Opens the side opposite to the town
 static void Wilderness__PlacePass(Generator *generator, WildernessSide side, uint32_t seed) {
     const int       last = GRID_SIZE - 1;
@@ -326,7 +373,7 @@ static void Wilderness__PlaceFeatures(Generator *generator) {
 void Wilderness_Generate(Wilderness *wilderness, WildernessSide side, uint32_t seed) {
     const int last      = GRID_SIZE - 1;
     const int size      = GRID_SIZE * CHUNK;
-    Generator generator = {0};
+    Generator generator = {.columns = GRID_SIZE, .rows = GRID_SIZE};
     PathPoint exit      = {0, 0}; // Where the road leaves the piece next to the town
     int       column    = 0;      // The chunk behind the exit
     int       row       = 0;
@@ -419,11 +466,11 @@ static void Wilderness__PlaceCave(Generator *generator) {
 }
 
 void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan, WildernessSide side, uint32_t seed) {
-    const int            last      = GRID_SIZE - 1;
-    const int            size      = GRID_SIZE * CHUNK;
-    const WildernessSide back      = Wilderness__GetOpposite(side);
-    const PathPoint      out       = Wilderness__GetStep(back);
-    Generator            generator = {.result = wilderness, .random = seed ^ plan->salt};
+    const int            last = GRID_SIZE - 1;
+    const int            size = GRID_SIZE * CHUNK;
+    const WildernessSide back = Wilderness__GetOpposite(side);
+    const PathPoint      out  = Wilderness__GetStep(back);
+    Generator generator = {.result = wilderness, .random = seed ^ plan->salt, .columns = GRID_SIZE, .rows = GRID_SIZE};
     memset(wilderness, 0, sizeof(*wilderness));
     if (generator.random == 0) {
         generator.random = 1;
@@ -456,10 +503,38 @@ void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan
         Wilderness__PlaceCave(&generator);
     }
     Wilderness__PlaceFeatures(&generator);
+    if (plan->beside) {
+        Wilderness__PlaceSidePass(&generator, (WildernessSide)((side + 1) % WILDERNESS_SIDE_COUNT), seed ^ plan->salt);
+    }
     wilderness->left   = -CHUNK;
     wilderness->top    = -CHUNK;
     wilderness->right  = size + CHUNK;
     wilderness->bottom = size + CHUNK;
+}
+
+void Wilderness_GenerateGraveyard(Wilderness *wilderness, WildernessSide side, uint32_t seed) {
+    // The way back is on the side that belongs to the pass of the level before
+    const WildernessSide back      = Wilderness__GetOpposite((WildernessSide)((side + 1) % WILDERNESS_SIDE_COUNT));
+    const PathPoint      out       = Wilderness__GetStep(back);
+    Generator            generator = {.result  = wilderness,
+                                      .random  = (seed ^ GRAVES_SEED) == 0 ? 1 : seed ^ GRAVES_SEED,
+                                      .columns = GRAVES_WIDTH + 2,
+                                      .rows    = GRAVES_HEIGHT + 2};
+    memset(wilderness, 0, sizeof(*wilderness));
+    for (int i = 0; i < 8; i++) {
+        Wilderness__Random(&generator, 1);
+    }
+    Wilderness__PlaceBorders(&generator);
+    const int place  = 1 + Wilderness__Random(&generator, out.x == 0 ? GRAVES_WIDTH : GRAVES_HEIGHT);
+    const int column = out.x == 0 ? place : (out.x < 0 ? 0 : generator.columns - 1);
+    const int row    = out.y == 0 ? place : (out.y < 0 ? 0 : generator.rows - 1);
+    Wilderness__OpenPass(&generator, back, column, row);
+    Wilderness__Place(&generator, WILDERNESS_GRAVEYARD, 1, 1, 1, GRAVES_WIDTH, GRAVES_HEIGHT);
+    wilderness->goal   = (PathPoint){(1 + (GRAVES_WIDTH / 2)) * CHUNK, (1 + (GRAVES_HEIGHT / 2)) * CHUNK};
+    wilderness->left   = -CHUNK;
+    wilderness->top    = -CHUNK;
+    wilderness->right  = (generator.columns + 1) * CHUNK;
+    wilderness->bottom = (generator.rows + 1) * CHUNK;
 }
 
 bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y) {
@@ -483,7 +558,8 @@ static bool Wilderness__IsOnRoad(const PathPoint *road, int length, int x, int y
 
 bool Wilderness_IsRoad(const Wilderness *wilderness, int x, int y) {
     return Wilderness__IsOnRoad(wilderness->road, wilderness->road_length, x, y) ||
-           Wilderness__IsOnRoad(wilderness->branch, wilderness->branch_length, x, y);
+           Wilderness__IsOnRoad(wilderness->branch, wilderness->branch_length, x, y) ||
+           Wilderness__IsOnRoad(wilderness->side_road, wilderness->side_road_length, x, y);
 }
 
 int Wilderness_GetRoadTile(bool top_left, bool top_right, bool bottom_left, bool bottom_right) {

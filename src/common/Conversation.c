@@ -147,6 +147,23 @@ CainQuest Conversation_AdvanceCain(Person person, CainQuest quest) {
     return person == PERSON_AKARA && goes_on ? (CainQuest)(quest + 1) : quest;
 }
 
+bool Conversation_GetRavenLine(Person person, DenQuest den, RavenQuest quest, SpokenLine *line) {
+    static const char *const texts[RAVEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
+    static const char *const sounds[RAVEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
+    if (texts[quest] == NULL || person == PERSON_CAIN ||
+        (quest == RAVEN_QUEST_UNKNOWN && (person != PERSON_KASHYA || den != DEN_QUEST_REWARDED))) {
+        return false;
+    }
+    snprintf(line->text, sizeof(line->text), "A1Q2%s%s", texts[quest], persons[person].name);
+    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT1_Q2_%s", persons[person].sound_name, sounds[quest]);
+    return true;
+}
+
+RavenQuest Conversation_AdvanceRaven(Person person, RavenQuest quest) {
+    const bool goes_on = quest == RAVEN_QUEST_UNKNOWN || quest == RAVEN_QUEST_KILLED;
+    return person == PERSON_KASHYA && goes_on ? (RavenQuest)(quest + 1) : quest;
+}
+
 void Conversation_GetCairnOrder(uint32_t seed, int order[CAIRN_STONES]) {
     for (int i = 0; i < CAIRN_STONES; i++) {
         order[i] = i;

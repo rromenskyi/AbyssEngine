@@ -38,6 +38,19 @@ int main(void) {
     assert(Conversation_AdvanceDen(PERSON_AKARA, DEN_QUEST_CLEARED) == DEN_QUEST_REWARDED);
     assert(!Conversation_GetDenLine(PERSON_AKARA, DEN_QUEST_REWARDED, &line));
 
+    // Blood Raven
+    assert(!Conversation_GetRavenLine(PERSON_KASHYA, DEN_QUEST_CLEARED, RAVEN_QUEST_UNKNOWN, &line));
+    assert(!Conversation_GetRavenLine(PERSON_AKARA, DEN_QUEST_REWARDED, RAVEN_QUEST_UNKNOWN, &line));
+    assert(Conversation_GetRavenLine(PERSON_KASHYA, DEN_QUEST_REWARDED, RAVEN_QUEST_UNKNOWN, &line));
+    check(line, "A1Q2InitKashya", "ESOUND_KASHYA_ACT1_Q2_INIT");
+    assert(Conversation_GetRavenLine(PERSON_GHEED, DEN_QUEST_UNKNOWN, RAVEN_QUEST_KILLED, &line));
+    check(line, "A1Q2SuccessfulGheed", "ESOUND_GHEED_ACT1_Q2_SUCCESS");
+    assert(Conversation_AdvanceRaven(PERSON_KASHYA, RAVEN_QUEST_UNKNOWN) == RAVEN_QUEST_GIVEN);
+    assert(Conversation_AdvanceRaven(PERSON_KASHYA, RAVEN_QUEST_GIVEN) == RAVEN_QUEST_GIVEN);
+    assert(Conversation_AdvanceRaven(PERSON_GHEED, RAVEN_QUEST_KILLED) == RAVEN_QUEST_KILLED);
+    assert(Conversation_AdvanceRaven(PERSON_KASHYA, RAVEN_QUEST_KILLED) == RAVEN_QUEST_REWARDED);
+    assert(!Conversation_GetRavenLine(PERSON_KASHYA, DEN_QUEST_REWARDED, RAVEN_QUEST_REWARDED, &line));
+
     // The search for Cain
     assert(!Conversation_GetCainLine(PERSON_AKARA, DEN_QUEST_CLEARED, CAIN_QUEST_UNKNOWN, &line));
     assert(!Conversation_GetCainLine(PERSON_GHEED, DEN_QUEST_REWARDED, CAIN_QUEST_UNKNOWN, &line));

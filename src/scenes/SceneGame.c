@@ -4,7 +4,9 @@
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
 #include "../common/Flight.h"
+#include "../common/GameText.h"
 #include "../common/Globals.h"
+#include "../common/Hirelings.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
@@ -90,6 +92,8 @@
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
 #define HELP_HINT       "H: help"
+#define HIRE_LEVEL      8 // Kashya offers rogues to those who are as experienced, or have killed Blood Raven
+#define OFFER_COUNT     3
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
@@ -110,6 +114,9 @@ enum AreaId {
     AREA_PIT_1,
     AREA_PIT_2,
     AREA_TRISTRAM,
+    AREA_GRAVEYARD,
+    AREA_CRYPT,
+    AREA_MAUSOLEUM,
     AREA_COUNT,
     NO_AREA
 };
@@ -125,24 +132,29 @@ typedef struct AreaInfo {
 
 // Entrances and stairs are in the table of levels
 static const AreaInfo area_infos[AREA_COUNT] = {
-    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",                  NULL,                false, {AREA_PLAINS, NO_AREA},   0          },
-    [AREA_DEN]    = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil",                 "Corpsefire",        false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_PLAINS] = {LEVEL_ID_COLD_PLAINS, "Cold Plains",                 "Bishibosh",         true,  {AREA_ACT_1, AREA_STONY}, 1          },
-    [AREA_CAVE_1] = {LEVEL_ID_CAVE_1,      "Cave Level 1",                "Coldcrow",          false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_CAVE_2] = {LEVEL_ID_CAVE_2,      "Cave Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_STONY]  = {LEVEL_ID_STONY_FIELD, "Stony Field",                 "Rakanishu",         true,  {AREA_PLAINS, NO_AREA},   2          },
+    [AREA_ACT_1] = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",                  NULL,                false, {AREA_PLAINS, NO_AREA, NO_AREA},          0          },
+    [AREA_DEN]   = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil",                 "Corpsefire",        false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_PLAINS] =
+        {LEVEL_ID_COLD_PLAINS, "Cold Plains",                 "Bishibosh",         true,  {AREA_ACT_1, AREA_STONY, AREA_GRAVEYARD}, 1          },
+    [AREA_CAVE_1] = {LEVEL_ID_CAVE_1,      "Cave Level 1",                "Coldcrow",          false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_CAVE_2] = {LEVEL_ID_CAVE_2,      "Cave Level 2",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_STONY]  = {LEVEL_ID_STONY_FIELD, "Stony Field",                 "Rakanishu",         true,  {AREA_PLAINS, NO_AREA, NO_AREA},          2          },
     [AREA_PASSAGE_1] =
-        {LEVEL_ID_PASSAGE_1,   "Underground Passage Level 1", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+        {LEVEL_ID_PASSAGE_1,   "Underground Passage Level 1", NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
     [AREA_PASSAGE_2] =
-        {LEVEL_ID_PASSAGE_2,   "Underground Passage Level 2", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_WOOD]     = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA},    3          },
-    [AREA_MARSH]    = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE},  4          },
-    [AREA_HOLE_1]   = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_HOLE_2]   = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_TAMOE]    = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA},    NO_WAYPOINT},
-    [AREA_PIT_1]    = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_PIT_2]    = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          true,  {NO_AREA, NO_AREA},       NO_WAYPOINT},
+        {LEVEL_ID_PASSAGE_2,   "Underground Passage Level 2", NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_WOOD]     = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA, NO_AREA},           3          },
+    [AREA_MARSH]    = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE, NO_AREA},         4          },
+    [AREA_HOLE_1]   = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_HOLE_2]   = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_TAMOE]    = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA, NO_AREA},           NO_WAYPOINT},
+    [AREA_PIT_1]    = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_PIT_2]    = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          true,  {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_GRAVEYARD] =
+        {LEVEL_ID_GRAVEYARD,   "Burial Grounds",              NULL,                false, {AREA_PLAINS, NO_AREA, NO_AREA},          NO_WAYPOINT},
+    [AREA_CRYPT]     = {LEVEL_ID_CRYPT,       "Crypt",                       "Bonebreak",         true,  {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
+    [AREA_MAUSOLEUM] = {LEVEL_ID_MAUSOLEUM,   "Mausoleum",                   NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
 };
 
 static enum AreaId Game__FindArea(int level) {
@@ -198,10 +210,15 @@ typedef struct SceneGame {
     enum PortalEnd wanted_portal; // The hero is walking to
     int            found_warp;    // The way to another area below the mouse, or NO_WARP
     int            wanted_warp;   // The hero is walking to, or NO_WARP
-    int            stones;        // How many of the Cairn Stones were touched in the right order
-    HeroShape      shape;         // The hero looks like that
-    bool           dashing;       // On the way to another place, faster than walking
-    double         dash_x;        // Where it ends
+    int            raven;         // Blood Raven in the Burial Grounds, or NOBODY
+    bool           escorted;      // The hireling is on the map
+    bool           promoted;      // The hireling has a new level
+    HeroHireling   offers[OFFER_COUNT];
+    int            offer_level; // Of the hero when they were made, or zero
+    int            stones;      // How many of the Cairn Stones were touched in the right order
+    HeroShape      shape;       // The hero looks like that
+    bool           dashing;     // On the way to another place, faster than walking
+    double         dash_x;      // Where it ends
     double         dash_y;
     double         dash_speed;
     double         dash_time; // Until the next blow on the way, in milliseconds
@@ -297,7 +314,8 @@ static void Game__UpdateLevel(SceneGame *scene) {
     Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
     GamePanels_SetInTown(scene->panels, in_town);
     const char *outside = level == LEVEL_ID_TRISTRAM ? MUSIC_ACT1_TRISTRAM : MUSIC_ACT1_WILD;
-    const char *music   = LevelMap_IsCave(scene->map) ? MUSIC_ACT1_CAVES : outside;
+    const char *inside  = LevelMap_IsCrypt(scene->map) ? MUSIC_ACT1_CRYPT : MUSIC_ACT1_CAVES;
+    const char *music   = LevelMap_IsCave(scene->map) ? inside : outside;
     AudioManager_PlayMusic(in_town ? MUSIC_ACT1_TOWN1 : music, true);
 }
 
@@ -401,6 +419,9 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
         const PathPoint home = LevelMap_GetGoal(area->map);
         Monsters_AddUnique(area->monsters, info->unique, start, info->has_home ? &home : NULL);
     }
+    if (id == AREA_GRAVEYARD) {
+        scene->raven = Monsters_AddBloodRaven(area->monsters, LevelMap_GetGoal(area->map));
+    }
     area->loot = Loot_Create(area->map, PALETTE_ACT_1);
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
@@ -477,6 +498,7 @@ void *Game_Create(void) {
     result->wanted          = NO_LOOT;
     result->found_portal    = NO_PORTAL;
     result->skill           = NO_SKILL;
+    result->raven           = NOBODY;
     result->right_was_down  = true;
     result->wanted_portal   = NO_PORTAL;
 
@@ -938,6 +960,23 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
                                  &line)) {
         choices |= 1U << DIALOG_CHOICE_CAIN;
     }
+    if (Conversation_GetRavenLine(person, GamePanels_GetDenQuest(scene->panels),
+                                  GamePanels_GetRavenQuest(scene->panels), &line)) {
+        choices |= 1U << DIALOG_CHOICE_RAVEN;
+    }
+    if (person == PERSON_KASHYA) {
+        const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
+        const bool          known    = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
+                           GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
+        choices |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
+        if (hireling->name != 0 && hireling->dead) {
+            char text[64];
+            snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
+                     GamePanels_GetHirelingName(hireling), Hirelings_GetRevivalPrice(hireling));
+            Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_REVIVE, text);
+            choices |= 1U << DIALOG_CHOICE_REVIVE;
+        }
+    }
     if (Game__GetTrader(scene, index) != NO_TRADER) {
         choices |= 1U << DIALOG_CHOICE_TRADE;
         choices |= Game__GetTrader(scene, index) == TRADER_GHEED ? 1U << DIALOG_CHOICE_GAMBLE : 0;
@@ -963,6 +1002,71 @@ static void Game__GiveRing(SceneGame *scene) {
     }
 }
 
+// Kashya always knows the same rogues until the hero learns something or hires one of them
+static void Game__OpenOffers(SceneGame *scene) {
+    static const char *const arrows[HIRELING_KIND_COUNT][2] = {
+        [HIRELING_KIND_FIRE] = {"strhirespecial1", "Fire Arrow"},
+        [HIRELING_KIND_COLD] = {"strhirespecial2", "Cold Arrow"}
+    };
+    const DataTable *table   = GamePanels_GetHirelingTable(scene->panels);
+    const int        level   = GamePanels_GetHeroLevel(scene->panels);
+    unsigned         choices = 1U << DIALOG_CHOICE_LEAVE;
+    for (int i = 0; i < OFFER_COUNT; i++) {
+        HeroHireling *offer = &scene->offers[i];
+        char          text[96];
+        if (scene->offer_level != level) {
+            *offer = Hirelings_Roll(table, level, &scene->random);
+        }
+        snprintf(text, sizeof(text), "%s, level %d, %s: %d", GamePanels_GetHirelingName(offer), offer->level,
+                 GameText_Get(arrows[offer->kind][0], arrows[offer->kind][1]), Hirelings_GetPrice(table, offer));
+        Dialog_SetChoiceText(scene->dialog, (DialogChoice)(DIALOG_CHOICE_OFFER_1 + i), text);
+        choices |= 1U << (DIALOG_CHOICE_OFFER_1 + i);
+    }
+    scene->offer_level = level;
+    Dialog_Open(scene->dialog, Conversation_GetName(PERSON_KASHYA), choices);
+}
+
+// Takes the place of the one before
+static void Game__Hire(SceneGame *scene, const HeroHireling *hireling, int price) {
+    if (!GamePanels_Hire(scene->panels, hireling, price)) {
+        return;
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "%s follows you now", GamePanels_GetHirelingName(hireling));
+    GamePanels_ShowMessage(scene->panels, text);
+    scene->escorted    = false;
+    scene->offer_level = 0;
+}
+
+// The hireling is wherever the hero is, unless somebody was faster
+static void Game__UpdateHireling(SceneGame *scene) {
+    const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
+    if (hireling->name == 0 || hireling->dead) {
+        return;
+    }
+    if (!scene->escorted) {
+        const Summon summon = Hirelings_GetSummon(GamePanels_GetHirelingTable(scene->panels), hireling);
+        const Circle place  = {scene->walker.x, scene->walker.y, 0};
+        scene->promoted     = false;
+        scene->escorted     = Monsters_Summon(scene->monsters, &summon, place, NULL);
+    } else if (Monsters_CountAllies(scene->monsters, HIRELING_SKILL) == 0) {
+        char text[96];
+        snprintf(text, sizeof(text), "%s has died. Kashya can bring her back", GamePanels_GetHirelingName(hireling));
+        GamePanels_ShowMessage(scene->panels, text);
+        GamePanels_LoseHireling(scene->panels);
+        scene->escorted = false;
+    }
+    if (scene->promoted && scene->escorted) {
+        const Summon summon = Hirelings_GetSummon(GamePanels_GetHirelingTable(scene->panels), hireling);
+        Monsters_ImproveAlly(scene->monsters, &summon);
+        scene->promoted = false;
+        char text[96];
+        snprintf(text, sizeof(text), "%s is level %d now", GamePanels_GetHirelingName(hireling), hireling->level);
+        GamePanels_ShowMessage(scene->panels, text);
+    }
+    GamePanels_SetHirelingLife(scene->panels, Monsters_GetAllyLife(scene->monsters, HIRELING_SKILL));
+}
+
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (scene->dead || GamePanels_IsOpen(scene->panels)) {
         Dialog_Close(scene->dialog);
@@ -971,12 +1075,44 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (choice == NO_DIALOG_CHOICE || scene->trader == NOBODY) {
         return;
     }
-    const int       index  = scene->trader;
-    const Person    person = Game__GetPerson(scene, index);
-    const DenQuest  quest  = GamePanels_GetDenQuest(scene->panels);
-    const CainQuest cain   = GamePanels_GetCainQuest(scene->panels);
-    SpokenLine      line;
+    const int        index  = scene->trader;
+    const Person     person = Game__GetPerson(scene, index);
+    const DenQuest   quest  = GamePanels_GetDenQuest(scene->panels);
+    const CainQuest  cain   = GamePanels_GetCainQuest(scene->panels);
+    const RavenQuest raven  = GamePanels_GetRavenQuest(scene->panels);
+    SpokenLine       line;
     switch (choice) {
+    case DIALOG_CHOICE_RAVEN:
+        if (!Conversation_GetRavenLine(person, quest, raven, &line)) {
+            return;
+        }
+        GamePanels_SetRavenQuest(scene->panels, Conversation_AdvanceRaven(person, raven));
+        if (raven == RAVEN_QUEST_KILLED && person == PERSON_KASHYA) {
+            const HeroHireling *current = GamePanels_GetHireling(scene->panels);
+            if (current->name == 0 || current->dead) { // Otherwise somebody would lose the place
+                const HeroHireling gift = Hirelings_Roll(GamePanels_GetHirelingTable(scene->panels),
+                                                         GamePanels_GetHeroLevel(scene->panels), &scene->random);
+                Game__Hire(scene, &gift, 0);
+            }
+        }
+        break;
+    case DIALOG_CHOICE_HIRE:
+        Game__OpenOffers(scene);
+        return;
+    case DIALOG_CHOICE_REVIVE: {
+        const HeroHireling hireling = *GamePanels_GetHireling(scene->panels);
+        Dialog_Close(scene->dialog);
+        Game__Hire(scene, &hireling, Hirelings_GetRevivalPrice(&hireling));
+        return;
+    }
+    case DIALOG_CHOICE_OFFER_1:
+    case DIALOG_CHOICE_OFFER_2:
+    case DIALOG_CHOICE_OFFER_3: {
+        const HeroHireling hireling = scene->offers[choice - DIALOG_CHOICE_OFFER_1];
+        Dialog_Close(scene->dialog);
+        Game__Hire(scene, &hireling, Hirelings_GetPrice(GamePanels_GetHirelingTable(scene->panels), &hireling));
+        return;
+    }
     case DIALOG_CHOICE_QUEST:
         if (!Conversation_GetDenLine(person, quest, &line)) {
             return;
@@ -1040,6 +1176,18 @@ static void Game__UpdateQuest(SceneGame *scene) {
     if (scene->area == AREA_DEN && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
         GamePanels_SetDenQuest(scene->panels, DEN_QUEST_ENTERED);
         Game__Comment(scene, "FIND_DEN");
+    }
+    const RavenQuest raven = GamePanels_GetRavenQuest(scene->panels);
+    if (scene->area == AREA_GRAVEYARD && raven == RAVEN_QUEST_GIVEN) {
+        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_ENTERED);
+        Game__Comment(scene, "FIND_BURIAL");
+    }
+    // She may also be killed by heroes who did not talk to Kashya before, and by allies or poison
+    if (scene->raven != NOBODY && raven < RAVEN_QUEST_KILLED &&
+        !Monsters_IsAlive(scene->areas[AREA_GRAVEYARD].monsters, scene->raven)) {
+        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_KILLED);
+        GamePanels_ShowMessage(scene->panels, "Blood Raven is dead. Return to Kashya for a reward");
+        Game__Comment(scene, "COMPLETE_BURIAL");
     }
 }
 
@@ -1459,7 +1607,10 @@ static void Game__UpdatePass(SceneGame *scene) {
         return;
     }
     const LevelMap *map     = scene->areas[other].map;
-    const int       arrival = area_infos[other].passes[0] == scene->area ? 0 : 1;
+    int             arrival = 0;
+    while (arrival + 1 < WILDERNESS_MAX_PASSES && area_infos[other].passes[arrival] != scene->area) {
+        arrival++;
+    }
     Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map, arrival)));
 }
 
@@ -1500,6 +1651,10 @@ static void Game__OnKill(void *context, int monster) {
                        Monsters_GetLevel(scene->monsters, monster), x, y);
     GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
                              Monsters_GetLevel(scene->monsters, monster));
+    if (GamePanels_TeachHireling(scene->panels, Monsters_GetExperience(scene->monsters, monster),
+                                 Monsters_GetLevel(scene->monsters, monster))) {
+        scene->promoted = true; // Not now, the monsters are being updated
+    }
     Game__CountDenKill(scene); // Last, its message is more important
 }
 
@@ -2127,6 +2282,7 @@ static void Game__ReviveHero(SceneGame *scene) {
     GamePanels_Revive(scene->panels);
     Character_SetMode(scene->hero, CHARACTER_MODE_NEUTRAL);
     Monsters_DismissAllies(scene->monsters);
+    scene->escorted = false; // The hireling comes back
     Game__UseArea(scene, AREA_ACT_1);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
     Label_SetText(scene->help_label, "");
@@ -2314,6 +2470,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdatePortal(scene, step);
         Game__HurtHero(scene, damage);
         Game__UpdateQuest(scene);
+        Game__UpdateHireling(scene);
         Game__UpdatePulses(scene, step);
         Game__UpdateWarp(scene); // These are last, because everything before belongs to the old area
         Game__UpdatePass(scene);

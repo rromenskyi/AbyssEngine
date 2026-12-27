@@ -36,6 +36,10 @@ DenQuest Conversation_AdvanceDen(Person person, DenQuest quest); // The state of
 bool      Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, SpokenLine *line);
 CainQuest Conversation_AdvanceCain(Person person, CainQuest quest);
 
+// The same for Blood Raven. Kashya asks for help after the Den of Evil
+bool       Conversation_GetRavenLine(Person person, DenQuest den, RavenQuest quest, SpokenLine *line);
+RavenQuest Conversation_AdvanceRaven(Person person, RavenQuest quest);
+
 #define CAIRN_STONES 5
 
 // The order in which the Cairn Stones have to be touched, by the seed of the hero

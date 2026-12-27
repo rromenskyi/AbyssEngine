@@ -5,7 +5,7 @@
 #include <string.h>
 
 static int find(const Cave *cave, int column, int row) {
-    for (int i = 0; i < CAVE_ROOMS; i++) {
+    for (int i = 0; i < cave->room_count; i++) {
         if (cave->rooms[i].column == column && cave->rooms[i].row == row) {
             return i;
         }
@@ -36,17 +36,17 @@ int main(void) {
     for (uint32_t seed = 0; seed < 2000; seed++) {
         Cave             cave;
         Cave             same;
-        int              seen[CAVE_ROOMS] = {0};
-        int              entrances        = 0;
-        int              lasts            = 0;
-        static const int all[]            = {CAVE_SPECIAL_COLDCROW, CAVE_SPECIAL_NEXT, CAVE_SPECIAL_DOWN};
-        static const int den[]            = {CAVE_SPECIAL_DEN};
-        const bool       plain            = seed % 2 == 0;
-        Cave_Generate(&cave, seed, plain ? den : all, plain ? 1 : 3);
-        Cave_Generate(&same, seed, plain ? den : all, plain ? 1 : 3);
+        int              seen[CAVE_MAX_ROOMS] = {0};
+        int              entrances            = 0;
+        int              lasts                = 0;
+        static const int all[]                = {CAVE_SPECIAL_COLDCROW, CAVE_SPECIAL_NEXT, CAVE_SPECIAL_DOWN};
+        static const int den[]                = {CAVE_SPECIAL_DEN};
+        const bool       plain                = seed % 2 == 0;
+        Cave_Generate(&cave, CAVE_KIND_CAVE, seed, plain ? den : all, plain ? 1 : 3);
+        Cave_Generate(&same, CAVE_KIND_CAVE, seed, plain ? den : all, plain ? 1 : 3);
         assert(memcmp(&cave, &same, sizeof(cave)) == 0);
         visit(&cave, cave.entrance, seen);
-        for (int i = 0; i < CAVE_ROOMS; i++) {
+        for (int i = 0; i < cave.room_count; i++) {
             const CaveRoom *room = &cave.rooms[i];
             assert(seen[i] > 0 && find(&cave, room->column, room->row) == i);
             assert(room->column >= 0 && room->row >= 0 && room->column < cave.columns && room->row < cave.rows);
@@ -60,6 +60,24 @@ int main(void) {
         }
         assert(entrances == 1 && lasts == (plain ? 1 : 3));
         assert(cave.rooms[cave.entrance].preset >= 83 && cave.rooms[cave.entrance].preset <= 86);
+    }
+
+    // Crypts have more and smaller rooms with their own layouts
+    for (uint32_t seed = 0; seed < 2000; seed++) {
+        Cave      crypt;
+        int       seen[CAVE_MAX_ROOMS] = {0};
+        const int special              = CAVE_SPECIAL_BONEBREAK;
+        int       specials             = 0;
+        Cave_Generate(&crypt, CAVE_KIND_CRYPT, seed, &special, 1);
+        assert(crypt.room_count == CAVE_MAX_ROOMS && crypt.room_size == 8);
+        visit(&crypt, crypt.entrance, seen);
+        for (int i = 0; i < crypt.room_count; i++) {
+            const CaveRoom *room = &crypt.rooms[i];
+            assert(seen[i] > 0 && room->preset >= 109 && room->preset <= 150);
+            assert(room->preset <= 123 || room->file == 1);
+            specials += room->preset >= CAVE_SPECIAL_BONEBREAK;
+        }
+        assert(specials == 1 && crypt.rooms[crypt.entrance].preset >= 139 && crypt.rooms[crypt.entrance].preset <= 142);
     }
     return 0;
 }

@@ -73,6 +73,23 @@
 #define ALLY_PLACE     3
 #define PLACE_ATTEMPTS 40
 
+// Blood Raven, our own approximation. The table has neither treasure nor blows for her
+#define RAVEN_CLASS     "Bloodraven"
+#define RAVEN_TREASURE  "Blood Raven"
+#define RAVEN_VOICE     "BLOODRAVEN"
+#define RAVEN_TAUNT     "ESOUND_MONSTER_BLOODRAVEN_TAUNT_1"
+#define RAVEN_CALL      "ESOUND_BLOODRAVEN_CAST_RAISE"
+#define RAVEN_FIRE      "Raven2" // In the table of missiles
+#define RAVEN_LIFE      3        // Times as much as in the table
+#define RAVEN_FIRE_ODDS 3        // One of this many arrows burns
+#define RAVEN_STEP      5        // How far she walks between two shots
+#define RAVEN_DISTANCE  10       // From the hero
+#define RAVEN_PAUSE     900
+#define CALL_PAUSE      3500
+#define CALL_DISTANCE   5
+#define MAX_CALLED      7  // At the same time
+#define CALL_LIMIT      60 // In all
+
 // How much stronger unique monsters and their companions are, our own approximation
 #define UNIQUE_LEVELS     3
 #define UNIQUE_LIFE       5
@@ -100,6 +117,10 @@ typedef struct MonsterKind {
     bool          shaman;
     bool          unique;
     bool          undead;
+    bool          raven; // Walks around while she shoots, and calls the dead
+    int           fire;  // Number of her other missile
+    int           min_fire;
+    int           max_fire;
     int           missile; // Number of what it shoots, or zero
     CharacterMode shot_mode;
     int           min_shot;
@@ -119,7 +140,7 @@ typedef enum MonsterState {
     MONSTER_STATE_FLEE,
     MONSTER_STATE_ATTACK,
     MONSTER_STATE_HIT,
-    MONSTER_STATE_APPEARING, // Only allies
+    MONSTER_STATE_APPEARING,
     MONSTER_STATE_DYING,
     MONSTER_STATE_DEAD
 } MonsterState;
@@ -150,6 +171,9 @@ typedef struct Monster {
     bool               raised;     // By a shaman
     int                raising;    // The dead monster a shaman is raising, or NOBODY
     bool               casting;    // The attack is a spell
+    bool               calling;    // The spell calls the dead
+    bool               called;     // Out of its grave
+    uint32_t           call_time;  // Until the next spell of that kind
     MonsterKind       *own_kind;   // Of an ally, NULL for others
     int                skill;      // That called the ally
     int                blows;      // An ally still has, or zero if there is no limit
@@ -180,6 +204,10 @@ struct Monsters {
     double          healing;
     bool            attraction; // Somebody attracts the others
     GameSound       raise_sound;
+    GameSound       call_sound;
+    GameSound       taunt_sound; // Played once, when Blood Raven sees the hero
+    int             called_kind; // Who comes out of the graves, by index
+    int             called_count;
     AllyShot        ally_shots[MAX_SHOTS];
     int             ally_shot_count;
 };
@@ -330,7 +358,8 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
         kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
     }
     Monsters__LoadShot(kind, table, row);
-    Monsters__LoadNoises(kind, DataTable_GetString(table, row, "Type"));
+    const bool raven = strcmp(DataTable_GetString(table, row, "Class"), RAVEN_CLASS) == 0;
+    Monsters__LoadNoises(kind, raven ? RAVEN_VOICE : DataTable_GetString(table, row, "Type"));
     return true;
 }
 
@@ -538,6 +567,50 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, c
     free(reachable);
 }
 
+int Monsters_AddBloodRaven(Monsters *monsters, PathPoint home) {
+    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
+    DataTable     *table  = Monsters__LoadTable(TABLE_MONSTERS);
+    const int      row    = DataTable_FindRowByText(table, "Class", RAVEN_CLASS);
+    MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
+    const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
+                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
+    DataTable_Destroy(&table);
+    if (!loaded) {
+        LOG_ERROR("Blood Raven cannot be created");
+        return NOBODY;
+    }
+    monsters->kind_count++;
+    monsters->called_kind = NOBODY;
+    for (int i = 0; i < monsters->kind_count - 1; i++) {
+        if (monsters->kinds[i].undead && Character_HasMode(monsters->kinds[i].images[0], CHARACTER_MODE_SPAWN)) {
+            monsters->called_kind = i; // The last ones are the zombies
+        }
+    }
+    DataTable *missiles = Monsters__LoadTable(TABLE_MISSILES);
+    const int  fire     = DataTable_FindRowByText(missiles, "Missile", RAVEN_FIRE);
+    kind->fire          = DataTable_GetInt(missiles, fire, "Id");
+    kind->min_fire      = DataTable_GetInt(missiles, fire, "EMin");
+    kind->max_fire      = SDL_max(DataTable_GetInt(missiles, fire, "Emax"), kind->min_fire);
+    DataTable_Destroy(&missiles);
+    DataTable *sounds     = GameSound_LoadTable();
+    monsters->call_sound  = GameSound_Find(sounds, RAVEN_CALL);
+    monsters->taunt_sound = GameSound_Find(sounds, RAVEN_TAUNT);
+    DataTable_Destroy(&sounds);
+    snprintf(kind->treasure, sizeof(kind->treasure), "%s", RAVEN_TREASURE);
+    kind->raven     = true;
+    kind->unique    = true;
+    kind->min_life *= RAVEN_LIFE;
+    kind->max_life *= RAVEN_LIFE;
+
+    PathPoint place = home;
+    for (int i = 0; i < UNIQUE_ATTEMPTS && PathFinder_IsBlocked(&grid, place.x, place.y); i++) {
+        place = (PathPoint){home.x + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS),
+                            home.y + Monsters__Random(monsters, -GROUP_RADIUS, GROUP_RADIUS)};
+    }
+    Monsters__Add(monsters, kind, place);
+    return (int)monsters->count - 1;
+}
+
 int Monsters_CountAlive(const Monsters *monsters) {
     int result = 0;
     for (size_t i = 0; i < monsters->count; i++) {
@@ -658,12 +731,46 @@ static void Monsters__Raise(Monsters *monsters, int index) {
     GameSound_Play(&monsters->raise_sound);
 }
 
+static int Monsters__CountCalled(const Monsters *monsters) {
+    int result = 0;
+    for (size_t i = 0; i < monsters->count; i++) {
+        result += monsters->monsters[i].called && monsters->monsters[i].state < MONSTER_STATE_DYING;
+    }
+    return result;
+}
+
+// Somebody comes out of the ground close to the one who calls
+static void Monsters__CallDead(Monsters *monsters, const Monster *caller) {
+    const PathGrid grid = LevelMap_GetCollision(monsters->map);
+    for (int i = 0; i < PLACE_ATTEMPTS && monsters->count < (size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE; i++) {
+        const PathPoint cell = {
+            (int)floor(caller->walker.x) + Monsters__Random(monsters, -CALL_DISTANCE, CALL_DISTANCE),
+            (int)floor(caller->walker.y) + Monsters__Random(monsters, -CALL_DISTANCE, CALL_DISTANCE)};
+        if (PathFinder_IsBlocked(&grid, cell.x, cell.y) || !Walker_IsWayFree(&caller->walker, &grid, cell)) {
+            continue;
+        }
+        Monsters__Add(monsters, &monsters->kinds[monsters->called_kind], cell);
+        Monster *monster = &monsters->monsters[monsters->count - 1];
+        monster->called  = true;
+        monster->raised  = true;
+        monster->state   = MONSTER_STATE_APPEARING;
+        Character_Play(monster->character, CHARACTER_MODE_SPAWN);
+        monsters->called_count++;
+        GameSound_Play(&monsters->call_sound);
+        return;
+    }
+}
+
 // The target is the hero or an ally, the position is where it stands
 static void Monsters__Shoot(Monsters *monsters, const Monster *monster, const Fighter *target, double x, double y) {
     const MonsterKind *kind    = monster->kind;
     Fighter            fighter = kind->fighter;
     int                damage;
-    if (kind->shaman) {
+    int                missile = kind->shaman ? 0 : kind->missile;
+    if (kind->raven && Monsters__Random(monsters, 1, RAVEN_FIRE_ODDS) == 1) {
+        damage  = Monsters__Random(monsters, kind->min_fire, kind->max_fire);
+        missile = kind->fire;
+    } else if (kind->shaman) {
         damage = SDL_max(Monsters__Random(monsters, fighter.min_damage, fighter.max_damage) * SPELL_DAMAGE, 1);
     } else {
         Fighter aim        = *target;
@@ -674,12 +781,8 @@ static void Monsters__Shoot(Monsters *monsters, const Monster *monster, const Fi
     }
     damage = Monsters__Weaken(monster, damage);
     if (monsters->shot_count < MAX_SHOTS) {
-        monsters->shots[monsters->shot_count++] = (MonsterShot){monster->walker.x,
-                                                                monster->walker.y,
-                                                                x - monster->walker.x,
-                                                                y - monster->walker.y,
-                                                                damage,
-                                                                kind->shaman ? 0 : kind->missile};
+        monsters->shots[monsters->shot_count++] = (MonsterShot){
+            monster->walker.x, monster->walker.y, x - monster->walker.x, y - monster->walker.y, damage, missile};
     }
 }
 
@@ -704,8 +807,14 @@ static bool Monsters__StartShot(Monsters *monsters, Monster *monster, double tar
     }
     Monsters__SetState(monster, MONSTER_STATE_ATTACK);
     monster->casting = true;
+    monster->calling = monster->kind->raven && monster->call_time == 0 && monsters->called_kind != NOBODY &&
+                       monsters->called_count < CALL_LIMIT && Monsters__CountCalled(monsters) < MAX_CALLED;
     Character_LookAt(monster->character, x - monster->walker.x, y - monster->walker.y);
-    Character_Play(monster->character, shaman ? CHARACTER_MODE_CAST : monster->kind->shot_mode);
+    if (monster->calling && Character_HasMode(monster->character, CHARACTER_MODE_SPAWN)) {
+        Character_Play(monster->character, CHARACTER_MODE_SPAWN); // Hers is a spell
+    } else {
+        Character_Play(monster->character, shaman ? CHARACTER_MODE_CAST : monster->kind->shot_mode);
+    }
     if (!shaman) {
         Monsters__MakeNoise(monsters, monster, NOISE_ATTACK);
     }
@@ -725,9 +834,19 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
         return;
     }
     if (has_hero && distance < (monster->state == MONSTER_STATE_CHASE ? LOSE_DISTANCE : SIGHT_DISTANCE)) {
-        monster->state         = MONSTER_STATE_CHASE;
-        const PathGrid cover   = LevelMap_GetCover(monsters->map);
-        const bool     shooter = monster->kind->shaman || monster->kind->missile > 0;
+        monster->state       = MONSTER_STATE_CHASE;
+        const PathGrid cover = LevelMap_GetCover(monsters->map);
+        if (monster->kind->raven) {
+            GameSound_Play(&monsters->taunt_sound);
+            monsters->taunt_sound = (GameSound){0};
+            // Around the hero, but not too close and never far away
+            const double part = distance > 0 ? RAVEN_DISTANCE / distance : 0;
+            Monsters__GoNear(monsters, monster, grid, hero_x + ((monster->walker.x - hero_x) * part),
+                             hero_y + ((monster->walker.y - hero_y) * part), RAVEN_STEP);
+            monster->think_time = RAVEN_PAUSE;
+            return;
+        }
+        const bool shooter = monster->kind->shaman || monster->kind->missile > 0;
         if (shooter && distance < KEEP_DISTANCE &&
             Walker_IsWayFree(&monster->walker, &cover, (PathPoint){(int)floor(hero_x), (int)floor(hero_y)})) {
             Walker_Stop(&monster->walker);
@@ -854,6 +973,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
     monster->think_time  -= SDL_min(monster->think_time, step);
     monster->attack_time -= SDL_min(monster->attack_time, step);
     monster->flee_time   -= SDL_min(monster->flee_time, step);
+    monster->call_time   -= SDL_min(monster->call_time, step);
 
     const double distance = Monsters__GetDistance(monster, hero_x, hero_y);
     switch (monster->state) {
@@ -865,6 +985,11 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
             Character_SetMode(monster->character, CHARACTER_MODE_DEAD);
         }
         break;
+    case MONSTER_STATE_APPEARING:
+        if (Character_IsFinished(monster->character)) {
+            Monsters__SetState(monster, MONSTER_STATE_CHASE);
+        }
+        break;
     case MONSTER_STATE_HIT:
         if (Character_IsFinished(monster->character)) {
             Monsters__SetState(monster, monster->flee_time > 0 ? MONSTER_STATE_FLEE : MONSTER_STATE_CHASE);
@@ -872,7 +997,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         break;
     case MONSTER_STATE_ATTACK:
         if (monster->casting) {
-            if (Character_TakeAction(monster->character)) {
+            if (Character_TakeAction(monster->character) && !monster->calling) {
                 if (monster->raising != NOBODY) {
                     Monsters__Raise(monsters, monster->raising);
                 } else if (hero != NULL) {
@@ -880,6 +1005,11 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
                 }
             }
             if (Character_IsFinished(monster->character)) {
+                if (monster->calling) {
+                    Monsters__CallDead(monsters, monster);
+                    monster->calling   = false;
+                    monster->call_time = CALL_PAUSE;
+                }
                 monster->casting     = false;
                 const int pause      = monster->kind->shaman ? SPELL_PAUSE : SHOT_PAUSE;
                 monster->attack_time = (uint32_t)(pause + Monsters__Random(monsters, 0, pause));
@@ -966,6 +1096,39 @@ static void Monsters__RemoveAlly(Monsters *monsters, int index) {
     memmove(ally, ally + 1, (size_t)(monsters->ally_count - index) * sizeof(Monster));
 }
 
+// Adds what the skill gives to what the table says
+static void Monsters__Strengthen(MonsterKind *kind, const Summon *summon) {
+    Fighter  *fighter        = &kind->fighter;
+    const int percent        = 100 + summon->damage_percent;
+    fighter->level           = summon->level;
+    fighter->attack_rating  += summon->attack;
+    fighter->defense        += summon->defense;
+    fighter->min_damage      = (fighter->min_damage * percent / 100) + summon->min_damage;
+    fighter->max_damage      = (fighter->max_damage * percent / 100) + summon->max_damage;
+    kind->max_life           = (kind->max_life * (100 + summon->life_percent) / 100) + summon->life;
+    kind->min_life           = kind->max_life;
+    kind->run_speed          = SDL_max(kind->run_speed, ALLY_MIN_SPEED);
+    kind->summon             = *summon;
+    fighter->thorns_percent  = summon->thorns;
+}
+
+void Monsters_ImproveAlly(Monsters *monsters, const Summon *summon) {
+    for (int i = 0; i < monsters->ally_count; i++) {
+        Monster *ally = &monsters->allies[i];
+        if (ally->skill != summon->skill || ally->state == MONSTER_STATE_DYING) {
+            continue;
+        }
+        DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
+        if (Monsters__ReadKind(ally->own_kind, table, ally->own_kind->id, monsters->palette_name)) {
+            Monsters__Strengthen(ally->own_kind, summon);
+            ally->max_life = ally->own_kind->max_life;
+            ally->life     = ally->max_life;
+        }
+        DataTable_Destroy(&table);
+        return;
+    }
+}
+
 void Monsters_DismissAllies(Monsters *monsters) {
     while (monsters->ally_count > 0) {
         Monsters__RemoveAlly(monsters, monsters->ally_count - 1);
@@ -985,6 +1148,16 @@ bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, do
 }
 
 int Monsters_GetAllyCount(const Monsters *monsters) { return monsters->ally_count; }
+
+double Monsters_GetAllyLife(const Monsters *monsters, int skill) {
+    for (int i = 0; i < monsters->ally_count; i++) {
+        const Monster *ally = &monsters->allies[i];
+        if (ally->skill == skill && ally->state != MONSTER_STATE_DYING) {
+            return ally->life / ally->max_life;
+        }
+    }
+    return 0;
+}
 
 int Monsters_CountAllies(const Monsters *monsters, int skill) {
     int result = 0;
@@ -1022,9 +1195,10 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
     MonsterKind *result = calloc(1, sizeof(MonsterKind));
     FAIL_IF_NULL(result);
     DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
-    const int  row   = summon->monster != NULL ? DataTable_FindRowByText(table, "Class", summon->monster)
-                       : summon->code != NULL  ? DataTable_FindRowByText(table, "Code", summon->code)
-                                               : corpse;
+    const int  row   = summon->name != NULL      ? DataTable_FindRowByText(table, "namco", summon->name)
+                       : summon->monster != NULL ? DataTable_FindRowByText(table, "Class", summon->monster)
+                       : summon->code != NULL    ? DataTable_FindRowByText(table, "Code", summon->code)
+                                                 : corpse;
     bool       found = false;
     for (int i = 0; i < MAX_VARIANTS && summon->shadow && hero != NULL; i++) {
         result->images[i] = Character_Clone(hero);
@@ -1045,17 +1219,7 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
     if (result == NULL) {
         return NULL;
     }
-    Fighter  *fighter        = &result->fighter;
-    const int percent        = 100 + summon->damage_percent;
-    fighter->level           = summon->level;
-    fighter->attack_rating  += summon->attack;
-    fighter->min_damage      = (fighter->min_damage * percent / 100) + summon->min_damage;
-    fighter->max_damage      = (fighter->max_damage * percent / 100) + summon->max_damage;
-    result->max_life         = (result->max_life * (100 + summon->life_percent) / 100) + summon->life;
-    result->min_life         = result->max_life;
-    result->run_speed        = SDL_max(result->run_speed, ALLY_MIN_SPEED);
-    result->summon           = *summon;
-    fighter->thorns_percent  = summon->thorns;
+    Monsters__Strengthen(result, summon);
     return result;
 }
 
@@ -1253,8 +1417,11 @@ static void Monsters__ShootForHero(Monsters *monsters, Monster *ally) {
             hit.min[ELEMENT_MAGIC] = hit.max[ELEMENT_MAGIC] = 0;
             hit.chill                                       = element == ELEMENT_COLD ? MAGE_CHILL : 0;
         }
-        Monsters__AddAllyShot(monsters, ally->shot, summon->shot_count, &hit, ally->walker.x, ally->walker.y,
-                              target->walker.x - ally->walker.x, target->walker.y - ally->walker.y);
+        const bool special = Monsters__Random(monsters, 0, 99) < summon->special_chance;
+        hit                = special ? summon->special_hit : hit;
+        Monsters__AddAllyShot(monsters, special ? summon->special : ally->shot, summon->shot_count, &hit,
+                              ally->walker.x, ally->walker.y, target->walker.x - ally->walker.x,
+                              target->walker.y - ally->walker.y);
     } else {
         return;
     }
@@ -1361,8 +1528,14 @@ static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGri
         return;
     }
     if (ally->think_time == 0) {
-        ally->think_time = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
-        if (target != NULL) {
+        ally->think_time     = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
+        const PathGrid cover = LevelMap_GetCover(monsters->map);
+        const bool     stays = target != NULL && summon->archer &&
+                           Walker_IsWayFree(&ally->walker, &cover,
+                                            (PathPoint){(int)floor(target->walker.x), (int)floor(target->walker.y)});
+        if (stays) {
+            Walker_Stop(&ally->walker);
+        } else if (target != NULL) {
             Monsters__GoNear(monsters, ally, grid, target->walker.x, target->walker.y, 1);
         } else if (far > ALLY_FOLLOW) {
             Monsters__GoNear(monsters, ally, grid, monsters->hero_x, monsters->hero_y, ALLY_PLACE);
@@ -1386,6 +1559,9 @@ static bool Monsters__UpdateSummon(Monsters *monsters, Monster *ally, uint32_t s
         if (ally->life_time == 0) {
             return false;
         }
+    }
+    if (ally->state < MONSTER_STATE_DYING) {
+        ally->life = SDL_min(ally->life + (summon->regeneration * step / 1000.0), ally->max_life);
     }
     ally->pulse_time -= SDL_min(ally->pulse_time, step);
     if (summon->aura > 0 && ally->pulse_time == 0 && ally->state < MONSTER_STATE_DYING) {
@@ -1550,6 +1726,11 @@ static void Monsters__Kill(Monsters *monsters, Monster *monster) {
     Monsters__SetState(monster, MONSTER_STATE_DYING);
     Character_Play(monster->character, CHARACTER_MODE_DEATH);
     Monsters__MakeNoise(monsters, monster, NOISE_DEATH);
+    for (size_t i = 0; monster->kind->raven && i < monsters->count; i++) {
+        if (monsters->monsters[i].called && monsters->monsters[i].state < MONSTER_STATE_DYING) {
+            Monsters__Kill(monsters, &monsters->monsters[i]); // They fall back into their graves
+        }
+    }
     for (size_t i = 0; monster->kind->coward && i < monsters->count; i++) {
         Monster *friend = &monsters->monsters[i];
         if (friend->kind == monster->kind && friend->state <= MONSTER_STATE_CHASE &&

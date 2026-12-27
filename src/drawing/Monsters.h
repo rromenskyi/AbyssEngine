@@ -22,6 +22,10 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
 // its home, or far away from the start if that is NULL.
 void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
+// Adds Blood Raven at her place. She shoots, walks around and calls the dead out of their graves, who die with her.
+// Returns her index or NOBODY.
+int Monsters_AddBloodRaven(Monsters *monsters, PathPoint home);
+
 int Monsters_CountAlive(const Monsters *monsters);
 
 size_t      Monsters_GetCount(const Monsters *monsters);
@@ -50,7 +54,8 @@ typedef struct MonsterShot {
 bool Monsters_TakeShot(Monsters    *monsters,
                        MonsterShot *shot);     // Returns false if there are no more since the last update
 int  Monsters_TakePierced(Monsters *monsters); // Killed by thorns or allies since the last update, or NOBODY
-bool Monsters_WasRaised(const Monsters *monsters, int index); // It was dead before, so there is nothing to gain
+bool Monsters_WasRaised(const Monsters *monsters,
+                        int             index); // It was dead before or was called, so there is nothing to gain
 
 // Called for each monster that dies
 typedef void (*MonsterKillCallback)(void *context, int monster);
@@ -118,12 +123,14 @@ typedef struct AllyShot {
     double     direction_y;
 } AllyShot;
 
-bool Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
-void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
-void Monsters_DismissAllies(Monsters *monsters);
-int  Monsters_GetAllyCount(const Monsters *monsters);
-int  Monsters_CountAllies(const Monsters *monsters, int skill); // Called by the skill with this id
-bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
+bool   Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
+void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
+void   Monsters_ImproveAlly(Monsters *monsters, const Summon *summon);     // The first one of that skill, also heals it
+void   Monsters_DismissAllies(Monsters *monsters);
+int    Monsters_GetAllyCount(const Monsters *monsters);
+int    Monsters_CountAllies(const Monsters *monsters, int skill); // Called by the skill with this id
+double Monsters_GetAllyLife(const Monsters *monsters, int skill); // Of the first one, between 0 and 1. Zero if none
+bool   Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
 
 // Shots that are aimed at the hero may meet an ally. Returns false if there is none.
 bool Monsters_HurtAllyAt(Monsters *monsters, double x, double y, double radius, int damage);

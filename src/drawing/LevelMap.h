@@ -25,6 +25,9 @@ enum LevelId {
     LEVEL_ID_PASSAGE_2   = 14,
     LEVEL_ID_HOLE_2      = 15,
     LEVEL_ID_PIT_2       = 16,
+    LEVEL_ID_GRAVEYARD   = 17, // The Burial Grounds
+    LEVEL_ID_CRYPT       = 18,
+    LEVEL_ID_MAUSOLEUM   = 19,
     LEVEL_ID_TRISTRAM    = 38
 };
 
@@ -66,6 +69,7 @@ int       LevelMap_GetWarpLevel(const LevelMap *map, int warp);  // The id of th
 SDL_Rect  LevelMap_GetWarpBounds(const LevelMap *map, int warp); // Where it can be clicked, in the world
 int       LevelMap_FindWarp(const LevelMap *map, int level_id);  // The one to a level, or NO_WARP
 bool      LevelMap_IsCave(const LevelMap *map);
+bool      LevelMap_IsCrypt(const LevelMap *map); // These are caves as well
 
 // The levels of the wilderness are connected by passes at the edges of both maps
 #define NO_PASS (-1)

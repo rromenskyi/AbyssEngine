@@ -3,6 +3,7 @@
 #include "../common/GameText.h"
 #include "../common/Globals.h"
 #include "../common/HeroTable.h"
+#include "../common/Hirelings.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
@@ -73,6 +74,8 @@
 #define ALLIES_X                8 // Pictures of those who fight for the hero
 #define ALLIES_Y                8
 #define ALLIES_PITCH            56
+#define LIFE_BAR_HEIGHT         4
+#define LOW_LIFE                0.35
 #define BLOCK_MAX               75
 #define BLOW_WEAR               25 // One of so many blows costs the weapon a point of durability
 #define ARMOR_WEAR              10 // The same for the armor
@@ -269,6 +272,9 @@ struct GamePanels {
     bool             works[HERO_ITEMS_MAX];         // The items that are worn, not broken and not too heavy
     Sprite          *other_icons[HERO_CLASS_COUNT]; // For skills of other classes
     Sprite          *socket_sprite;
+    Sprite          *portrait; // Of the hireling
+    DataTable       *hireling_table;
+    double           hireling_life;
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -626,9 +632,14 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         Skills_Load(&result->skills, table, hero);
         result->skill_table = table;
         GamePanels__LoadMagic(result);
-        result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
-        result->class_icons   = GamePanels__LoadIcons(hero->hero_class, palette_name);
-        result->skill_panel   = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
+        result->socket_sprite  = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
+        result->portrait       = GamePanels__CreateSprite(HIRELING_PORTRAIT, palette_name);
+        data                   = FileManager_ReadFile(TABLE_HIRELINGS, &size);
+        result->hireling_table = DataTable_Parse((const char *)data, size);
+        FAIL_IF_NULL(result->hireling_table);
+        free(data);
+        result->class_icons = GamePanels__LoadIcons(hero->hero_class, palette_name);
+        result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
     }
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
@@ -688,6 +699,8 @@ void GamePanels_Destroy(GamePanels **panels) {
     }
     CharacterPanel_Destroy(&old->character_panel);
     DataTable_Destroy(&old->skill_table);
+    Sprite_Destroy(&old->portrait);
+    DataTable_Destroy(&old->hireling_table);
     for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
         DataTable_Destroy(&old->magic_files[i]);
     }
@@ -1032,6 +1045,58 @@ void GamePanels_SetCainQuest(GamePanels *panels, CainQuest quest) {
     }
 }
 
+RavenQuest GamePanels_GetRavenQuest(const GamePanels *panels) { return panels->hero.raven_quest; }
+
+void GamePanels_SetRavenQuest(GamePanels *panels, RavenQuest quest) {
+    if (panels->hero.raven_quest != quest) {
+        panels->hero.raven_quest = quest;
+        panels->changed          = true;
+        GamePanels__Save(panels);
+    }
+}
+
+const HeroHireling *GamePanels_GetHireling(const GamePanels *panels) { return &panels->hero.hireling; }
+
+const DataTable *GamePanels_GetHirelingTable(const GamePanels *panels) { return panels->hireling_table; }
+
+const char *GamePanels_GetHirelingName(const HeroHireling *hireling) {
+    char key[16];
+    snprintf(key, sizeof(key), "merc%02d", hireling->name);
+    return GameText_Get(key, "Rogue");
+}
+
+bool GamePanels_Hire(GamePanels *panels, const HeroHireling *hireling, int price) {
+    if (price > panels->hero.gold) {
+        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        return false;
+    }
+    panels->hero.gold          -= price;
+    panels->hero.hireling       = *hireling;
+    panels->hero.hireling.dead  = false;
+    panels->changed             = true;
+    GamePanels__Save(panels);
+    return true;
+}
+
+void GamePanels_LoseHireling(GamePanels *panels) {
+    panels->hero.hireling.dead = true;
+    panels->changed            = true;
+    GamePanels__Save(panels);
+}
+
+bool GamePanels_TeachHireling(GamePanels *panels, int experience, int monster_level) {
+    HeroHireling *hireling = &panels->hero.hireling;
+    if (hireling->name == 0 || hireling->dead) {
+        return false;
+    }
+    panels->changed = true;
+    return Hirelings_AddExperience(panels->hireling_table, hireling,
+                                   Combat_ScaleExperience(experience, hireling->level, monster_level),
+                                   panels->hero.level);
+}
+
+void GamePanels_SetHirelingLife(GamePanels *panels, double part) { panels->hireling_life = part; }
+
 void GamePanels_SetCairnOrder(GamePanels *panels, const int order[CAIRN_STONES]) {
     memcpy(panels->cairn_order, order, sizeof(panels->cairn_order));
 }
@@ -1360,6 +1425,8 @@ void GamePanels_TakeDamage(GamePanels *panels, int damage) {
 }
 
 // Less than one point of life would be shown as zero
+int GamePanels_GetHeroLevel(const GamePanels *panels) { return panels->hero.level; }
+
 bool GamePanels_IsDead(const GamePanels *panels) { return panels->life < 1; }
 
 void GamePanels_Revive(GamePanels *panels) {
@@ -2794,8 +2861,29 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
     GamePanels__DrawItem(panels, kind, x, y);
 }
 
+// The picture with a bar for the life and the name. Returns the place for the next picture.
+static int GamePanels__DrawHireling(GamePanels *panels) {
+    const HeroHireling *hireling = &panels->hero.hireling;
+    if (hireling->name == 0 || hireling->dead || panels->left != LEFT_NONE) {
+        return ALLIES_X;
+    }
+    int width;
+    int height;
+    Sprite_GetFrameSize(panels->portrait, 0, &width, &height);
+    const SDL_Rect back  = {ALLIES_X, ALLIES_Y, width, LIFE_BAR_HEIGHT};
+    const SDL_Rect bar   = {ALLIES_X, ALLIES_Y, (int)(width * panels->hireling_life), LIFE_BAR_HEIGHT};
+    const bool     low   = panels->hireling_life < LOW_LIFE;
+    const int      label = ALLIES_Y + LIFE_BAR_HEIGHT + height + 3;
+    GamePanels__Fill(&back, 0x00, 0x00, 0x00, 0xC0);
+    GamePanels__Fill(&bar, low ? 0xC0 : 0x20, low ? 0x20 : 0xA0, 0x20, 0xFF);
+    GamePanels__DrawFrame(panels->portrait, 0, ALLIES_X, ALLIES_Y + LIFE_BAR_HEIGHT + 1);
+    Label_SetText(panels->hint_labels[0], GamePanels_GetHirelingName(hireling));
+    Label_Draw(panels->hint_labels[0], ALLIES_X, label);
+    return ALLIES_X + SDL_max(width, Label_GetWidth(panels->hint_labels[0])) + ALLIES_X;
+}
+
 static void GamePanels__DrawAllies(GamePanels *panels) {
-    int x = ALLIES_X;
+    int x = GamePanels__DrawHireling(panels);
     for (int i = 0; i < Skills_GetTotal(&panels->skills) && panels->left == LEFT_NONE; i++) {
         if (panels->skills.allies[i] == 0) {
             continue;

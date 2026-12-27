@@ -26,7 +26,8 @@
 #define TEXT_ROWS     6
 #define TEXT_COLUMNS  36
 #define ROW_HEIGHT    18
-#define CAIN_INDEX    3 // Its place in the list
+#define RAVEN_INDEX   1 // Their places in the list
+#define CAIN_INDEX    3
 #define FRAME_ACTIVE  0
 #define FRAME_DONE    24
 #define FRAME_LOCKED  26
@@ -137,6 +138,20 @@ static void QuestPanel__DescribeDen(const HeroSave *hero, int monsters_left, cha
     }
 }
 
+static void QuestPanel__DescribeRaven(const HeroSave *hero, char *text, size_t size) {
+    static const char *const keys[RAVEN_QUEST_COUNT] = {[RAVEN_QUEST_GIVEN]    = "qstsa1q21",
+                                                        [RAVEN_QUEST_ENTERED]  = "qstsa1q22",
+                                                        [RAVEN_QUEST_KILLED]   = "qstsa1q23",
+                                                        [RAVEN_QUEST_REWARDED] = "qstsComplete"};
+    if (keys[hero->raven_quest] != NULL) {
+        snprintf(text, size, "%s", GameText_Get(keys[hero->raven_quest], "Kill Blood Raven."));
+    } else if (hero->den_quest == DEN_QUEST_REWARDED) {
+        snprintf(text, size, "Talk to Kashya in the Rogue Encampment.");
+    } else {
+        snprintf(text, size, "Help Akara with the Den of Evil first.");
+    }
+}
+
 const char *QuestPanel_GetStoneName(int stone) {
     static const char *const names[CAIRN_STONES] = {"Alpha", "Beta", "Gamma", "Delta", "Lambda"};
     return names[stone];
@@ -173,6 +188,9 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
         if (i == 0 && hero->den_quest != DEN_QUEST_UNKNOWN) {
             frame = hero->den_quest == DEN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
         }
+        if (i == RAVEN_INDEX && hero->raven_quest != RAVEN_QUEST_UNKNOWN) {
+            frame = hero->raven_quest == RAVEN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
+        }
         if (i == CAIN_INDEX && hero->cain_quest != CAIN_QUEST_UNKNOWN) {
             frame = hero->cain_quest == CAIN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
         }
@@ -188,6 +206,9 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
     if (panel->selected == 0) {
         QuestPanel__DescribeDen(hero, monsters_left, text, sizeof(text));
+    }
+    if (panel->selected == RAVEN_INDEX) {
+        QuestPanel__DescribeRaven(hero, text, sizeof(text));
     }
     if (panel->selected == CAIN_INDEX) {
         QuestPanel__DescribeCain(hero, cairn_order, text, sizeof(text));
