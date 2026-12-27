@@ -1,70 +1,57 @@
 #include "MapPanel.h"
+#include "../common/AutoMap.h"
+#include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
-#include "../types/DS1.h"
+#include "../common/ResourcePaths.h"
 #include "Label.h"
-#include "LevelMap.h"
-#include <SDL2/SDL.h>
+#include "Sprite.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define CELL_SIZE   6                      // One tile on the map, in screen pixels
-#define SEEN_RADIUS 7                      // Tiles around the hero that get revealed
-#define BLINK_MS    400                    // How fast the hero marker blinks
-#define MAP_WIDTH   240                    // Panel width in screen pixels
-#define MAP_HEIGHT  180                    // Panel height in screen pixels
-#define MAP_X       (800 - MAP_WIDTH - 10) // Top right corner
-#define MAP_Y       10
+#define MAX_MAPS     4
+#define BLOCK_SIZE   8 // Tiles. Whole blocks of the map are revealed
+#define HALF_WIDTH   8 // Of a tile on the automap
+#define HALF_HEIGHT  4
+#define IMAGE_HEIGHT 32
+#define VIEW_WIDTH   800
+#define VIEW_HEIGHT  600
+#define MARK_X       5 // Size of the crosses
+#define MARK_Y       3
 
-// One byte per tile: bit 0 = seen, bit 1 = warp mark is here
+typedef struct SeenMap {
+    const LevelMap *map;    // NULL if this one is not used
+    int16_t        *images; // LEVEL_MAP_MAX_TILES entries per tile
+    bool           *seen;   // One entry per tile
+} SeenMap;
+
 struct MapPanel {
-    int       width;
-    int       height;
-    bool      open;
-    Label    *title;
-    uint8_t  *seen;
-    int       map_width;
-    int       map_height;
-    int       start_x; // Tile at the center of the screen
-    int       start_y;
-    PathPoint warp; // Subtile where the way out is
-    bool      have_warp;
-    uint64_t  last_blink;
+    SeenMap  maps[MAX_MAPS];
+    AutoMap *rules;
+    Sprite  *sprite;
+    Label   *label;
+    bool     open;
+    double   hero_x; // Subtiles
+    double   hero_y;
 };
-
-static bool MapPanel__TileSeen(const MapPanel *panel, int tx, int ty) {
-    return tx >= 0 && ty >= 0 && tx < panel->map_width && ty < panel->map_height &&
-           (panel->seen[(ty * panel->map_width) + tx] & 1U) != 0;
-}
-
-static void MapPanel__SetSeen(MapPanel *panel, int tx, int ty) {
-    if (tx < 0 || ty < 0 || tx >= panel->map_width || ty >= panel->map_height) {
-        return;
-    }
-    panel->seen[(ty * panel->map_width) + tx] |= 1U;
-}
-
-static void MapPanel__RevealAround(MapPanel *panel, int center_tx, int center_ty) {
-    for (int ty = center_ty - SEEN_RADIUS; ty <= center_ty + SEEN_RADIUS; ty++) {
-        for (int tx = center_tx - SEEN_RADIUS; tx <= center_tx + SEEN_RADIUS; tx++) {
-            MapPanel__SetSeen(panel, tx, ty);
-        }
-    }
-}
 
 MapPanel *MapPanel_Create(const char *palette_name) {
     MapPanel *result = calloc(1, sizeof(MapPanel));
     FAIL_IF_NULL(result);
-    result->width  = MAP_WIDTH;
-    result->height = MAP_HEIGHT;
-    result->open   = false;
-    result->title  = Label_Create(FONTS_FONT16, palette_name);
-    Label_SetAlignment(result->title, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
-    Label_SetColor(result->title, 0xC8, 0xB0, 0x70, 0xFF);
-    Label_SetText(result->title, "Automap");
-    result->have_warp  = false;
-    result->last_blink = SDL_GetTicks64();
+    size_t     size;
+    uint8_t   *data  = FileManager_ReadFile(TABLE_AUTO_MAP, &size);
+    DataTable *table = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(table);
+    result->rules = AutoMap_Create(table);
+    FAIL_IF_NULL(result->rules);
+    result->sprite = Sprite_Create(AUTO_MAP_IMAGES, palette_name);
+    result->label  = Label_Create(FONTS_FONTFORMAL10, PALETTE_UNITS);
+    Sprite_SetBlendMode(result->sprite, SDL_BLENDMODE_BLEND);
+    Label_SetAlignment(result->label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
+    Label_SetColor(result->label, 0xD0, 0xA8, 0x60, 0xFF);
+    DataTable_Destroy(&table);
+    free(data);
     return result;
 }
 
@@ -73,8 +60,13 @@ void MapPanel_Destroy(MapPanel **panel) {
         return;
     }
     MapPanel *old = *panel;
-    Label_Destroy(&old->title);
-    free(old->seen);
+    for (int i = 0; i < MAX_MAPS; i++) {
+        free(old->maps[i].images);
+        free(old->maps[i].seen);
+    }
+    AutoMap_Destroy(&old->rules);
+    Sprite_Destroy(&old->sprite);
+    Label_Destroy(&old->label);
     free(old);
     *panel = NULL;
 }
@@ -83,106 +75,150 @@ void MapPanel_Toggle(MapPanel *panel) { panel->open = !panel->open; }
 
 bool MapPanel_IsOpen(const MapPanel *panel) { return panel->open; }
 
-void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double hero_y) {
-    const int tile_w = LevelMap_GetWidth(map) * SUBTILES_PER_TILE;
-    const int tile_h = LevelMap_GetHeight(map) * SUBTILES_PER_TILE;
-    if (panel->map_width != tile_w || panel->map_height != tile_h) {
-        free(panel->seen);
-        panel->map_width  = tile_w;
-        panel->map_height = tile_h;
-        panel->seen       = calloc((size_t)tile_w * tile_h, 1);
-        if (panel->seen == NULL) {
-            panel->map_width  = 0;
-            panel->map_height = 0;
-            return;
+static const char *MapPanel__GetKind(int level_id) {
+    switch (level_id) {
+    case LEVEL_ID_ACT_1_TOWN:
+        return "1 Town";
+    case LEVEL_ID_DEN_OF_EVIL:
+        return "1 Cave";
+    default:
+        return "1 Wilderness";
+    }
+}
+
+static int MapPanel__GetLevel(const LevelMap *map, int tile_x, int tile_y) {
+    return LevelMap_GetLevelAt(map, tile_x * SUBTILES_PER_TILE, tile_y * SUBTILES_PER_TILE);
+}
+
+// Looks up the images of all tiles once
+static void MapPanel__LoadMap(const MapPanel *panel, SeenMap *seen, const LevelMap *map) {
+    const int    width  = LevelMap_GetWidth(map);
+    const int    height = LevelMap_GetHeight(map);
+    const size_t count  = (size_t)width * (size_t)height;
+    const int    last   = (int)Sprite_GetFrameCount(panel->sprite);
+    seen->map           = map;
+    seen->seen          = calloc(count, sizeof(bool));
+    seen->images        = malloc(count * LEVEL_MAP_MAX_TILES * sizeof(int16_t));
+    FAIL_IF_NULL(seen->seen);
+    FAIL_IF_NULL(seen->images);
+    for (int i = 0; i < (int)count; i++) {
+        TileId      tiles[LEVEL_MAP_MAX_TILES];
+        const int   x     = i % width;
+        const int   y     = i / width;
+        const char *kind  = MapPanel__GetKind(MapPanel__GetLevel(map, x, y));
+        const int   found = LevelMap_GetTiles(map, x, y, tiles);
+        for (int k = 0; k < LEVEL_MAP_MAX_TILES; k++) {
+            const int image = k < found ? AutoMap_Find(panel->rules, kind, tiles[k].orientation, tiles[k].main_index,
+                                                       tiles[k].sub_index, ((uint32_t)x * 7) + ((uint32_t)y * 13))
+                                        : AUTO_MAP_NOTHING;
+            seen->images[(i * LEVEL_MAP_MAX_TILES) + k] = (int16_t)(image < last ? image : AUTO_MAP_NOTHING);
         }
     }
-    double tx, ty;
-    LevelMap_WorldToSubtile(hero_x, hero_y, &tx, &ty);
-    tx = floor(tx / SUBTILES_PER_TILE);
-    ty = floor(ty / SUBTILES_PER_TILE);
-    MapPanel__RevealAround(panel, (int)tx, (int)ty);
-    panel->start_x = (int)tx;
-    panel->start_y = (int)ty;
+}
 
-    panel->have_warp = false;
-    if (LevelMap_GetLevelId(map) == LEVEL_ID_DEN_OF_EVIL) {
-        panel->warp      = LevelMap_GetWarp(map);
-        panel->have_warp = true;
+static const SeenMap *MapPanel__FindMap(const MapPanel *panel, const LevelMap *map) {
+    for (int i = 0; i < MAX_MAPS; i++) {
+        if (panel->maps[i].map == map) {
+            return &panel->maps[i];
+        }
+    }
+    return NULL;
+}
+
+void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double hero_y) {
+    const int width  = LevelMap_GetWidth(map);
+    const int height = LevelMap_GetHeight(map);
+    const int tile_x = (int)floor(hero_x / SUBTILES_PER_TILE);
+    const int tile_y = (int)floor(hero_y / SUBTILES_PER_TILE);
+    SeenMap  *seen   = NULL;
+    for (int i = 0; i < MAX_MAPS && seen == NULL; i++) {
+        if (panel->maps[i].map == map || panel->maps[i].map == NULL) {
+            seen = &panel->maps[i];
+        }
+    }
+    if (seen == NULL) {
+        return;
+    }
+    const bool fresh = seen->map == NULL;
+    const bool moved = tile_x != (int)floor(panel->hero_x / SUBTILES_PER_TILE) ||
+                       tile_y != (int)floor(panel->hero_y / SUBTILES_PER_TILE);
+    panel->hero_x = hero_x;
+    panel->hero_y = hero_y;
+    if (fresh) {
+        MapPanel__LoadMap(panel, seen, map);
+    } else if (!moved) {
+        return;
+    }
+    const bool in_town = MapPanel__GetLevel(map, tile_x, tile_y) == LEVEL_ID_ACT_1_TOWN;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            const bool close = abs((x / BLOCK_SIZE) - (tile_x / BLOCK_SIZE)) <= 1 &&
+                               abs((y / BLOCK_SIZE) - (tile_y / BLOCK_SIZE)) <= 1;
+            seen->seen[(y * width) + x] |=
+                close || (in_town && fresh && MapPanel__GetLevel(map, x, y) == LEVEL_ID_ACT_1_TOWN);
+        }
     }
 }
 
-static SDL_Color MapPanel__TileColor(uint8_t flags) {
-    if ((flags & FLAG_BLOCK_WALK) != 0) {
-        return (SDL_Color){0x60, 0x50, 0x40, 0xFF}; // Walls, trees, fences
-    }
-    if ((flags & FLAG_BLOCK_SHOTS) != 0) {
-        return (SDL_Color){0x40, 0x60, 0x80, 0xFF}; // Water
-    }
-    return (SDL_Color){0x30, 0x30, 0x30, 0xFF}; // Floor
+// The upper corner of a subtile on the screen
+static SDL_Point MapPanel__GetPosition(const MapPanel *panel, double x, double y, int center_x, int center_y) {
+    const double left = (x - panel->hero_x) / SUBTILES_PER_TILE;
+    const double top  = (y - panel->hero_y) / SUBTILES_PER_TILE;
+    return (SDL_Point){center_x + (int)lround((left - top) * HALF_WIDTH),
+                       center_y + (int)lround((left + top) * HALF_HEIGHT)};
 }
 
-bool MapPanel_Draw(MapPanel *panel, const LevelMap *map) {
-    if (!panel->open) {
-        return false;
+static void MapPanel__DrawCross(SDL_Point center, SDL_Color color) {
+    SDL_SetRenderDrawColor(sdl_renderer, color.r, color.g, color.b, color.a);
+    for (int i = 0; i < 2; i++) {
+        SDL_RenderDrawLine(sdl_renderer, center.x - MARK_X, center.y - MARK_Y + i, center.x + MARK_X,
+                           center.y + MARK_Y + i);
+        SDL_RenderDrawLine(sdl_renderer, center.x - MARK_X, center.y + MARK_Y + i, center.x + MARK_X,
+                           center.y - MARK_Y + i);
     }
-    if (panel->seen == NULL) {
-        panel->open = false;
-        return false;
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+}
+
+void MapPanel_Draw(const MapPanel *panel, const LevelMap *map, int center_x, int center_y, const MapMark *marks,
+                   int mark_count) {
+    const SeenMap *seen = MapPanel__FindMap(panel, map);
+    if (!panel->open || seen == NULL) {
+        return;
     }
-
-    const int cx = MAP_X + panel->width / 2;
-
-    // Panel background
-    SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xC0);
-    SDL_Rect back = {MAP_X, MAP_Y, panel->width, panel->height};
-    SDL_RenderFillRect(sdl_renderer, &back);
-    SDL_SetRenderDrawColor(sdl_renderer, 0xC8, 0xB0, 0x70, 0xFF);
-    SDL_RenderDrawRect(sdl_renderer, &back);
-
-    Label_Draw(panel->title, cx, MAP_Y + 6);
-
-    const int visible_w = panel->width / CELL_SIZE;
-    const int visible_h = panel->height / CELL_SIZE;
-    const int start_tx  = panel->start_x - visible_w / 2;
-    const int start_ty  = panel->start_y - visible_h / 2;
-
-    for (int ty = 0; ty < visible_h; ty++) {
-        const int map_ty = start_ty + ty;
-        for (int tx = 0; tx < visible_w; tx++) {
-            const int map_tx = start_tx + tx;
-            if (!MapPanel__TileSeen(panel, map_tx, map_ty)) {
+    const int width  = LevelMap_GetWidth(map);
+    const int height = LevelMap_GetHeight(map);
+    // From back to front
+    for (int row = 0; row <= width + height - 2; row++) {
+        for (int x = SDL_max(0, row - height + 1); x <= SDL_min(row, width - 1); x++) {
+            const int index = ((row - x) * width) + x;
+            if (!seen->seen[index]) {
                 continue;
             }
-            const uint8_t   flags = LevelMap_GetTileFlags(map, map_tx, map_ty);
-            const SDL_Color c     = MapPanel__TileColor(flags);
-            SDL_SetRenderDrawColor(sdl_renderer, c.r, c.g, c.b, c.a);
-            const int mx   = MAP_X + tx * CELL_SIZE;
-            const int my   = MAP_Y + 20 + ty * CELL_SIZE;
-            SDL_Rect  rect = {mx, my, CELL_SIZE, CELL_SIZE};
-            SDL_RenderFillRect(sdl_renderer, &rect);
+            const SDL_Point corner =
+                MapPanel__GetPosition(panel, x * SUBTILES_PER_TILE, (row - x) * SUBTILES_PER_TILE, center_x, center_y);
+            const int left = corner.x - HALF_WIDTH;
+            const int top  = corner.y + (2 * HALF_HEIGHT) - IMAGE_HEIGHT;
+            if (left <= -2 * HALF_WIDTH || left >= VIEW_WIDTH || top <= -IMAGE_HEIGHT || top >= VIEW_HEIGHT) {
+                continue;
+            }
+            for (int i = 0; i < LEVEL_MAP_MAX_TILES; i++) {
+                const int image = seen->images[(index * LEVEL_MAP_MAX_TILES) + i];
+                if (image != AUTO_MAP_NOTHING) {
+                    Sprite_DrawMulti(panel->sprite, (uint32_t)image, left, top, 1, 1);
+                }
+            }
         }
     }
-
-    if (panel->have_warp) {
-        const int wx = MAP_X + (((panel->warp.x / SUBTILES_PER_TILE) - start_tx) * CELL_SIZE);
-        const int wy = MAP_Y + 20 + (((panel->warp.y / SUBTILES_PER_TILE) - start_ty) * CELL_SIZE);
-        SDL_SetRenderDrawColor(sdl_renderer, 0xC0, 0xC0, 0x00, 0xFF);
-        SDL_Rect warp = {wx - 2, wy - 2, CELL_SIZE + 4, CELL_SIZE + 4};
-        SDL_RenderDrawRect(sdl_renderer, &warp);
+    for (int i = 0; i < mark_count; i++) {
+        const int x = (int)floor(marks[i].x / SUBTILES_PER_TILE);
+        const int y = (int)floor(marks[i].y / SUBTILES_PER_TILE);
+        if (x < 0 || y < 0 || x >= width || y >= height || !seen->seen[(y * width) + x]) {
+            continue;
+        }
+        const SDL_Point position = MapPanel__GetPosition(panel, marks[i].x, marks[i].y, center_x, center_y);
+        MapPanel__DrawCross(position, (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF});
+        Label_SetText(panel->label, marks[i].name);
+        Label_Draw(panel->label, position.x, position.y - MARK_Y - 2);
     }
-
-    // Blinking hero in the center
-    const uint64_t now = SDL_GetTicks64();
-    if (now - panel->last_blink >= BLINK_MS) {
-        panel->last_blink = now;
-    }
-    if (((now / BLINK_MS) % 2) == 0) {
-        SDL_SetRenderDrawColor(sdl_renderer, 0xFF, 0xFF, 0xFF, 0xFF);
-        SDL_Rect hero = {MAP_X + (visible_w / 2) * CELL_SIZE - 1, MAP_Y + 20 + (visible_h / 2) * CELL_SIZE - 1, 3, 3};
-        SDL_RenderFillRect(sdl_renderer, &hero);
-    }
-
-    return true;
+    MapPanel__DrawCross((SDL_Point){center_x, center_y}, (SDL_Color){0x50, 0x90, 0xFF, 0xFF});
 }

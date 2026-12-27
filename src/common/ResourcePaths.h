@@ -49,6 +49,7 @@
 #define CHARACTER_COF_PATH        "/data/global/%s/%s/cof/%s%s%s.cof"
 #define CHARACTER_PART_PATH       "/data/global/%s/%s/%s/%s%s%s%s%s.dcc"
 #define TABLE_OBJECTS             "/data/global/excel/Objects.txt"
+#define TABLE_AUTO_MAP            "/data/global/excel/AutoMap.txt"
 #define TABLE_OBJECT_GROUPS       "/data/global/excel/ObjGroup.txt"
 #define TABLE_MISSILES            "/data/global/excel/Missiles.txt"
 #define MISSILE_IMAGE_PATH        "/data/global/missiles/%s.dcc"
@@ -95,7 +96,10 @@
 #define PANEL_MINI          "/data/global/ui/PANEL/minipanel_s.dc6"
 #define PANEL_MINI_BUTTONS  "/data/global/ui/PANEL/minipanelbtn.dc6"
 #define PANEL_GOLD_BUTTON   "/data/global/ui/PANEL/goldcoinbtn.dc6"
+#define AUTO_MAP_IMAGES     "/data/global/ui/AUTOMAP/MaxiMap.dc6"
 #define PANEL_SKILL_ICONS   "/data/global/ui/SPELLS/Skillicon.dc6"
+#define PANEL_CLASS_ICONS   "/data/global/ui/SPELLS/%sSkillicon.dc6"     // With two letters of the class
+#define PANEL_SKILL_TREE    "/data/global/ui/SPELLS/skltree_%c_back.dc6" // With a letter of the class
 
 // -- Palettes
 #define PALETTE_PATH       "/data/global/Palette/%s/pal.dat"

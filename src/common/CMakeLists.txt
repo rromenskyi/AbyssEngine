@@ -1,6 +1,7 @@
 target_sources(${PROJECT_NAME}
         PRIVATE
         AbyssConfiguration.c AbyssConfiguration.h
+        AutoMap.c AutoMap.h
         Cave.c Cave.h
         Chests.c Chests.h
         Combat.c Combat.h

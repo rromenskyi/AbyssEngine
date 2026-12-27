@@ -36,10 +36,11 @@ The first complete piece of the game, from accepting a quest to its reward.
 Levels start to matter, and classes start to play differently.
 
 - [ ] Character panel with strength, dexterity, vitality and energy, and points to spend
-- [ ] Mana and stamina that are used up and come back, and the potions for them
+- [x] Mana that is used up and comes back, and the potions for it
+- [ ] The same for stamina
 - [ ] Requirements of items
-- [ ] Skill panel, skill points and skills on the left and right mouse button
-- [ ] The first working skills of each class
+- [x] Skill panel, skill points and skills on the left and right mouse button
+- [x] The first working skills of each class
 - [ ] Fallen shamans that cast and raise the dead
 - [ ] Thrown weapons, and two weapons for barbarians and assassins
 
@@ -60,7 +61,8 @@ Levels start to matter, and classes start to play differently.
 
 - [ ] Cold Plains, Stony Field, Dark Wood, Black Marsh and Tamoe Highland
 - [ ] Caves, crypts, the Tower, the Monastery, the Jail, the Cathedral and the Catacombs
-- [ ] Waypoints and the automap
+- [x] The automap
+- [ ] Waypoints
 - [ ] All six quests, with Cain, Tristram, Blood Raven, the Countess and the Smith
 - [ ] The remaining monsters of the act
 - [ ] Hirelings

@@ -760,22 +760,21 @@ int LevelMap_GetWidth(const LevelMap *map) { return map->width; }
 int LevelMap_GetHeight(const LevelMap *map) { return map->height; }
 int LevelMap_GetLevelId(const LevelMap *map) { return map->level_id; }
 
-uint8_t LevelMap_GetTileFlags(const LevelMap *map, int tx, int ty) {
-    if (tx < 0 || ty < 0 || tx >= map->width || ty >= map->height) {
-        return 0;
-    }
-    const MapCell *cell = &map->cells[(ty * map->width) + tx];
-    for (int i = 0; i < DS1_MAX_FLOORS; i++) {
-        if (cell->floors[i] != NULL && cell->floors[i]->tile != NULL) {
-            return cell->floors[i]->tile->subtile_flags[DT1_SUBTILE_COUNT / 2];
+static int LevelMap__AddTileIds(MapTile *const *tiles, int size, TileId *result, int count) {
+    for (int i = 0; i < size && count < LEVEL_MAP_MAX_TILES; i++) {
+        if (tiles[i] != NULL) {
+            const DT1Tile *tile = tiles[i]->tile;
+            result[count++]     = (TileId){tile->orientation, tile->main_index, tile->sub_index};
         }
     }
-    for (int i = 0; i < MAX_LAYERS; i++) {
-        if (cell->walls[i] != NULL && cell->walls[i]->tile != NULL) {
-            return cell->walls[i]->tile->subtile_flags[DT1_SUBTILE_COUNT / 2];
-        }
-    }
-    return 0;
+    return count;
+}
+
+int LevelMap_GetTiles(const LevelMap *map, int tile_x, int tile_y, TileId result[LEVEL_MAP_MAX_TILES]) {
+    const MapCell *cell  = &map->cells[(tile_y * map->width) + tile_x];
+    int            count = LevelMap__AddTileIds(cell->floors, DS1_MAX_FLOORS, result, 0);
+    count                = LevelMap__AddTileIds(cell->lower_walls, MAX_LAYERS, result, count);
+    return LevelMap__AddTileIds(cell->walls, MAX_LAYERS, result, count);
 }
 
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count) {

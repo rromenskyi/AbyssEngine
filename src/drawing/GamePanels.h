@@ -38,6 +38,7 @@ void     GamePanels_ExplainEmpty(GamePanels *panels);     // Tells the player wh
 HeroLook GamePanels_GetLook(const GamePanels *panels);
 void     GamePanels_SetInTown(GamePanels *panels, bool in_town); // Portals only lead to the town
 bool     GamePanels_TakePortal(GamePanels *panels);              // True once after the hero used a town portal
+bool     GamePanels_TakeMap(GamePanels *panels);                 // True once after the button of the automap
 void     GamePanels_TakeDamage(GamePanels *panels, int damage);
 bool     GamePanels_IsDead(const GamePanels *panels);
 int      GamePanels_GetMaxLife(const GamePanels *panels);
@@ -55,10 +56,16 @@ int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of 
 // Takes the item out of the hand. Returns NULL if there is none.
 const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity);
 
-// The skill tree
-void GamePanels_ToggleSkills(GamePanels *panels); // Opens or closes the skill panel
-bool GamePanels_IsSkillsOpen(const GamePanels *panels);
-bool GamePanels_UpdateSkills(GamePanels *panels, int *skill_points); // Call once per frame while open
-void GamePanels_DrawSkills(GamePanels *panels, int skill_points);    // Draw the skill tree
+// The skills of the hero, by index or NO_SKILL for the normal attack
+const Skills *GamePanels_GetSkills(const GamePanels *panels);
+SkillBonuses  GamePanels_GetBonuses(const GamePanels *panels); // The fighter already has those of a fight
+int           GamePanels_GetChosenSkill(const GamePanels *panels, bool right);
+
+// Returns why a skill cannot be used now, or NULL. The text is empty if it is only a matter of a moment.
+const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index);
+void        GamePanels_PayForSkill(GamePanels *panels, int index); // Takes the mana
+void        GamePanels_StartBuff(GamePanels *panels, int index);
+void        GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
+void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
 
 #endif // ABYSS_GAME_PANELS_H

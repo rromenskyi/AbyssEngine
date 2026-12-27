@@ -14,6 +14,15 @@
 
 typedef struct LevelMap LevelMap;
 
+#define LEVEL_MAP_MAX_TILES 6 // Of a cell, for the automap
+
+// What the tile files call a tile
+typedef struct TileId {
+    int orientation;
+    int main_index;
+    int sub_index;
+} TileId;
+
 // Something that stands on the map and may be hidden by walls
 typedef struct MapObject {
     double x; // In subtiles
@@ -33,8 +42,6 @@ const char *LevelMap_GetName(const LevelMap *map, int level_id);
 PathPoint   LevelMap_GetWarp(const LevelMap *map);       // The subtile at the way into the Den of Evil or out of it
 SDL_Rect    LevelMap_GetWarpBounds(const LevelMap *map); // Where it can be clicked, in the world
 
-#define FLAG_BLOCK_WALK  0x01                         // Tile cannot be walked on
-#define FLAG_BLOCK_SHOTS 0x04                         // Tile blocks arrows and shots
 PathGrid  LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
 PathGrid  LevelMap_GetCover(const LevelMap *map);     // The same for arrows, which fly over water
 void      LevelMap_Block(LevelMap *map, int x, int y, int width, int height); // Marks subtiles as blocked
@@ -43,7 +50,9 @@ PathPoint LevelMap_GetStart(const LevelMap *map);  // The subtile where heroes e
 int       LevelMap_GetWidth(const LevelMap *map);  // Tiles
 int       LevelMap_GetHeight(const LevelMap *map); // Tiles
 int       LevelMap_GetLevelId(const LevelMap *map);
-uint8_t   LevelMap_GetTileFlags(const LevelMap *map, int tx, int ty); // Flags of the tile center subtile
+
+// Returns the number of floors and walls of a cell, from back to front
+int LevelMap_GetTiles(const LevelMap *map, int tile_x, int tile_y, TileId result[LEVEL_MAP_MAX_TILES]);
 
 // The things placed on the map by its layout, valid as long as the map
 const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count);

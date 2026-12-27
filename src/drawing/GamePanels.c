@@ -16,44 +16,56 @@
 #include <string.h>
 #include <time.h>
 
-#define SCREEN_WIDTH     800
-#define SCREEN_HEIGHT    600
-#define CONTROL_HEIGHT   55
-#define CORNER_WIDTH     165 // The globes and the skills next to them
-#define CORNER_HEIGHT    104
-#define GLOBE_SIZE       80
-#define GLOBE_Y          506
-#define LIFE_X           29
-#define MANA_X           691
-#define PANEL_Y          60
-#define INVENTORY_X      400
-#define STASH_X          80
-#define CELL_SIZE        29
-#define SHOP_GRID_X      96
-#define SHOP_GRID_Y      123
-#define SHOP_TAB_X       82
-#define SHOP_TAB_WIDTH   79
-#define SHOP_TAB_HEIGHT  31
-#define SHOP_GOLD_X      106
-#define SHOP_GOLD_Y      421
-#define BELT_X           422
-#define BELT_Y           561
-#define BELT_PITCH       31
-#define BELT_SIZE        29
-#define MINI_X           324
-#define MINI_Y           519
-#define MINI_WIDTH       152
-#define MINI_HEIGHT      26
-#define MESSAGE_TIME     3000
-#define FRAME_ATTACK     2
-#define FRAME_CLOSE      10
-#define HEALING_SPEED    12 // Life per second
-#define GOLD_X           484
-#define GOLD_Y           451
-#define INVENTORY_FRAMES 4 // The first ones are for the smaller screen
+#define SCREEN_WIDTH            800
+#define SCREEN_HEIGHT           600
+#define CONTROL_HEIGHT          55
+#define CORNER_WIDTH            165 // The globes and the skills next to them
+#define CORNER_HEIGHT           104
+#define GLOBE_SIZE              80
+#define GLOBE_Y                 506
+#define LIFE_X                  29
+#define MANA_X                  691
+#define PANEL_Y                 60
+#define INVENTORY_X             400
+#define STASH_X                 80
+#define CELL_SIZE               29
+#define SHOP_GRID_X             96
+#define SHOP_GRID_Y             123
+#define SHOP_TAB_X              82
+#define SHOP_TAB_WIDTH          79
+#define SHOP_TAB_HEIGHT         31
+#define SHOP_GOLD_X             106
+#define SHOP_GOLD_Y             421
+#define BELT_X                  422
+#define BELT_Y                  561
+#define BELT_PITCH              31
+#define BELT_SIZE               29
+#define MINI_X                  324
+#define MINI_Y                  519
+#define MINI_WIDTH              152
+#define MINI_HEIGHT             26
+#define MESSAGE_TIME            3000
+#define FRAME_ATTACK            2
+#define FRAME_CLOSE             10
+#define HEALING_SPEED           12 // Life per second
+#define MANA_SPEED              20
+#define MANA_TIME               120.0 // Seconds until all mana comes back by itself
+#define CHOICE_Y                498   // Of the row of skills to choose from
+#define CHOICE_COLUMNS          10
+#define PERCENT(value, percent) ((value) * (100 + (percent)) / 100)
+#define GOLD_X                  484
+#define GOLD_Y                  451
+#define INVENTORY_FRAMES        4 // The first ones are for the smaller screen
 
-// All from the third on show the inventory
-enum OpenPanel { PANEL_NONE, PANEL_QUESTS, PANEL_ONLY_INVENTORY, PANEL_STASH_AND_INVENTORY, PANEL_SHOP_AND_INVENTORY };
+// All from the only inventory on show the inventory
+enum OpenPanel {
+    PANEL_NONE,
+    PANEL_QUESTS,
+    PANEL_SKILLS,
+    PANEL_ONLY_INVENTORY,
+    PANEL_STASH_AND_INVENTORY,
+    PANEL_SHOP_AND_INVENTORY
+};
 
 enum PanelButton {
     BUTTON_RUN,
@@ -63,6 +75,7 @@ enum PanelButton {
     BUTTON_CLOSE_INVENTORY,
     BUTTON_CLOSE_STASH,
     BUTTON_CLOSE_QUESTS,
+    BUTTON_CLOSE_SKILLS,
     BUTTON_MINI_FIRST,
     BUTTON_MINI_CHARACTER = BUTTON_MINI_FIRST,
     BUTTON_MINI_INVENTORY,
@@ -83,20 +96,21 @@ typedef struct ButtonInfo {
 } ButtonInfo;
 
 static const ButtonInfo button_infos[BUTTON_COUNT] = {
-    [BUTTON_RUN]             = {{255, 571, 16, 20}, "Run/Walk",      0,  false},
-    [BUTTON_MENU]            = {{392, 561, 15, 24}, "Mini Panel",    0,  false},
-    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48}, "Left Skill",    0,  true },
-    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48}, "Right Skill",   0,  true },
-    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32}, "Close",         0,  false},
-    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32}, "Close",         0,  false},
-    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32}, "Close",         0,  false},
-    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20}, "Character",     0,  true },
-    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20}, "Inventory (I)", 2,  false},
-    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20}, "Skill Tree",    4,  true },
-    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20}, "Automap",       8,  true },
-    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20}, "Message Log",   10, true },
-    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20}, "Quest Log (Q)", 12, false},
-    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",     14, true },
+    [BUTTON_RUN]             = {{255, 571, 16, 20}, "Run/Walk",       0,  false},
+    [BUTTON_MENU]            = {{392, 561, 15, 24}, "Mini Panel",     0,  false},
+    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48}, "Left Skill",     0,  false},
+    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48}, "Right Skill",    0,  false},
+    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32}, "Close",          0,  false},
+    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32}, "Close",          0,  false},
+    [BUTTON_CLOSE_SKILLS]    = {{0, 0, 0, 0},       "Close",          0,  false}, // Its place depends on the page
+    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32}, "Close",          0,  false},
+    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20}, "Character",      0,  true },
+    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20}, "Inventory (I)",  2,  false},
+    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20}, "Skill Tree (S)", 4,  false},
+    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20}, "Automap (Tab)",  8,  false},
+    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20}, "Message Log",    10, true },
+    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20}, "Quest Log (Q)",  12, false},
+    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",      14, true },
 };
 
 static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = "Armor",
@@ -134,6 +148,8 @@ struct GamePanels {
     HeroStats        stats;
     double           life;
     double           healing; // Life that the last potions will still give
+    double           mana;
+    double           mana_healing;
     HeroTable       *hero_table;
     ItemTable       *item_table;
     Inventory        inventory;
@@ -142,6 +158,7 @@ struct GamePanels {
     bool             changed;
     bool             in_town;
     bool             portal_used;
+    bool             map_used;
     SDL_Rect         slots[EQUIPMENT_SLOT_COUNT];
     SDL_Point        backpack;
     SDL_Point        stash;
@@ -186,6 +203,10 @@ struct GamePanels {
     Skills           skills;
     SkillPanel      *skill_panel;
     bool             skill_key_was_down;
+    bool             hotkeys_were_down[HERO_HOTKEY_COUNT];
+    Sprite          *class_icons;
+    enum PanelButton choosing; // The button of the skill that is being chosen, or BUTTON_NONE
+    int              guard;    // Percent of defense during an attack
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -230,6 +251,28 @@ static void GamePanels__ShowMessage(GamePanels *panels, const char *text) {
     panels->message_time = MESSAGE_TIME;
 }
 
+static const ItemKind *GamePanels__GetWeapon(const GamePanels *panels) {
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        if (item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->weapon) {
+            return item->kind;
+        }
+    }
+    return NULL;
+}
+
+SkillBonuses GamePanels_GetBonuses(const GamePanels *panels) {
+    return Skills_GetBonuses(&panels->skills, GamePanels__GetWeapon(panels));
+}
+
+int GamePanels_GetMaxLife(const GamePanels *panels) {
+    return PERCENT(panels->stats.life, GamePanels_GetBonuses(panels).life);
+}
+
+static int GamePanels__GetMaxMana(const GamePanels *panels) {
+    return PERCENT(panels->stats.mana, GamePanels_GetBonuses(panels).mana);
+}
+
 static void GamePanels__Save(GamePanels *panels) {
     if (!panels->changed) {
         return;
@@ -268,6 +311,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->hero           = *hero;
     result->palette_name   = palette_name;
     result->armed          = BUTTON_NONE;
+    result->choosing       = BUTTON_NONE;
     result->right_was_down = true;
     result->random         = (uint32_t)time(NULL);
     result->mouse_was_down = true;
@@ -315,8 +359,16 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         free(data);
         Skills_Load(&result->skills, table, hero);
         DataTable_Destroy(&table);
-        result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, palette_name);
+        static const char *const letters[HERO_CLASS_COUNT] = {
+            [HERO_CLASS_AMAZON] = "Am",    [HERO_CLASS_ASSASSIN] = "As", [HERO_CLASS_NECROMANCER] = "Ne",
+            [HERO_CLASS_BARBARIAN] = "Ba", [HERO_CLASS_PALADIN] = "Pa",  [HERO_CLASS_SORCERESS] = "So",
+            [HERO_CLASS_DRUID] = "Dr"};
+        char path[64];
+        snprintf(path, sizeof(path), PANEL_CLASS_ICONS, letters[hero->hero_class]);
+        result->class_icons = GamePanels__CreateSprite(path, palette_name);
+        result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
     }
+    result->mana = result->stats.mana;
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
         GamePanels__LoadItems(result);
@@ -365,6 +417,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->message_label);
     QuestPanel_Destroy(&old->quests);
     SkillPanel_Destroy(&old->skill_panel);
+    Sprite_Destroy(&old->class_icons);
     ItemTable_Destroy(&old->item_table);
     HeroTable_Destroy(&old->hero_table);
     free(old);
@@ -384,14 +437,22 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
         return panels->open == PANEL_QUESTS;
     case BUTTON_CLOSE_STASH:
         return panels->open > PANEL_ONLY_INVENTORY;
+    case BUTTON_CLOSE_SKILLS:
+        return panels->open == PANEL_SKILLS;
     default:
         return button < BUTTON_MINI_FIRST || panels->mini_open;
     }
 }
 
+static SDL_Rect GamePanels__GetButtonArea(const GamePanels *panels, enum PanelButton button) {
+    return button == BUTTON_CLOSE_SKILLS ? SkillPanel_GetCloseArea(panels->skill_panel, &panels->skills)
+                                         : button_infos[button].bounds;
+}
+
 static enum PanelButton GamePanels__FindButton(const GamePanels *panels, int x, int y) {
     for (enum PanelButton i = 0; i < BUTTON_COUNT; i++) {
-        if (GamePanels__IsButtonVisible(panels, i) && GamePanels__Contains(&button_infos[i].bounds, x, y)) {
+        const SDL_Rect area = GamePanels__GetButtonArea(panels, i);
+        if (GamePanels__IsButtonVisible(panels, i) && GamePanels__Contains(&area, x, y)) {
             return i;
         }
     }
@@ -403,9 +464,10 @@ bool GamePanels_IsMouseOver(const GamePanels *panels) {
     int            x;
     int            y;
     InputManager_GetMousePosition(&x, &y);
-    return y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
+    return panels->choosing != BUTTON_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
-           panels->open > PANEL_ONLY_INVENTORY || (panels->open == PANEL_ONLY_INVENTORY && x >= INVENTORY_X) ||
+           panels->open > PANEL_ONLY_INVENTORY ||
+           ((panels->open == PANEL_ONLY_INVENTORY || panels->open == PANEL_SKILLS) && x >= INVENTORY_X) ||
            (panels->open == PANEL_QUESTS && x < INVENTORY_X) ||
            (panels->mini_open && GamePanels__Contains(&mini, x, y));
 }
@@ -414,7 +476,7 @@ int GamePanels_GetViewCenter(const GamePanels *panels) {
     if (panels->open == PANEL_QUESTS) {
         return (INVENTORY_X + SCREEN_WIDTH) / 2;
     }
-    return panels->open == PANEL_ONLY_INVENTORY ? INVENTORY_X / 2 : SCREEN_WIDTH / 2;
+    return panels->open == PANEL_ONLY_INVENTORY || panels->open == PANEL_SKILLS ? INVENTORY_X / 2 : SCREEN_WIDTH / 2;
 }
 
 void GamePanels_OpenStash(GamePanels *panels) { panels->open = PANEL_STASH_AND_INVENTORY; }
@@ -458,6 +520,10 @@ bool GamePanels_IsOpen(const GamePanels *panels) { return panels->open != PANEL_
 bool GamePanels_IsTrading(const GamePanels *panels) { return panels->open == PANEL_SHOP_AND_INVENTORY; }
 
 bool GamePanels_Close(GamePanels *panels) {
+    if (panels->choosing != BUTTON_NONE) {
+        panels->choosing = BUTTON_NONE;
+        return true;
+    }
     if (panels->open == PANEL_NONE) {
         return false;
     }
@@ -478,18 +544,47 @@ static void GamePanels__ToggleQuests(GamePanels *panels) {
     panels->open = visible ? PANEL_NONE : PANEL_QUESTS;
 }
 
-void GamePanels_ToggleSkills(GamePanels *panels) {
-    SkillPanel_Toggle(panels->skill_panel, &panels->skills, panels->hero.level);
+static void GamePanels__ToggleSkills(GamePanels *panels) {
+    const bool visible = panels->open == PANEL_SKILLS;
+    GamePanels_Close(panels);
+    panels->open = visible ? PANEL_NONE : PANEL_SKILLS;
 }
 
-bool GamePanels_IsSkillsOpen(const GamePanels *panels) { return SkillPanel_IsOpen(panels->skill_panel); }
+const Skills *GamePanels_GetSkills(const GamePanels *panels) { return &panels->skills; }
 
-bool GamePanels_UpdateSkills(GamePanels *panels, int *skill_points) {
-    return SkillPanel_Update(panels->skill_panel, &panels->skills, panels->hero.level, skill_points);
+int GamePanels_GetChosenSkill(const GamePanels *panels, bool right) {
+    return right ? panels->skills.right : panels->skills.left;
 }
 
-void GamePanels_DrawSkills(GamePanels *panels, int skill_points) {
-    SkillPanel_Draw(panels->skill_panel, &panels->skills, panels->hero.level, skill_points);
+const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
+    const SkillInfo *info     = &panels->skills.infos[index];
+    const char      *obstacle = Skills_GetWeaponObstacle(info, GamePanels__GetWeapon(panels));
+    if (obstacle != NULL) {
+        return obstacle;
+    }
+    if (panels->in_town && !info->in_town) {
+        return "This skill cannot be used in the town";
+    }
+    if (panels->mana < Skills_GetMana(info, panels->skills.levels[index])) {
+        return "You do not have enough mana";
+    }
+    return info->delay > 0 && panels->skills.delay > 0 ? "" : NULL;
+}
+
+void GamePanels_PayForSkill(GamePanels *panels, int index) {
+    const SkillInfo *info = &panels->skills.infos[index];
+    panels->mana          = SDL_max(panels->mana - Skills_GetMana(info, panels->skills.levels[index]), 0);
+    if (info->delay > 0) {
+        panels->skills.delay = info->delay;
+    }
+}
+
+void GamePanels_StartBuff(GamePanels *panels, int index) { Skills_StartBuff(&panels->skills, index); }
+
+void GamePanels_SetGuard(GamePanels *panels, int percent) { panels->guard = percent; }
+
+void GamePanels_LoseLife(GamePanels *panels, double amount) {
+    panels->life = SDL_max(panels->life - amount, SDL_min(panels->life, 1));
 }
 
 DenQuest GamePanels_GetDenQuest(const GamePanels *panels) { return panels->hero.den_quest; }
@@ -501,7 +596,7 @@ void GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest) {
     }
     if (quest == DEN_QUEST_REWARDED) {
         hero->skill_points = SDL_min(hero->skill_points + 1, HERO_SKILL_POINT_MAX);
-        GamePanels__ShowMessage(panels, "You got a skill point. It is saved until there are skills");
+        GamePanels__ShowMessage(panels, "You got a skill point");
     }
     hero->den_quest = quest;
     panels->changed = true;
@@ -541,6 +636,11 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
             result.max_damage = item->kind->max_damage * percent / 100;
         }
     }
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    result.attack_rating       = PERCENT(result.attack_rating, bonuses.attack);
+    result.defense             = SDL_max(PERCENT(result.defense, bonuses.defense + panels->guard), 0);
+    result.min_damage          = PERCENT(result.min_damage, bonuses.damage);
+    result.max_damage          = PERCENT(result.max_damage, bonuses.damage);
     return result;
 }
 
@@ -606,8 +706,14 @@ bool GamePanels_TakePortal(GamePanels *panels) {
     return result;
 }
 
+bool GamePanels_TakeMap(GamePanels *panels) {
+    const bool result = panels->map_used;
+    panels->map_used  = false;
+    return result;
+}
+
 void GamePanels_TakeDamage(GamePanels *panels, int damage) {
-    panels->life = SDL_max(panels->life - damage, 0);
+    panels->life = SDL_max(panels->life - Skills_Absorb(&panels->skills, damage), 0);
     if (GamePanels_IsDead(panels)) {
         panels->life    = 0;
         panels->healing = 0;
@@ -617,11 +723,11 @@ void GamePanels_TakeDamage(GamePanels *panels, int damage) {
 // Less than one point of life would be shown as zero
 bool GamePanels_IsDead(const GamePanels *panels) { return panels->life < 1; }
 
-int GamePanels_GetMaxLife(const GamePanels *panels) { return panels->stats.life; }
-
 void GamePanels_Revive(GamePanels *panels) {
-    panels->life    = panels->stats.life;
-    panels->healing = 0;
+    panels->life         = GamePanels_GetMaxLife(panels);
+    panels->mana         = GamePanels__GetMaxMana(panels);
+    panels->healing      = 0;
+    panels->mana_healing = 0;
 }
 
 void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level) {
@@ -636,7 +742,8 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
         char text[64];
         panels->stats = HeroTable_GetStats(panels->hero_table, hero->hero_class, hero->level);
         GamePanels_Revive(panels);
-        snprintf(text, sizeof(text), "Welcome to level %d!", hero->level);
+        hero->skill_points = SDL_min(hero->skill_points + hero->level - old, HERO_SKILL_POINT_MAX);
+        snprintf(text, sizeof(text), "Welcome to level %d! You got a skill point", hero->level);
         GamePanels__ShowMessage(panels, text);
         GamePanels__Save(panels);
     }
@@ -785,13 +892,12 @@ static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
 }
 
 // Returns why an item is of no use now, or NULL
-// TODO: Mana, stamina, poison and cold do not exist yet, and all items are identified
+// TODO: Stamina, poison and cold do not exist yet, and all items are identified
 static const char *GamePanels__GetObstacle(const ItemKind *kind) {
     static const struct {
         const char *type;
         const char *text;
     } obstacles[] = {
-        {"mpot", "Your mana is full"         },
         {"spot", "You are not tired"         },
         {"apot", "You are not poisoned"      },
         {"wpot", "You are not frozen"        },
@@ -811,15 +917,21 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
     static const struct {
         const char *code;
         int         life;
-        int         percent; // Given at once
+        int         mana;
+        int         percent; // Of both, given at once
     } potions[] = {
-        {"hp1", 30,  0  },
-        {"hp2", 60,  0  },
-        {"hp3", 100, 0  },
-        {"hp4", 180, 0  },
-        {"hp5", 320, 0  },
-        {"rvs", 0,   35 },
-        {"rvl", 0,   100}
+        {"hp1", 30,  0,   0  },
+        {"hp2", 60,  0,   0  },
+        {"hp3", 100, 0,   0  },
+        {"hp4", 180, 0,   0  },
+        {"hp5", 320, 0,   0  },
+        {"mp1", 0,   20,  0  },
+        {"mp2", 0,   40,  0  },
+        {"mp3", 0,   80,  0  },
+        {"mp4", 0,   150, 0  },
+        {"mp5", 0,   250, 0  },
+        {"rvs", 0,   0,   35 },
+        {"rvl", 0,   0,   100}
     };
     if (index == NO_ITEM || GamePanels_IsDead(panels)) {
         return;
@@ -842,13 +954,19 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         if (strcmp(kind->code, potions[i].code) != 0) {
             continue;
         }
-        if (panels->life >= panels->stats.life) {
-            GamePanels__ShowMessage(panels, "You are not hurt");
+        const int  max_life = GamePanels_GetMaxLife(panels);
+        const int  max_mana = GamePanels__GetMaxMana(panels);
+        const bool healthy  = panels->life >= max_life || potions[i].mana > 0;
+        const bool fresh    = panels->mana >= max_mana || potions[i].life > 0;
+        if (healthy && fresh) {
+            GamePanels__ShowMessage(panels, potions[i].mana > 0 ? "Your mana is full" : "You are not hurt");
             return;
         }
-        panels->healing += potions[i].life;
-        panels->life    = SDL_min(panels->life + (panels->stats.life * potions[i].percent / 100.0), panels->stats.life);
-        panels->changed = true;
+        panels->healing      += potions[i].life;
+        panels->mana_healing += potions[i].mana;
+        panels->life          = SDL_min(panels->life + (max_life * potions[i].percent / 100.0), max_life);
+        panels->mana          = SDL_min(panels->mana + (max_mana * potions[i].percent / 100.0), max_mana);
+        panels->changed       = true;
         Inventory_Remove(&panels->inventory, index);
         return;
     }
@@ -977,10 +1095,108 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
     case BUTTON_MINI_QUESTS:
         GamePanels__ToggleQuests(panels);
         break;
+    case BUTTON_MINI_SKILLS:
+        GamePanels__ToggleSkills(panels);
+        break;
+    case BUTTON_MINI_MAP:
+        panels->map_used = true;
+        break;
+    case BUTTON_LEFT_SKILL:
+    case BUTTON_RIGHT_SKILL:
+        panels->choosing = button;
+        break;
     default:
         GamePanels_Close(panels);
         break;
     }
+}
+
+// Lists the skills for a mouse button, the normal attack comes first. Returns their number.
+static int GamePanels__ListChoices(const GamePanels *panels, int choices[HERO_SKILL_COUNT + 1]) {
+    int count = 0;
+    for (int i = NO_SKILL; i < panels->skills.count; i++) {
+        if (Skills_CanSelect(&panels->skills, i, panels->choosing == BUTTON_RIGHT_SKILL)) {
+            choices[count++] = i;
+        }
+    }
+    return count;
+}
+
+// The choices are in rows above the button, from the side of the screen to the middle
+static SDL_Rect GamePanels__GetChoiceArea(const GamePanels *panels, int position) {
+    const int column = position % CHOICE_COLUMNS;
+    const int left   = button_infos[panels->choosing].bounds.x;
+    return (SDL_Rect){panels->choosing == BUTTON_RIGHT_SKILL ? left - (column * SKILL_ICON_SIZE)
+                                                             : left + (column * SKILL_ICON_SIZE),
+                      CHOICE_Y - (position / CHOICE_COLUMNS * SKILL_ICON_SIZE), SKILL_ICON_SIZE, SKILL_ICON_SIZE};
+}
+
+// Returns false if there is no choice below the mouse
+static bool GamePanels__FindChoice(const GamePanels *panels, int x, int y, int *index, SDL_Rect *area) {
+    int choices[HERO_SKILL_COUNT + 1];
+    if (panels->choosing == BUTTON_NONE) {
+        return false;
+    }
+    const int count = GamePanels__ListChoices(panels, choices);
+    for (int i = 0; i < count; i++) {
+        *area  = GamePanels__GetChoiceArea(panels, i);
+        *index = choices[i];
+        if (GamePanels__Contains(area, x, y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void GamePanels__ChooseSkill(GamePanels *panels, int index, bool right) {
+    if (right) {
+        panels->skills.right = index;
+    } else {
+        panels->skills.left = index;
+    }
+    panels->changed = true;
+}
+
+// A function key is given to the skill below the mouse while one is chosen. Otherwise it selects its skill.
+static void GamePanels__UpdateHotkeys(GamePanels *panels, int x, int y) {
+    Skills *skills = &panels->skills;
+    for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
+        const bool down = InputManager_IsKeyPressed((SDL_Scancode)(SDL_SCANCODE_F1 + i));
+        const bool hit  = down && !panels->hotkeys_were_down[i];
+        int        index;
+        SDL_Rect   area;
+        panels->hotkeys_were_down[i] = down;
+        if (!hit) {
+            continue;
+        }
+        if (panels->choosing == BUTTON_NONE) {
+            if (skills->hotkeys[i] != NO_SKILL && Skills_CanSelect(skills, skills->hotkeys[i], true)) {
+                GamePanels__ChooseSkill(panels, skills->hotkeys[i], true);
+            }
+        } else if (GamePanels__FindChoice(panels, x, y, &index, &area) && index != NO_SKILL) {
+            for (int k = 0; k < HERO_HOTKEY_COUNT; k++) {
+                skills->hotkeys[k] = skills->hotkeys[k] == index ? NO_SKILL : skills->hotkeys[k];
+            }
+            skills->hotkeys[i] = index;
+            panels->changed    = true;
+        }
+    }
+}
+
+static void GamePanels__UpdateLife(GamePanels *panels, double seconds) {
+    const SkillBonuses bonuses  = GamePanels_GetBonuses(panels);
+    const int          max_life = GamePanels_GetMaxLife(panels);
+    const int          max_mana = GamePanels__GetMaxMana(panels);
+    if (GamePanels_IsDead(panels)) {
+        return;
+    }
+    const double healed  = SDL_min(panels->healing, HEALING_SPEED * seconds);
+    const double drunk   = SDL_min(panels->mana_healing, MANA_SPEED * seconds);
+    const double regain  = max_mana / MANA_TIME * (100 + bonuses.mana_recovery) / 100 * seconds;
+    panels->life         = SDL_min(panels->life + healed + (bonuses.life_recovery * seconds), max_life);
+    panels->mana         = SDL_min(panels->mana + drunk + regain, max_mana);
+    panels->healing      = panels->life < max_life ? panels->healing - healed : 0;
+    panels->mana_healing = panels->mana < max_mana ? panels->mana_healing - drunk : 0;
 }
 
 void GamePanels_Update(GamePanels *panels, uint64_t delta) {
@@ -991,10 +1207,10 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
     panels->message_time -= SDL_min(panels->message_time, delta);
 
-    const double healed = SDL_min(panels->healing, HEALING_SPEED * (double)delta / 1000.0);
-    panels->life        = SDL_min(panels->life + healed, panels->stats.life);
-    panels->healing     = panels->life < panels->stats.life ? panels->healing - healed : 0;
+    Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));
+    GamePanels__UpdateLife(panels, (double)delta / 1000.0);
     GamePanels__UpdateUse(panels, x, y);
+    GamePanels__UpdateHotkeys(panels, x, y);
 
     const bool key_down = InputManager_IsKeyPressed(SDL_SCANCODE_I) || InputManager_IsKeyPressed(SDL_SCANCODE_B);
     if (key_down && !panels->key_was_down) {
@@ -1010,13 +1226,24 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
 
     const bool skill_key_down = InputManager_IsKeyPressed(SDL_SCANCODE_S);
     if (skill_key_down && !panels->skill_key_was_down) {
-        GamePanels_ToggleSkills(panels);
+        GamePanels__ToggleSkills(panels);
     }
     panels->skill_key_was_down = skill_key_down;
 
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
-    if (mouse_down && !panels->mouse_was_down) {
+    if (mouse_down && !panels->mouse_was_down && panels->choosing != BUTTON_NONE) {
+        int      index;
+        SDL_Rect area;
+        if (GamePanels__FindChoice(panels, x, y, &index, &area)) {
+            GamePanels__ChooseSkill(panels, index, panels->choosing == BUTTON_RIGHT_SKILL);
+        }
+        panels->choosing = BUTTON_NONE;
+    } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
+        if (button == BUTTON_NONE && panels->open == PANEL_SKILLS) {
+            panels->changed |= SkillPanel_Click(panels->skill_panel, &panels->skills, panels->hero.level,
+                                                &panels->hero.skill_points, x, y);
+        }
         if (button == BUTTON_NONE && panels->open == PANEL_QUESTS) {
             QuestPanel_Click(panels->quests, x, y);
         }
@@ -1031,12 +1258,6 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     }
     panels->mouse_was_down = mouse_down;
     Cursor_SetVisible(Inventory_FindHeld(&panels->inventory) == NO_ITEM);
-
-    int skill_points = panels->hero.skill_points;
-    if (GamePanels_UpdateSkills(panels, &skill_points)) {
-        panels->hero.skill_points = skill_points;
-        panels->changed           = true;
-    }
 }
 
 // Images are loaded when they are needed for the first time
@@ -1081,6 +1302,50 @@ static void GamePanels__Fill(const SDL_Rect *rect, uint8_t r, uint8_t g, uint8_t
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }
 
+// The globes empty from the top
+static void GamePanels__DrawGlobe(const GamePanels *panels, int frame, int x, double part) {
+    const int      empty = (int)(GLOBE_SIZE * (1 - SDL_clamp(part, 0, 1)));
+    const SDL_Rect full  = {x, GLOBE_Y + empty, GLOBE_SIZE, GLOBE_SIZE - empty};
+    if (full.h > 0) {
+        SDL_RenderSetClipRect(sdl_renderer, &full);
+        GamePanels__DrawFrame(panels->globe_sprite, frame, x, GLOBE_Y);
+        SDL_RenderSetClipRect(sdl_renderer, NULL);
+    }
+}
+
+static void GamePanels__DrawSkill(const GamePanels *panels, int index, int x, int y) {
+    if (index == NO_SKILL) {
+        GamePanels__DrawFrame(panels->skill_sprite, FRAME_ATTACK, x, y);
+        return;
+    }
+    // Skills that cannot be used now are dark
+    const char   *obstacle = GamePanels_GetSkillObstacle(panels, index);
+    const uint8_t shade    = obstacle == NULL ? 0xFF : 0x60;
+    Sprite_SetColorMod(panels->class_icons, shade, shade, shade);
+    GamePanels__DrawFrame(panels->class_icons, panels->skills.infos[index].icon, x, y);
+    Sprite_SetColorMod(panels->class_icons, 0xFF, 0xFF, 0xFF);
+}
+
+static void GamePanels__DrawChoices(GamePanels *panels) {
+    int choices[HERO_SKILL_COUNT + 1];
+    if (panels->choosing == BUTTON_NONE) {
+        return;
+    }
+    const int count = GamePanels__ListChoices(panels, choices);
+    for (int i = 0; i < count; i++) {
+        const SDL_Rect area = GamePanels__GetChoiceArea(panels, i);
+        GamePanels__DrawSkill(panels, choices[i], area.x, area.y);
+        for (int k = 0; choices[i] != NO_SKILL && k < HERO_HOTKEY_COUNT; k++) {
+            if (panels->skills.hotkeys[k] == choices[i]) {
+                char text[8];
+                snprintf(text, sizeof(text), "F%d", k + 1);
+                Label_SetText(panels->hint_labels[0], text);
+                Label_Draw(panels->hint_labels[0], area.x + 4, area.y + 2);
+            }
+        }
+    }
+}
+
 static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton pressed) {
     static const int positions[] = {0, 165, 293, 421, 549, 683};
     for (int i = 0; i < 6; i++) {
@@ -1089,21 +1354,13 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
         Sprite_GetFrameSize(panels->control_sprite, (uint8_t)i, &width, &height);
         GamePanels__DrawFrame(panels->control_sprite, i, positions[i], SCREEN_HEIGHT - height);
     }
-    // The globe empties from the top
-    const int      empty = (int)(GLOBE_SIZE * (1 - (panels->life / panels->stats.life)));
-    const SDL_Rect full  = {LIFE_X, GLOBE_Y + empty, GLOBE_SIZE, GLOBE_SIZE - empty};
-    if (full.h > 0) {
-        SDL_RenderSetClipRect(sdl_renderer, &full);
-        GamePanels__DrawFrame(panels->globe_sprite, 0, LIFE_X, GLOBE_Y);
-        SDL_RenderSetClipRect(sdl_renderer, NULL);
-    }
-    // TODO: Empty the other globe once mana can be used
-    GamePanels__DrawFrame(panels->globe_sprite, 1, MANA_X, GLOBE_Y);
+    GamePanels__DrawGlobe(panels, 0, LIFE_X, panels->life / GamePanels_GetMaxLife(panels));
+    GamePanels__DrawGlobe(panels, 1, MANA_X, panels->mana / GamePanels__GetMaxMana(panels));
     GamePanels__DrawFrame(panels->overlap_sprite, 0, 28, 507);
     GamePanels__DrawFrame(panels->overlap_sprite, 1, 690, 503);
-    GamePanels__DrawFrame(panels->skill_sprite, FRAME_ATTACK, button_infos[BUTTON_LEFT_SKILL].bounds.x,
+    GamePanels__DrawSkill(panels, panels->skills.left, button_infos[BUTTON_LEFT_SKILL].bounds.x,
                           button_infos[BUTTON_LEFT_SKILL].bounds.y);
-    GamePanels__DrawFrame(panels->skill_sprite, FRAME_ATTACK, button_infos[BUTTON_RIGHT_SKILL].bounds.x,
+    GamePanels__DrawSkill(panels, panels->skills.right, button_infos[BUTTON_RIGHT_SKILL].bounds.x,
                           button_infos[BUTTON_RIGHT_SKILL].bounds.y);
 
     // TODO: Running outside of a town should cost stamina
@@ -1157,6 +1414,13 @@ static void GamePanels__DrawLeftBorder(const GamePanels *panels, enum PanelButto
                           button_infos[close].bounds.y);
 }
 
+static void GamePanels__DrawRightBorder(const GamePanels *panels) {
+    Sprite_DrawMulti(panels->border_sprite, 5, INVENTORY_X - 1, 0, 2, 1);
+    GamePanels__DrawFrame(panels->border_sprite, 7, 713, 256);
+    GamePanels__DrawFrame(panels->border_sprite, 8, 544, 487);
+    GamePanels__DrawFrame(panels->border_sprite, 9, INVENTORY_X - 1, 487);
+}
+
 static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pressed) {
     if (panels->open == PANEL_NONE) {
         return;
@@ -1166,11 +1430,16 @@ static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pres
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
         return;
     }
+    if (panels->open == PANEL_SKILLS) {
+        const SDL_Rect close = SkillPanel_GetCloseArea(panels->skill_panel, &panels->skills);
+        SkillPanel_Draw(panels->skill_panel, &panels->skills, panels->class_icons, panels->hero.level,
+                        panels->hero.skill_points);
+        GamePanels__DrawRightBorder(panels);
+        GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == BUTTON_CLOSE_SKILLS), close.x, close.y);
+        return;
+    }
     Sprite_DrawMulti(panels->inventory_sprite, INVENTORY_FRAMES, INVENTORY_X, PANEL_Y, 2, 2);
-    Sprite_DrawMulti(panels->border_sprite, 5, INVENTORY_X - 1, 0, 2, 1);
-    GamePanels__DrawFrame(panels->border_sprite, 7, 713, 256);
-    GamePanels__DrawFrame(panels->border_sprite, 8, 544, 487);
-    GamePanels__DrawFrame(panels->border_sprite, 9, INVENTORY_X - 1, 487);
+    GamePanels__DrawRightBorder(panels);
     GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == BUTTON_CLOSE_INVENTORY),
                           button_infos[BUTTON_CLOSE_INVENTORY].bounds.x, button_infos[BUTTON_CLOSE_INVENTORY].bounds.y);
     char gold[16];
@@ -1223,6 +1492,30 @@ static void GamePanels__DrawHint(GamePanels *panels, const SDL_Rect *area, const
     Label_Draw(panels->hint_labels[1], x + ((width - second_width) / 2), y + 20);
 }
 
+static void GamePanels__DrawSkillHint(GamePanels *panels, const SDL_Rect *area, int index, const char *help) {
+    char text[96] = "Attack";
+    if (index != NO_SKILL) {
+        const SkillInfo *info = &panels->skills.infos[index];
+        snprintf(text, sizeof(text), "%s, mana: %.1f", SkillPanel_GetName(info),
+                 Skills_GetMana(info, panels->skills.levels[index]));
+    }
+    GamePanels__DrawHint(panels, area, text, help);
+}
+
+// Tells why a skill cannot be learned, or what it does
+static void GamePanels__DrawTreeHint(GamePanels *panels, int index) {
+    const SkillInfo *info = &panels->skills.infos[index];
+    const SDL_Rect   area = SkillPanel_GetIconArea(panels->skill_panel, info);
+    const char *obstacle  = Skills_GetObstacle(&panels->skills, index, panels->hero.level, panels->hero.skill_points);
+    char        second[128];
+    if (info->kind != SKILL_KIND_MISSING && panels->hero.level < info->required_level) {
+        snprintf(second, sizeof(second), "Required level: %d", info->required_level);
+    } else {
+        snprintf(second, sizeof(second), "%s", obstacle != NULL ? obstacle : SkillPanel_GetDescription(info));
+    }
+    GamePanels__DrawHint(panels, &area, SkillPanel_GetName(info), second);
+}
+
 static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     char                   text[64] = "";
     const SDL_Rect         life     = {LIFE_X, GLOBE_Y, GLOBE_SIZE, GLOBE_SIZE};
@@ -1230,12 +1523,26 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     const SDL_Rect         stamina  = {273, 571, 101, 18};
     const enum PanelButton button   = GamePanels__FindButton(panels, x, y);
     ItemSpot               spot;
-    if (button != BUTTON_NONE) {
-        GamePanels__DrawHint(panels, &button_infos[button].bounds, button_infos[button].name, "");
+    int                    skill;
+    SDL_Rect               choice;
+    if (panels->choosing != BUTTON_NONE) {
+        if (GamePanels__FindChoice(panels, x, y, &skill, &choice)) {
+            GamePanels__DrawSkillHint(panels, &choice, skill, "F1 to F8: set the key");
+        }
+    } else if (button == BUTTON_LEFT_SKILL || button == BUTTON_RIGHT_SKILL) {
+        GamePanels__DrawSkillHint(panels, &button_infos[button].bounds,
+                                  button == BUTTON_LEFT_SKILL ? panels->skills.left : panels->skills.right,
+                                  "Click: choose another skill");
+    } else if (button != BUTTON_NONE) {
+        const SDL_Rect area = GamePanels__GetButtonArea(panels, button);
+        GamePanels__DrawHint(panels, &area, button_infos[button].name, "");
+    } else if (panels->open == PANEL_SKILLS &&
+               SkillPanel_FindSkill(panels->skill_panel, &panels->skills, x, y) != NO_SKILL) {
+        GamePanels__DrawTreeHint(panels, SkillPanel_FindSkill(panels->skill_panel, &panels->skills, x, y));
     } else if (GamePanels__Contains(&life, x, y)) {
         char          second[96];
         const int64_t next = HeroTable_GetNextLevel(panels->hero_table, panels->hero.hero_class, panels->hero.level);
-        snprintf(text, sizeof(text), "Life: %d / %d", (int)ceil(panels->life), panels->stats.life);
+        snprintf(text, sizeof(text), "Life: %d / %d", (int)ceil(panels->life), GamePanels_GetMaxLife(panels));
         if (next == INT64_MAX) {
             snprintf(second, sizeof(second), "Level %d", panels->hero.level);
         } else {
@@ -1244,7 +1551,7 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         }
         GamePanels__DrawHint(panels, &life, text, second);
     } else if (GamePanels__Contains(&mana, x, y)) {
-        snprintf(text, sizeof(text), "Mana: %d / %d", panels->stats.mana, panels->stats.mana);
+        snprintf(text, sizeof(text), "Mana: %d / %d", (int)panels->mana, GamePanels__GetMaxMana(panels));
         GamePanels__DrawHint(panels, &mana, text, "");
     } else if (GamePanels__Contains(&stamina, x, y)) {
         snprintf(text, sizeof(text), "Stamina: %d / %d", panels->stats.stamina, panels->stats.stamina);
@@ -1305,9 +1612,9 @@ void GamePanels_Draw(GamePanels *panels) {
     const enum PanelButton pressed = panels->armed == hovered ? hovered : BUTTON_NONE;
 
     GamePanels__DrawOpenPanels(panels, pressed);
-    GamePanels_DrawSkills(panels, panels->hero.skill_points);
     GamePanels__DrawControl(panels, pressed);
     GamePanels__DrawItems(panels);
+    GamePanels__DrawChoices(panels);
     if (panels->message_time > 0) {
         Label_Draw(panels->message_label, SCREEN_WIDTH / 2, 35);
     }

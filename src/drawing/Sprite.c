@@ -129,12 +129,12 @@ void Sprite_Destroy(Sprite **sprite) {
 
 uint32_t Sprite_GetFrameCount(const Sprite *sprite) { return sprite->frame_count; }
 
-void Sprite_GetFrameSize(const Sprite *sprite, uint8_t frame_index, int *width, int *height) {
+void Sprite_GetFrameSize(const Sprite *sprite, uint32_t frame_index, int *width, int *height) {
     *width  = (int)sprite->frames[frame_index].width;
     *height = (int)sprite->frames[frame_index].height;
 }
 
-void Sprite_Draw(const Sprite *sprite, uint8_t frame_index, int x, int y) {
+void Sprite_Draw(const Sprite *sprite, uint32_t frame_index, int x, int y) {
     const SpriteFrame *frame = &sprite->frames[frame_index];
 
     const SDL_Rect dest = {x + frame->offset_x, y - (int)frame->height + frame->offset_y, (int)frame->width,
@@ -162,7 +162,7 @@ void Sprite_DrawAnimated(Sprite *sprite, int x, int y) {
     Sprite_Draw(sprite, (uint8_t)sprite->animation_index, x, y);
 }
 
-void Sprite_DrawMulti(const Sprite *sprite, uint8_t frame_index, int x, int y, int frames_x, int frames_y) {
+void Sprite_DrawMulti(const Sprite *sprite, uint32_t frame_index, int x, int y, int frames_x, int frames_y) {
     int cur_x     = x;
     int cur_y     = y;
     int cur_frame = frame_index;

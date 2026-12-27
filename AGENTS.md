@@ -33,29 +33,35 @@ Working:
 - The Den of Evil quest from Akara to its reward, with Corpsefire, the list of quests and saved progress
 - Chests in the Blood Moor, chosen by the tables of the game files and placed by the seed of the hero, with loot by
   their treasure classes
+- Skills of all seven classes: the skill tree, a skill point for each level, a skill for each mouse button, function keys
+  and mana. The table in `src/common/Skills.c` lists the skills that work
+- The automap over the picture of the game, put together from the table and the images of the game files
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture (`Smoothing` in `abyss.ini`)
 - Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
-- Using items with a right click: putting them on, healing potions, town portal scrolls and books
+- Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: there is no way to the Cold Plains, and only the first quest exists. Its reward is a skill point that
-is saved, but cannot be spent yet. Corpsefire has none of his special abilities, and how much stronger he is than others
-is our own approximation. If the game is left before the cave is cleared, all of its monsters come back. The rules that
-arrange the wilderness and the cave are our own, only the pieces come from the game files. Caves are not dark. Rogues
-cannot be talked to. Traders do not repair or gamble, and the level at which they offer better items is our own choice.
-The waypoint does nothing and animated tiles stand still. Items can be moved around, equipped, dropped, picked up,
-bought and sold. Potions for mana, stamina, poison and cold, keys and identify scrolls only say that there is no need
-for them, because what they are for does not exist yet. A town portal is gone when the game is left. Damage and defense
-of items count, their requirements do not. Gold can be collected and spent, but not put into the stash. Found items are
-always plain, without magic properties, and what lies on the ground is gone when the game is left. The amount of gold in
-a pile is our own approximation. The number and the places of chests are our own choice as well; they may stand on the
-road, are never locked or trapped, open without a sound, and are full again in every new game. The other things that the
-object groups of a level ask for, like rocks, corpses and wells, are missing. Monsters come back with every new game and
-are never champions or random uniques. Monsters and thrown weapons only hit from close by. Fights are silent except for
-shots, as is everything but music, speech and falling items. Death costs nothing, levels give no points to spend, and
-mana and stamina are always full. The behavior of monsters, their numbers and the combat formulas in
-`src/common/Combat.c` are our own approximations. The character, skill, map and menu buttons only say that they are not
+Not implemented: there is no way to the Cold Plains, and only the first quest exists. Corpsefire has none of his special
+abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
+cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
+come from the game files. Caves are not dark. Rogues cannot be talked to. Traders do not repair or gamble, and the level
+at which they offer better items is our own choice. The waypoint does nothing and animated tiles stand still. Items can
+be moved around, equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold, keys and identify
+scrolls only say that there is no need for them, because what they are for does not exist yet. A town portal is gone
+when the game is left. Damage and defense of items count, their requirements do not. Gold can be collected and spent,
+but not put into the stash. Found items are always plain, without magic properties, and what lies on the ground is gone
+when the game is left. The amount of gold in a pile is our own approximation. The number and the places of chests are
+our own choice as well; they may stand on the road, are never locked or trapped, open without a sound, and are full
+again in every new game. The other things that the object groups of a level ask for, like rocks, corpses and wells, are
+missing. Monsters come back with every new game and are never champions or random uniques. Monsters and thrown weapons
+only hit from close by. Fights are silent except for shots, as is everything but music, speech and falling items. Death
+costs nothing, levels only give skill points, and stamina is always full. About half of the skills are missing and
+cannot be learned, among them all summons, traps, shape shifting and martial arts. Skills other than missiles are
+silent. Buffs and auras are not shown on the hero, and auras only help the hero. The angles between missiles, the radius
+of rings, the speed at which mana comes back and what mana potions give are our own choice. What the automap has shown
+is forgotten when the game is left. The behavior of monsters, their numbers and the combat formulas in
+`src/common/Combat.c` are our own approximations. The character, message and menu buttons only say that they are not
 implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
@@ -83,7 +89,7 @@ The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something l
 
 | Path            | Contents                                                      |
 |-----------------|---------------------------------------------------------------|
-| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, shops, conversations and texts, pathfinding, walking and flying, wilderness and cave generators, resource paths |
+| `src/common`    | Configuration, file access, logging, hero saves, items and inventory, combat rules, treasure, chests, skills, the rules of the automap, shops, conversations and texts, pathfinding, walking and flying, wilderness and cave generators, resource paths |
 | `src/types`     | Game file formats: MPQ, DC6, DCC, COF, DT1, DS1, data and string tables, palettes, fonts |
 | `src/util`      | Decompression, crypto, bit reader, mutex                      |
 | `src/audio`     | Audio streams, the sound table and the mixer for short sounds                 |

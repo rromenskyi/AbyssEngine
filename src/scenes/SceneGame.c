@@ -1,4 +1,5 @@
 #include "SceneGame.h"
+#include "../audio/GameSound.h"
 #include "../common/Chests.h"
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
@@ -18,6 +19,7 @@
 #include "../drawing/Monsters.h"
 #include "../drawing/Population.h"
 #include "../drawing/QuestPanel.h"
+#include "../drawing/SkillEffects.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
 #include "SceneHeroList.h"
@@ -48,7 +50,10 @@
 #define PORTAL_TOKEN    "tp"
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
-#define HELP_TEXT       "I: inventory. Q: quests. R: run. 1-4: potions. Shift: stand. Alt: items"
+#define PORTAL_SOUND    "player_townportal_cast"
+#define TRAVEL_SOUND    "player_townportal_enter"
+#define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
+#define HELP_TEXT       "I: inventory. S: skills. Q: quests. Tab: map. R: run. 1-4: potions"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
@@ -75,7 +80,9 @@ typedef struct SceneGame {
     MapObject     *objects; // The population, the monsters, the loot and the hero, sorted by depth
     size_t         object_capacity;
     Character     *hero;
-    HeroLook       look;   // What the images of the hero show
+    HeroLook       look; // What the images of the hero show
+    GameSound      portal_sound;
+    GameSound      travel_sound;
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
     MapPanel      *map_panel;
@@ -105,6 +112,9 @@ typedef struct SceneGame {
     bool           swing;    // At least one such attack is still to come
     bool           busy;     // The hero attacks or was hit and cannot walk
     bool           dead;
+    int            skill;   // The hero attacks with, or NO_SKILL
+    bool           casting; // The right mouse button is held and repeats its skill
+    bool           right_was_down;
     int            hovered; // Whoever is below the mouse, or NOBODY
     int            named;   // Whoever the name label is for, or NOBODY
     int            visited; // The stash, chest or trader the hero is walking to, or NOBODY
@@ -292,6 +302,8 @@ void *Game_Create(void) {
     result->found           = NO_LOOT;
     result->wanted          = NO_LOOT;
     result->found_portal    = NO_PORTAL;
+    result->skill           = NO_SKILL;
+    result->right_was_down  = true;
     result->wanted_portal   = NO_PORTAL;
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
@@ -333,6 +345,11 @@ void *Game_Create(void) {
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
 
+    DataTable *sounds    = GameSound_LoadTable();
+    result->portal_sound = GameSound_Find(sounds, PORTAL_SOUND);
+    result->travel_sound = GameSound_Find(sounds, TRAVEL_SOUND);
+    DataTable_Destroy(&sounds);
+
     Game__UpdateLevel(result);
     return result;
 }
@@ -348,52 +365,7 @@ static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
 
 static void Game__DrawHero(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
 
-static SDL_Texture *portal_fallback_texture = NULL;
-static int          portal_fallback_size    = 48;
-
-// A simple glowing blue ring when the portal animation file is missing from the MPQ
-static void Game__CreatePortalFallback(void) {
-    if (portal_fallback_texture != NULL) {
-        return;
-    }
-    uint32_t *pixels = calloc((size_t)portal_fallback_size * (size_t)portal_fallback_size, sizeof(uint32_t));
-    FAIL_IF_NULL(pixels);
-    const int cx = portal_fallback_size / 2;
-    const int cy = portal_fallback_size / 2;
-    const int r  = portal_fallback_size / 3;
-    for (int y = 0; y < portal_fallback_size; y++) {
-        for (int x = 0; x < portal_fallback_size; x++) {
-            const double d = hypot(x - cx, y - cy);
-            if (d < r) {
-                const uint8_t alpha = (uint8_t)(255.0 * (1.0 - d / (double)r) * 0.8);
-                pixels[(size_t)y * (size_t)portal_fallback_size + (size_t)x] =
-                    (0xFFu << 24) | (0x00u << 16) | (0x80u << 8) | alpha;
-            }
-        }
-    }
-    portal_fallback_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
-                                                portal_fallback_size, portal_fallback_size);
-    if (portal_fallback_texture != NULL) {
-        SDL_UpdateTexture(portal_fallback_texture, NULL, pixels, portal_fallback_size * (int)sizeof(uint32_t));
-        SDL_SetTextureBlendMode(portal_fallback_texture, SDL_BLENDMODE_BLEND);
-    }
-    free(pixels);
-}
-
-static void Game__DrawPortal(void *context, int screen_x, int screen_y) {
-    Character *character = (Character *)context;
-    if (character != NULL) {
-        Character_Draw(character, screen_x, screen_y);
-        return;
-    }
-    Game__CreatePortalFallback();
-    if (portal_fallback_texture != NULL) {
-        const SDL_Rect dest = {screen_x - portal_fallback_size / 2, screen_y - portal_fallback_size / 2,
-                               portal_fallback_size, portal_fallback_size};
-        SDL_SetTextureColorMod(portal_fallback_texture, 0, 0x80, 0xFF);
-        SDL_RenderCopy(sdl_renderer, portal_fallback_texture, NULL, &dest);
-    }
-}
+static void Game__DrawPortal(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
 
 static int Game__CompareDepth(const void *left, const void *right) {
     const MapObject *a          = left;
@@ -475,6 +447,19 @@ static bool Game__IsPortalHere(const SceneGame *scene, int end) {
     return scene->portal_open && scene->portal_areas[end] == scene->area;
 }
 
+static void Game__DrawMap(const SceneGame *scene) {
+    MapMark marks[PERSON_COUNT];
+    int     count = 0;
+    for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
+        const char *name = Population_GetName(scene->population, i);
+        if (name != NULL && Conversation_FindPerson(name) != NO_PERSON) {
+            const PathPoint cell = Population_GetSubtile(scene->population, i);
+            marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, name};
+        }
+    }
+    MapPanel_Draw(scene->map_panel, scene->map, GamePanels_GetViewCenter(scene->panels), VIEW_HEIGHT / 2, marks, count);
+}
+
 void Game_Render(void *scene_ref) {
     SceneGame *scene = (SceneGame *)scene_ref;
 
@@ -513,9 +498,7 @@ void Game_Render(void *scene_ref) {
         Game__DrawPortalName(scene, x, y);
         Game__DrawWarpName(scene, x, y);
         Game__DrawFoe(scene);
-        if (MapPanel_Draw(scene->map_panel, scene->map)) {
-            return;
-        }
+        Game__DrawMap(scene);
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
     Label_Draw(scene->help_label, 10, 10);
@@ -871,11 +854,12 @@ static void Game__OpenPortal(SceneGame *scene) {
     if (scene->portal == NULL) {
         scene->portal = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
         if (scene->portal == NULL) {
-            // No portal animation in the MPQ? Draw a glowing ring instead.
-            scene->portal = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
+            LOG_ERROR("The portal has no images");
+            GamePanels_ShowMessage(scene->panels, "The portal could not be opened");
+            return;
         }
     }
-    AudioManager_PlaySound("/data/global/sfx/townportal.wav", 0.6f);
+    GameSound_Play(&scene->portal_sound);
     const PathPoint hero                = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
     const LevelMap *town                = scene->areas[AREA_ACT_1].map;
     const PathPoint start               = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
@@ -909,7 +893,7 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     const PathPoint      cell = scene->portal_cells[end];
     if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
         const enum PortalEnd other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
-        AudioManager_PlaySound("/data/global/sfx/townportal.wav", 0.6f);
+        GameSound_Play(&scene->travel_sound);
         Game__UseArea(scene, scene->portal_areas[other]);
         Game__SetHeroPosition(scene, scene->portal_cells[other]);
         scene->portal_open   = end != PORTAL_IN_TOWN;
@@ -1012,6 +996,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         int             quantity = 0;
         const ItemKind *dropped  = GamePanels_TakeHeld(scene->panels, &quantity);
         Game__ForgetGoals(scene);
+        scene->skill  = GamePanels_GetChosenSkill(scene->panels, false);
         scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;
         if (dropped != NULL) {
             Loot_Drop(scene->loot, dropped, quantity, scene->walker.x, scene->walker.y);
@@ -1050,6 +1035,40 @@ static void Game__UpdateMouse(SceneGame *scene) {
     }
 }
 
+// The skill needs somebody next to the hero
+static bool Game__IsBlow(const SceneGame *scene) {
+    return scene->skill == NO_SKILL
+               ? GamePanels_GetShot(scene->panels) <= SHOT_EMPTY
+               : GamePanels_GetSkills(scene->panels)->infos[scene->skill].kind == SKILL_KIND_STRIKE;
+}
+
+// The right mouse button uses its skill towards the mouse. For a blow the hero goes to the monster below it.
+static void Game__UpdateRightMouse(SceneGame *scene) {
+    const int skill = GamePanels_GetChosenSkill(scene->panels, true);
+    bool      down;
+    InputManager_GetMouseButtons(NULL, NULL, &down);
+    const bool hit         = down && !scene->right_was_down;
+    scene->right_was_down  = down;
+    scene->casting        &= down;
+    if (!hit || Dialog_IsOpen(scene->dialog) || GamePanels_IsMouseOver(scene->panels) ||
+        (skill != NO_SKILL && GamePanels_GetSkills(scene->panels)->infos[skill].kind == SKILL_KIND_AURA)) {
+        return;
+    }
+    Game__UpdateHovered(scene);
+    Game__ForgetGoals(scene);
+    scene->following   = false;
+    scene->standing    = false;
+    scene->target      = (PathPoint){-1, -1};
+    scene->victim_cell = (PathPoint){-1, -1};
+    scene->skill       = skill;
+    scene->casting     = true;
+    if (scene->foe != NOBODY && Game__IsBlow(scene)) {
+        scene->victim = scene->foe;
+    } else {
+        scene->swing = true;
+    }
+}
+
 static void Game__PlayHero(SceneGame *scene, CharacterMode mode) {
     Walker_Stop(&scene->walker);
     scene->target      = (PathPoint){-1, -1};
@@ -1070,36 +1089,52 @@ static void Game__GetAim(const SceneGame *scene, double *x, double *y) {
     *y -= scene->walker.y;
 }
 
+static CharacterMode Game__GetAttackMode(const SceneGame *scene, const SkillInfo *info) {
+    CharacterMode result = CHARACTER_MODE_ATTACK;
+    if (info != NULL && info->id == SKILL_DRAGON_TALON) {
+        result = CHARACTER_MODE_KICK;
+    } else if (info != NULL && info->kind != SKILL_KIND_STRIKE && info->kind != SKILL_KIND_SHOT) {
+        result = CHARACTER_MODE_CAST;
+    }
+    return Character_HasMode(scene->hero, result) ? result : CHARACTER_MODE_ATTACK;
+}
+
 static void Game__StartAttack(SceneGame *scene, bool shooting) {
-    if (!shooting && GamePanels_GetShot(scene->panels) == SHOT_EMPTY) {
+    const Skills    *skills = GamePanels_GetSkills(scene->panels);
+    const SkillInfo *info   = scene->skill == NO_SKILL ? NULL : &skills->infos[scene->skill];
+    const bool       weapon = info == NULL || info->kind == SKILL_KIND_SHOT;
+    scene->swing            = false;
+    if (info != NULL) {
+        const char *obstacle = GamePanels_GetSkillObstacle(scene->panels, scene->skill);
+        if (obstacle != NULL) {
+            if (obstacle[0] != '\0') {
+                GamePanels_ShowMessage(scene->panels, obstacle);
+                scene->victim = NOBODY;
+            }
+            return;
+        }
+        GamePanels_SetGuard(scene->panels, Skills_GetGuard(info, skills->levels[scene->skill]));
+    }
+    if (weapon && GamePanels_GetShot(scene->panels) == SHOT_EMPTY) {
         GamePanels_ExplainEmpty(scene->panels);
+        if (info != NULL) {
+            scene->victim = NOBODY;
+            return;
+        }
     }
     double x;
     double y;
     Game__GetAim(scene, &x, &y);
     Character_LookAt(scene->hero, x, y);
-    Game__PlayHero(scene, CHARACTER_MODE_ATTACK);
+    Game__PlayHero(scene, Game__GetAttackMode(scene, info));
     scene->attacking = true;
     scene->shooting  = shooting;
-    scene->swing     = false;
 }
 
-// The moment in which an attack hits or an arrow leaves the bow
-static void Game__FinishAttack(SceneGame *scene) {
-    const Fighter hero = GamePanels_GetFighter(scene->panels); // Before the last arrow is gone
-    double        x;
-    double        y;
+static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
+    double x;
+    double y;
     Game__GetAim(scene, &x, &y);
-    if (scene->shooting) {
-        const Shot shot = GamePanels_TakeShot(scene->panels);
-        if (shot > SHOT_EMPTY) {
-            Character_LookAt(scene->hero, x, y);
-            Hit shot_hit = {.fighter = hero, .weapon = true};
-            Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, 1, 0, &shot_hit,
-                           scene->walker.x, scene->walker.y, x, y);
-        }
-        return;
-    }
     const double distance = hypot(x, y);
     int          target   = scene->victim != NOBODY ? scene->victim : scene->foe;
     if (target == NOBODY || (scene->victim == NOBODY && distance > HIT_RANGE)) {
@@ -1113,18 +1148,90 @@ static void Game__FinishAttack(SceneGame *scene) {
     }
     const PathGrid grid = LevelMap_GetCover(scene->map);
     Monsters_GetPosition(scene->monsters, target, &x, &y);
-    if (hypot(x - scene->walker.x, y - scene->walker.y) <= HIT_RANGE + 1 &&
-        Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
-        double damage = Monsters_Hit(scene->monsters, target, &(Hit){.fighter = hero, .weapon = true, .critical = 0});
-        if (damage > 0 && !Monsters_IsAlive(scene->monsters, target)) {
-            Game__OnKill(scene, target);
+    if (hypot(x - scene->walker.x, y - scene->walker.y) > HIT_RANGE + 1 ||
+        !Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
+        return;
+    }
+    double damage = 0;
+    for (int i = 0; i < count && Monsters_IsAlive(scene->monsters, target); i++) {
+        damage += Monsters_Hit(scene->monsters, target, hit);
+    }
+    if (scene->skill != NO_SKILL) {
+        const SkillInfo *info = &GamePanels_GetSkills(scene->panels)->infos[scene->skill];
+        if (info->id == SKILL_SACRIFICE) {
+            GamePanels_LoseLife(scene->panels, damage * info->parameters[SACRIFICE_PART] / 100.0);
         }
+    }
+    if (damage > 0 && !Monsters_IsAlive(scene->monsters, target)) {
+        Game__OnKill(scene, target);
+    }
+}
+
+// The moment in which a skill works
+static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
+    const Skills      *skills  = GamePanels_GetSkills(scene->panels);
+    const SkillInfo   *info    = &skills->infos[scene->skill];
+    const int          level   = skills->levels[scene->skill];
+    const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
+    SkillCast          cast    = {.info     = info,
+                                  .level    = level,
+                                  .hit      = Skills_GetHit(info, level, hero, &bonuses),
+                                  .x        = scene->walker.x,
+                                  .y        = scene->walker.y,
+                                  .missiles = scene->missiles,
+                                  .monsters = scene->monsters,
+                                  .on_kill  = Game__OnKill,
+                                  .context  = scene};
+    if (info->kind == SKILL_KIND_SHOT) {
+        const Shot shot = GamePanels_TakeShot(scene->panels);
+        if (shot <= SHOT_EMPTY) {
+            return;
+        }
+        cast.bolt = shot == SHOT_BOLT;
+    }
+    double x;
+    double y;
+    Game__GetAim(scene, &x, &y);
+    cast.target_x = scene->walker.x + x;
+    cast.target_y = scene->walker.y + y;
+    if (info->kind == SKILL_KIND_STRIKE) {
+        Game__Strike(scene, &cast.hit, Skills_GetStrikeCount(info, level));
+    } else if (info->kind == SKILL_KIND_BUFF) {
+        GamePanels_StartBuff(scene->panels, scene->skill);
+    } else if (!SkillEffects_Cast(&cast)) {
+        GamePanels_ShowMessage(scene->panels,
+                               info->kind == SKILL_KIND_CORPSE ? "There is no corpse" : "There is nobody to hit");
+        return; // That was for free
+    }
+    GamePanels_PayForSkill(scene->panels, scene->skill);
+}
+
+// The moment in which an attack hits or an arrow leaves the bow
+static void Game__FinishAttack(SceneGame *scene) {
+    const Fighter hero = GamePanels_GetFighter(scene->panels); // Before the last arrow is gone
+    if (scene->skill != NO_SKILL) {
+        Game__UseSkill(scene, &hero);
+        return;
+    }
+    const Hit hit = {.fighter = hero, .weapon = true, .critical = GamePanels_GetBonuses(scene->panels).critical};
+    if (!scene->shooting) {
+        Game__Strike(scene, &hit, 1);
+        return;
+    }
+    const Shot shot = GamePanels_TakeShot(scene->panels);
+    if (shot > SHOT_EMPTY) {
+        double x;
+        double y;
+        Game__GetAim(scene, &x, &y);
+        Character_LookAt(scene->hero, x, y);
+        Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, 1, 0, &hit, scene->walker.x,
+                       scene->walker.y, x, y);
     }
 }
 
 // Attacks towards the mouse without walking. Nobody fights in the town.
 static void Game__AttackInPlace(SceneGame *scene) {
-    if (scene->level == LEVEL_ID_ACT_1_TOWN) {
+    if (scene->level == LEVEL_ID_ACT_1_TOWN && scene->skill == NO_SKILL) {
         double x;
         double y;
         Game__GetAim(scene, &x, &y);
@@ -1132,7 +1239,7 @@ static void Game__AttackInPlace(SceneGame *scene) {
         scene->swing = false;
         return;
     }
-    Game__StartAttack(scene, GamePanels_GetShot(scene->panels) > SHOT_EMPTY);
+    Game__StartAttack(scene, !Game__IsBlow(scene) && GamePanels_GetShot(scene->panels) > SHOT_EMPTY);
 }
 
 // Goes to the chosen monster and attacks it, once per click or as long as the button is held
@@ -1151,11 +1258,13 @@ static void Game__UpdateFight(SceneGame *scene) {
             return;
         }
         scene->busy = false;
-        if (scene->attacking && !scene->mouse_was_down) {
+        GamePanels_SetGuard(scene->panels, 0);
+        if (scene->attacking && !scene->mouse_was_down && !scene->casting) {
             scene->victim = NOBODY;
         }
         scene->attacking = false;
     }
+    scene->swing |= scene->casting && scene->victim == NOBODY && scene->walker.path == NULL;
     if (scene->standing || scene->swing) {
         Game__AttackInPlace(scene);
         return;
@@ -1172,7 +1281,7 @@ static void Game__UpdateFight(SceneGame *scene) {
     const PathPoint cell  = {(int)floor(x), (int)floor(y)};
     const PathGrid  cover = LevelMap_GetCover(scene->map);
     const bool      shoot = distance <= SHOT_RANGE && scene->level != LEVEL_ID_ACT_1_TOWN &&
-                       Walker_IsWayFree(&scene->walker, &cover, cell) && GamePanels_GetShot(scene->panels) > SHOT_EMPTY;
+                       Walker_IsWayFree(&scene->walker, &cover, cell) && !Game__IsBlow(scene);
     if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
         Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {
@@ -1219,10 +1328,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool escape_hit  = escape_down && !scene->escape_was_down;
     scene->escape_was_down = escape_down;
 
-    MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
-
     const bool tab_down = InputManager_IsKeyPressed(SDL_SCANCODE_TAB);
-    if (tab_down && !scene->tab_was_down) {
+    if ((tab_down && !scene->tab_was_down) || (scene->panels != NULL && GamePanels_TakeMap(scene->panels))) {
         MapPanel_Toggle(scene->map_panel);
     }
     scene->tab_was_down = tab_down;
@@ -1238,6 +1345,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     if (scene->map == NULL) {
         return;
     }
+    MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
 
     const bool run_down = InputManager_IsKeyPressed(SDL_SCANCODE_R);
     if (run_down && !scene->run_was_down) {
@@ -1248,18 +1356,21 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     // A click that closes a panel is not meant for the map behind it, so look at the map first
     if (!scene->dead) {
         Game__UpdateMouse(scene);
+        Game__UpdateRightMouse(scene);
     }
     GamePanels_Update(scene->panels, delta);
     Game__UpdateDialog(scene, delta);
     Game__UpdateLook(scene);
-    const bool running = GamePanels_IsRunning(scene->panels);
+    const bool         running = GamePanels_IsRunning(scene->panels);
+    const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
 
     // Limit the step, the first frame after loading may take long
     const uint64_t step   = SDL_min(delta, 100);
     double         move_x = 0;
     double         move_y = 0;
     if (!scene->busy) {
-        Walker_Move(&scene->walker, (running ? RUN_SPEED : WALK_SPEED) * (double)step / 1000.0, &move_x, &move_y);
+        const double speed = (running ? RUN_SPEED : WALK_SPEED) * (100 + bonuses.walk_speed) / 100.0;
+        Walker_Move(&scene->walker, speed * (double)step / 1000.0, &move_x, &move_y);
         Character_LookAt(scene->hero, move_x, move_y);
     }
     if (!scene->dead) {
@@ -1273,7 +1384,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const Fighter hero = GamePanels_GetFighter(scene->panels);
     const int damage   = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
     Missiles_Update(scene->missiles, step, scene->map, scene->monsters, Game__OnKill, scene);
-    Character_Update(scene->hero, step);
+    Character_Update(scene->hero, scene->attacking ? step * (uint64_t)(100 + bonuses.attack_speed) / 100 : step);
     if (scene->dead) {
         if (Character_IsFinished(scene->hero)) {
             Character_SetMode(scene->hero, CHARACTER_MODE_DEAD);
