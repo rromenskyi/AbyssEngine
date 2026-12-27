@@ -25,7 +25,7 @@ char *fix_path(const char *path) {
 
     char *result = strdup(path);
     for (char *ch = result; *ch != '\0'; ch++) {
-        *ch = (char)tolower((int)*ch);
+        *ch = (char)toupper((int)*ch);
         if (*ch == '/') {
             *ch = '\\';
         }

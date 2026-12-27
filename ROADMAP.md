@@ -16,6 +16,7 @@ everything under "Done when" can be done in the running game.
 - [x] Monsters, melee combat, bows and crossbows, experience and levels
 - [x] Loot, gold and trading
 - [x] Equipment shown on the hero, town portals
+- [x] File lookups are case-insensitive so the game loads on macOS
 
 ## M1: The first quest
 
