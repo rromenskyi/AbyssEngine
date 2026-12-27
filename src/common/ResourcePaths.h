@@ -5,6 +5,7 @@
 #define MENU_RETURN    "/data/local/ui/eng/returntogame.dc6"
 #define MENU_MARK      "/data/global/ui/CURSOR/pentspin.DC6"
 #define CURSOR_DEFAULT "/data/global/ui/CURSOR/ohand.DC6"
+#define CURSOR_ACTIONS "/data/global/ui/CURSOR/buysell.DC6"
 
 // -- Main Menu
 #define TRADEMARK_SCREEN   "/data/global/ui/FrontEnd/trademarkscreenEXP.DC6"

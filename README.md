@@ -91,7 +91,7 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 |----------------------|---------------------------------------------------------------|
 | Left mouse button    | Walk, attack, pick up or drop an item, open the stash, talk, enter or leave the cave |
 | `Shift` + left button | Stand still and attack towards the mouse, with a bow or without |
-| Right mouse button   | Use the skill on the right, use or put on an item, or sell it while trading |
+| Right mouse button   | Use the skill on the right, use or put on an item, or buy it from a trader. To sell something, carry it to the trader |
 | `F1` - `F8`          | Select a skill. While choosing one, give the key to the skill below the mouse |
 | `C` or `A`           | Character and attributes                                      |
 | `W`                  | Swap to the other weapon and shield                           |

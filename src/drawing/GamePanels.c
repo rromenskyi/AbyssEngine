@@ -651,6 +651,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     GamePanels *old = *panels;
     GamePanels__Save(old);
     Cursor_SetVisible(true);
+    Cursor_SetType(CURSOR_STANDARD);
     for (int i = 0; i < old->image_count; i++) {
         if (old->images[i].sprite != NULL) {
             Sprite_Destroy(&old->images[i].sprite);
@@ -1812,7 +1813,8 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
     }
 }
 
-// Items are used with the right mouse button, those in the belt also with the number keys
+// Items are used with the right mouse button, those in the belt also with the number keys. It also buys, but never
+// sells: for that the item has to be carried to the trader.
 static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     bool     right_down;
     ItemSpot spot;
@@ -1820,13 +1822,11 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     if (right_down && !panels->right_was_down && panels->identifier != NO_ITEM) {
         panels->identifier = NO_ITEM; // Changed the mind
     } else if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
+               GamePanels__FindWare(panels, x, y) != NO_WARE) {
+        GamePanels__Buy(panels, GamePanels__FindWare(panels, x, y));
+    } else if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
                GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
-        const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
-        if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
-            GamePanels__Sell(panels, index);
-        } else {
-            GamePanels__UseItem(panels, index);
-        }
+        GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y));
     }
     panels->right_was_down = right_down;
     for (int i = 0; i < BELT_COLUMNS; i++) {
@@ -2058,7 +2058,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
                 GamePanels_Close(panels);
             }
         }
-        if (button == BUTTON_NONE && !GamePanels__ClickShop(panels, x, y)) {
+        if (button == BUTTON_NONE && (panels->identifier != NO_ITEM || !GamePanels__ClickShop(panels, x, y))) {
             GamePanels__ClickItem(panels, x, y);
         }
     } else if (!mouse_down) {
@@ -2068,7 +2068,11 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         panels->armed = BUTTON_NONE;
     }
     panels->mouse_was_down = mouse_down;
+    if (panels->right != RIGHT_INVENTORY) {
+        panels->identifier = NO_ITEM; // There is nothing left to choose from
+    }
     Cursor_SetVisible(Inventory_FindHeld(&panels->inventory) == NO_ITEM);
+    Cursor_SetType(panels->identifier != NO_ITEM ? CURSOR_IDENTIFY : CURSOR_STANDARD);
 }
 
 // Images are loaded when they are needed for the first time
@@ -2747,12 +2751,12 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         const InventoryItem *item = &panels->inventory.items[index];
         const ItemSpot       top  = {item->saved.place, item->saved.x, item->saved.y};
         const SDL_Rect       area = GamePanels__GetArea(panels, &top, item->kind->width, item->kind->height);
-        if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
-            snprintf(text, sizeof(text), "Right click: sell for %d", GamePanels__GetOffer(panels, item));
+        if (panels->identifier != NO_ITEM && item->saved.unidentified) {
+            snprintf(text, sizeof(text), "Click: identify");
+        } else if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
+            snprintf(text, sizeof(text), "Sells for %d", GamePanels__GetOffer(panels, item));
         } else if (item->saved.quantity > 0) {
             snprintf(text, sizeof(text), "Quantity: %d%s", item->saved.quantity, GamePanels__GetQuiverHint(item->kind));
-        } else if (panels->identifier != NO_ITEM && item->saved.unidentified) {
-            snprintf(text, sizeof(text), "Click: identify");
         } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT && !item->saved.unidentified) {
             snprintf(text, sizeof(text), "Right click: put on");
         } else if (item->kind->beltable || GamePanels__IsIdentifier(item->kind)) {

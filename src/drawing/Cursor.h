@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-enum CursorType { CURSOR_STANDARD, CURSOR_PRESSED };
+enum CursorType { CURSOR_STANDARD, CURSOR_PRESSED, CURSOR_IDENTIFY };
 
 void Cursor_CreateSingleton(void);
 void Cursor_Destroy(void);
