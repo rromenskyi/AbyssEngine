@@ -57,6 +57,8 @@
 #define TABS_LEFT_X             416   // The images of the second weapon and shield
 #define TABS_RIGHT_X            647
 #define TABS_Y                  83
+#define SECOND_SET_X            5 // The slots of the second set are moved a little
+#define SECOND_SET_Y            (-1)
 #define EXPERIENCE_X            256
 #define EXPERIENCE_Y            560
 #define EXPERIENCE_WIDTH        120
@@ -1654,12 +1656,22 @@ static bool GamePanels__FindCell(const ItemKind *held, SDL_Point grid, int colum
     return true;
 }
 
+static SDL_Rect GamePanels__GetSlot(const GamePanels *panels, int slot) {
+    SDL_Rect result = panels->slots[slot];
+    if (panels->hero.second_set && (slot == EQUIPMENT_SLOT_RIGHT_ARM || slot == EQUIPMENT_SLOT_LEFT_ARM)) {
+        result.x += SECOND_SET_X;
+        result.y += SECOND_SET_Y;
+    }
+    return result;
+}
+
 static bool GamePanels__FindSpot(const GamePanels *panels, int x, int y, ItemSpot *spot) {
     const int       index = Inventory_FindHeld(&panels->inventory);
     const ItemKind *held  = index == NO_ITEM ? NULL : panels->inventory.items[index].kind;
     if (panels->right == RIGHT_INVENTORY) {
         for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
-            if (GamePanels__Contains(&panels->slots[i], x, y)) {
+            const SDL_Rect area = GamePanels__GetSlot(panels, i);
+            if (GamePanels__Contains(&area, x, y)) {
                 *spot = (ItemSpot){ITEM_PLACE_EQUIPMENT, i, 0};
                 return true;
             }
@@ -1688,7 +1700,7 @@ static bool GamePanels__FindSpot(const GamePanels *panels, int x, int y, ItemSpo
 static SDL_Rect GamePanels__GetArea(const GamePanels *panels, const ItemSpot *spot, int width, int height) {
     switch (spot->place) {
     case ITEM_PLACE_EQUIPMENT:
-        return panels->slots[spot->x];
+        return GamePanels__GetSlot(panels, spot->x);
     case ITEM_PLACE_BELT:
         return (SDL_Rect){BELT_X + (spot->x * BELT_PITCH), BELT_Y, BELT_SIZE, BELT_SIZE};
     default: {
