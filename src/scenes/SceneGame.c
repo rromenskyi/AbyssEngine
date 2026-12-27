@@ -616,10 +616,12 @@ static void Game__UpdateHovered(SceneGame *scene) {
         scene->found_chest = found;
         Label_SetText(scene->name_label, "Chest");
         scene->named = found;
-    } else if (found != NOBODY && found != scene->named) {
+    } else if (found != NOBODY) {
         scene->hovered = found;
-        Label_SetText(scene->name_label, Population_GetName(scene->population, found));
-        scene->named = found;
+        if (found != scene->named) {
+            Label_SetText(scene->name_label, Population_GetName(scene->population, found));
+            scene->named = found;
+        }
     }
     if (scene->hovered == NOBODY && scene->found_chest == NOBODY) {
         // Objects are only checked when nothing else is below the mouse
@@ -628,6 +630,10 @@ static void Game__UpdateHovered(SceneGame *scene) {
             double y;
             LevelMap_SubtileToWorld(Population_GetSubtile(scene->population, (int)i).x,
                                     Population_GetSubtile(scene->population, (int)i).y, &x, &y);
+            // Skip stash - it should be in hovered, not found_chest
+            if (Population_IsStash(scene->population, (int)i)) {
+                continue;
+            }
             if (!Population_IsOpenable(scene->population, (int)i) || Population_IsOpened(scene->population, (int)i) ||
                 fabs(x - (camera_x + mouse_x)) > 40 || fabs(y - (camera_y + mouse_y)) > 40) {
                 continue;
@@ -755,6 +761,12 @@ static void Game__Visit(SceneGame *scene, int index) {
 
 // Opens a chest and drops its loot on the ground
 static void Game__OpenChest(SceneGame *scene, int index) {
+    // Stash in town is not a chest - it should open the stash panel, not drop loot
+    if (Population_IsStash(scene->population, index)) {
+        Game__Visit(scene, index);
+        return;
+    }
+
     if (Population_IsOpened(scene->population, index)) {
         GamePanels_ShowMessage(scene->panels, "The chest is empty");
         return;
@@ -1054,7 +1066,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;
         if (dropped != NULL) {
             Loot_Drop(scene->loot, dropped, quantity, scene->walker.x, scene->walker.y);
-        } else if (scene->found_chest != NOBODY) {
+        } else if (scene->found_chest != NOBODY && !Population_IsStash(scene->population, scene->found_chest)) {
             Game__OpenChest(scene, scene->found_chest);
         } else if (shift) {
             Walker_Stop(&scene->walker);
