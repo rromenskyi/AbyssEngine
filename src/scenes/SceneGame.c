@@ -348,7 +348,52 @@ static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
 
 static void Game__DrawHero(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
 
-static void Game__DrawPortal(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
+static SDL_Texture *portal_fallback_texture = NULL;
+static int          portal_fallback_size    = 48;
+
+// A simple glowing blue ring when the portal animation file is missing from the MPQ
+static void Game__CreatePortalFallback(void) {
+    if (portal_fallback_texture != NULL) {
+        return;
+    }
+    uint32_t *pixels = calloc((size_t)portal_fallback_size * (size_t)portal_fallback_size, sizeof(uint32_t));
+    FAIL_IF_NULL(pixels);
+    const int cx = portal_fallback_size / 2;
+    const int cy = portal_fallback_size / 2;
+    const int r  = portal_fallback_size / 3;
+    for (int y = 0; y < portal_fallback_size; y++) {
+        for (int x = 0; x < portal_fallback_size; x++) {
+            const double d = hypot(x - cx, y - cy);
+            if (d < r) {
+                const uint8_t alpha = (uint8_t)(255.0 * (1.0 - d / (double)r) * 0.8);
+                pixels[(size_t)y * (size_t)portal_fallback_size + (size_t)x] =
+                    (0xFFu << 24) | (0x00u << 16) | (0x80u << 8) | alpha;
+            }
+        }
+    }
+    portal_fallback_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
+                                                portal_fallback_size, portal_fallback_size);
+    if (portal_fallback_texture != NULL) {
+        SDL_UpdateTexture(portal_fallback_texture, NULL, pixels, portal_fallback_size * (int)sizeof(uint32_t));
+        SDL_SetTextureBlendMode(portal_fallback_texture, SDL_BLENDMODE_BLEND);
+    }
+    free(pixels);
+}
+
+static void Game__DrawPortal(void *context, int screen_x, int screen_y) {
+    Character *character = (Character *)context;
+    if (character != NULL) {
+        Character_Draw(character, screen_x, screen_y);
+        return;
+    }
+    Game__CreatePortalFallback();
+    if (portal_fallback_texture != NULL) {
+        const SDL_Rect dest = {screen_x - portal_fallback_size / 2, screen_y - portal_fallback_size / 2,
+                               portal_fallback_size, portal_fallback_size};
+        SDL_SetTextureColorMod(portal_fallback_texture, 0, 0x80, 0xFF);
+        SDL_RenderCopy(sdl_renderer, portal_fallback_texture, NULL, &dest);
+    }
+}
 
 static int Game__CompareDepth(const void *left, const void *right) {
     const MapObject *a          = left;
@@ -840,10 +885,11 @@ static void Game__OpenPortal(SceneGame *scene) {
     if (scene->portal == NULL) {
         scene->portal = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
         if (scene->portal == NULL) {
-            GamePanels_ShowMessage(scene->panels, "The portal could not be loaded");
-            return;
+            // No portal animation in the MPQ? Draw a glowing ring instead.
+            scene->portal = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
         }
     }
+    AudioManager_PlaySound("/data/global/sfx/townportal.wav", 0.6f);
     const PathPoint hero                = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
     const LevelMap *town                = scene->areas[AREA_ACT_1].map;
     const PathPoint start               = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
@@ -877,6 +923,7 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     const PathPoint      cell = scene->portal_cells[end];
     if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
         const enum PortalEnd other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
+        AudioManager_PlaySound("/data/global/sfx/townportal.wav", 0.6f);
         Game__UseArea(scene, scene->portal_areas[other]);
         Game__SetHeroPosition(scene, scene->portal_cells[other]);
         scene->portal_open   = end != PORTAL_IN_TOWN;
