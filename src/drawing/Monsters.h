@@ -3,6 +3,7 @@
 
 #include "../common/Combat.h"
 #include "../common/Skills.h"
+#include "Character.h"
 #include "LevelMap.h"
 
 #define MONSTERS_MAX_ALLIES 24
@@ -103,7 +104,21 @@ int Monsters_GetMaxLife(const Monsters *monsters, int index);
 
 // Those who fight for the hero are not counted by the other functions. The place has a radius if a corpse is needed.
 // Returns false if there is none. When there are too many, the oldest one leaves.
-bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
+// The image of the hero is only used by shadows
+bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place, const Character *hero);
+
+// Something that an ally shoots. The direction is in subtiles.
+typedef struct AllyShot {
+    SummonShot kind;
+    int        count;
+    Hit        hit;
+    double     x;
+    double     y;
+    double     direction_x;
+    double     direction_y;
+} AllyShot;
+
+bool Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
 void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
 void Monsters_DismissAllies(Monsters *monsters);
 int  Monsters_GetAllyCount(const Monsters *monsters);

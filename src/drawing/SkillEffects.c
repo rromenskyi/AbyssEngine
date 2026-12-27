@@ -133,6 +133,10 @@ static bool SkillEffects__Place(const SkillCast *cast) {
     case SKILL_FIST_OF_THE_HEAVENS:
         Missiles_Place(cast->missiles, MISSILE_HEAVEN_BOLT, hit, x, y, 0);
         return true;
+    case SKILL_POISON_CREEPER:
+        Missiles_Shoot(cast->missiles, MISSILE_CREEPER, Skills_GetMissileCount(info, cast->level), WEB_ANGLE, hit,
+                       cast->x, cast->y, x - cast->x, y - cast->y);
+        return true;
     case SKILL_SHOCK_WEB:
         for (int i = 0; i < Skills_GetMissileCount(info, cast->level); i++) {
             const double angle  = i * WEB_ANGLE;
@@ -144,6 +148,26 @@ static bool SkillEffects__Place(const SkillCast *cast) {
     default:
         return false;
     }
+}
+
+void SkillEffects_ShootForAlly(Missiles *missiles, const AllyShot *shot) {
+    static const struct {
+        MissileKind kind;
+        double      spread;
+    } kinds[] = {
+        [SUMMON_SHOT_FIRE]      = {MISSILE_FIRE_BOLT,        0          },
+        [SUMMON_SHOT_COLD]      = {MISSILE_ICE_BOLT,         0          },
+        [SUMMON_SHOT_LIGHTNING] = {MISSILE_CHARGED_BOLT,     0          },
+        [SUMMON_SHOT_POISON]    = {MISSILE_POISON_NOVA,      0          },
+        [SUMMON_SHOT_BOLTS]     = {MISSILE_CHARGED_BOLT,     BOLT_SPREAD},
+        [SUMMON_SHOT_BEAM]      = {MISSILE_LIGHTNING,        0          },
+        [SUMMON_SHOT_FLAME]     = {MISSILE_INFERNO,          0.2        },
+        [SUMMON_SHOT_FIREBALL]  = {MISSILE_FIRE_BALL,        0          },
+        [SUMMON_SHOT_EXPLOSION] = {MISSILE_CORPSE_EXPLOSION, 0          }
+    };
+    const bool show = shot->kind == SUMMON_SHOT_EXPLOSION; // The damage was done already
+    Missiles_Shoot(missiles, kinds[shot->kind].kind, shot->count, kinds[shot->kind].spread, show ? NULL : &shot->hit,
+                   shot->x, shot->y, shot->direction_x, shot->direction_y);
 }
 
 void SkillEffects_FollowBlow(const SkillCast *cast, int target) {
@@ -325,9 +349,9 @@ bool SkillEffects_Cast(const SkillCast *cast) {
     case SKILL_KIND_CORPSE:
         return SkillEffects__ExplodeCorpse(cast);
     case SKILL_KIND_SUMMON:
-        return Monsters_Summon(
-            cast->monsters, cast->summon,
-            (Circle){cast->target_x, cast->target_y, cast->summon->needs_corpse ? CORPSE_RADIUS : 0});
+        return Monsters_Summon(cast->monsters, cast->summon,
+                               (Circle){cast->target_x, cast->target_y, cast->summon->needs_corpse ? CORPSE_RADIUS : 0},
+                               cast->hero);
     default:
         return false;
     }
@@ -347,6 +371,18 @@ int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse) {
     case SKILL_REDEMPTION:
         return (int)Combat_Random(cast->random, 100) < Skills_GetPart(info, 3, cast->level) &&
                Monsters_TakeCorpse(cast->monsters, circle) != NOBODY;
+    case SKILL_CARRION_VINE:
+    case SKILL_SOLAR_CREEPER: {
+        const int corpse = Monsters_TakeCorpse(cast->monsters, circle);
+        double    x;
+        double    y;
+        if (corpse == NOBODY) {
+            return 0;
+        }
+        Monsters_GetPosition(cast->monsters, corpse, &x, &y);
+        Missiles_Place(cast->missiles, MISSILE_VINE, NULL, x, y, 0);
+        return 1;
+    }
     case SKILL_BLAZE:
         Missiles_Place(cast->missiles, MISSILE_WALL_FIRE, &pulse->hit, cast->x, cast->y, 0);
         return 0;

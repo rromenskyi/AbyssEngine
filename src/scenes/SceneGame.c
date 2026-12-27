@@ -1743,6 +1743,7 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     if (info->kind == SKILL_KIND_SUMMON) {
         summon      = Skills_GetSummon(skills, scene->skill, hero->level);
         cast.summon = &summon;
+        cast.hero   = scene->hero;
     }
     double x;
     double y;
@@ -1941,8 +1942,8 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
                                  .on_kill  = Game__OnKill,
                                  .context  = scene};
         if (SkillEffects_Pulse(&cast, &pulse) > 0) {
-            const int gain = Skills_GetValue(info, 5, cast.level);
-            GamePanels_Heal(scene->panels, gain, gain);
+            GamePanels_Heal(scene->panels, pulse.life, pulse.mana);
+            GamePanels_HealPart(scene->panels, pulse.life_part, pulse.mana_part);
         }
     }
 }
@@ -2051,6 +2052,10 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     MonsterShot shot;
     while (Monsters_TakeShot(scene->monsters, &shot)) {
         Missiles_ShootAtHero(scene->missiles, &shot);
+    }
+    AllyShot ally_shot;
+    while (Monsters_TakeAllyShot(scene->monsters, &ally_shot)) {
+        SkillEffects_ShootForAlly(scene->missiles, &ally_shot);
     }
     Missiles_Update(scene->missiles, step, scene->map, scene->monsters, Game__OnKill, scene);
     if (!safe) {

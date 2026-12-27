@@ -261,7 +261,6 @@ struct GamePanels {
     int              guard;      // Percent of defense during an attack
     int              identifier; // The scroll or book that waits for an item, or NO_ITEM
     Label           *lines[HINT_LINES];
-    int              allies[SKILL_SLOT_COUNT]; // How many each skill has called
     DataTable       *skill_table;
     DataTable       *magic_files[MAGIC_FILE_COUNT];
     MagicTables      magic;
@@ -966,13 +965,18 @@ void GamePanels_PayForSkill(GamePanels *panels, int index) {
 
 void GamePanels_StartBuff(GamePanels *panels, int index) { Skills_StartBuff(&panels->skills, index); }
 
-void GamePanels_SetAllies(GamePanels *panels, int skill, int count) { panels->allies[skill] = count; }
+void GamePanels_SetAllies(GamePanels *panels, int skill, int count) { panels->skills.allies[skill] = count; }
 
 void GamePanels_SetGuard(GamePanels *panels, int percent) { panels->guard = percent; }
 
 void GamePanels_Heal(GamePanels *panels, double life, double mana) {
     panels->life = SDL_min(panels->life + life, GamePanels_GetMaxLife(panels));
     panels->mana = SDL_min(panels->mana + mana, GamePanels__GetMaxMana(panels));
+}
+
+void GamePanels_HealPart(GamePanels *panels, int life, int mana) {
+    GamePanels_Heal(panels, GamePanels_GetMaxLife(panels) * life / 100.0,
+                    GamePanels__GetMaxMana(panels) * mana / 100.0);
 }
 
 void GamePanels_LoseLife(GamePanels *panels, double amount) {
@@ -2520,6 +2524,24 @@ static void GamePanels__DescribeCharges(const GamePanels *panels, const HeroItem
 }
 
 // Everything about an item, and what a click does with it
+// What gems and runes do in different things
+static void GamePanels__AddGemLines(GamePanels *panels, int *count, const ItemKind *kind) {
+    static const char *const uses[SOCKET_USE_COUNT] = {"Weapons", "Armor and helmets", "Shields"};
+    const SDL_Color          gold                   = {0xE0, 0xC8, 0x80, 0xFF};
+    const SDL_Color          blue                   = {0x78, 0x78, 0xFF, 0xFF};
+    for (int use = 0; use < SOCKET_USE_COUNT; use++) {
+        const HeroItem item = ItemMagic_PreviewGem(&panels->magic, kind, (SocketUse)use);
+        if (item.property_count > 0) {
+            GamePanels__AddLine(panels, count, gold, uses[use]);
+        }
+        for (int i = 0; i < item.property_count; i++) {
+            char text[96];
+            ItemProperty_Describe(&item.properties[i], text, sizeof(text));
+            GamePanels__AddLine(panels, count, blue, text);
+        }
+    }
+}
+
 static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, const InventoryItem *item,
                                      const char *help) {
     const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
@@ -2552,6 +2574,9 @@ static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, c
     for (int i = 0; !saved->unidentified && i < saved->property_count; i++) {
         ItemProperty_Describe(&saved->properties[i], text, sizeof(text));
         GamePanels__AddLine(panels, &count, blue, text);
+    }
+    if (kind->socketable) {
+        GamePanels__AddGemLines(panels, &count, kind);
     }
     if (!saved->unidentified && saved->charge_skill != 0) {
         const int index = GamePanels__FindCharged(panels, saved->charge_skill);
@@ -2743,14 +2768,14 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
 static void GamePanels__DrawAllies(GamePanels *panels) {
     int x = ALLIES_X;
     for (int i = 0; i < Skills_GetTotal(&panels->skills) && panels->left == LEFT_NONE; i++) {
-        if (panels->allies[i] == 0) {
+        if (panels->skills.allies[i] == 0) {
             continue;
         }
         const SkillInfo *info  = &panels->skills.infos[i];
         const Sprite    *icons = GamePanels__GetIcons(panels, info->hero_class);
         char             text[16];
         GamePanels__DrawFrame(icons, info->icon, x, ALLIES_Y);
-        snprintf(text, sizeof(text), "x%d", panels->allies[i]);
+        snprintf(text, sizeof(text), "x%d", panels->skills.allies[i]);
         Label_SetText(panels->hint_labels[0], text);
         Label_Draw(panels->hint_labels[0], x + ((SKILL_ICON_SIZE - Label_GetWidth(panels->hint_labels[0])) / 2),
                    ALLIES_Y + SKILL_ICON_SIZE + 2);

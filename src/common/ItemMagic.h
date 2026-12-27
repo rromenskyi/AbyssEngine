@@ -39,6 +39,12 @@ void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item
 bool ItemMagic_Insert(const MagicTables *tables, const ItemKind *kind, HeroItem *item, const ItemKind *gem_kind,
                       const HeroItem *gem);
 
+// Kinds of items that a gem or a rune does something else in
+typedef enum SocketUse { SOCKET_USE_WEAPON, SOCKET_USE_ARMOR, SOCKET_USE_SHIELD, SOCKET_USE_COUNT } SocketUse;
+
+// What a gem or a rune would add. The result is an item that only has these properties.
+HeroItem ItemMagic_PreviewGem(const MagicTables *tables, const ItemKind *gem_kind, SocketUse use);
+
 // What the parts of a set add when several are worn. The bonus is an item that only has properties, for each part and
 // for the whole set.
 void        ItemMagic_GetSetBonus(const MagicTables *tables, const HeroItem *const *worn, int count, HeroItem *bonus);

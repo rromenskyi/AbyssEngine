@@ -552,6 +552,16 @@ bool ItemMagic_Insert(const MagicTables *tables, const ItemKind *kind, HeroItem 
     return true;
 }
 
+HeroItem ItemMagic_PreviewGem(const MagicTables *tables, const ItemKind *gem_kind, SocketUse use) {
+    const ItemKind kind   = {.socket_effect = (int)use};
+    const HeroItem gem    = {0};
+    MagicTables    simple = *tables;
+    HeroItem       result = {.socket_count = 1};
+    simple.runewords      = NULL; // One rune alone says nothing
+    ItemMagic_Insert(&simple, &kind, &result, gem_kind, &gem);
+    return result;
+}
+
 void ItemMagic_Enchant(const MagicTables *tables, const ItemKind *kind, int level, ItemQuality quality,
                        uint32_t *random, HeroItem *item) {
     const int quantity = item->quantity;

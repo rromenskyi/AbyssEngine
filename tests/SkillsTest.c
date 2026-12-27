@@ -15,7 +15,7 @@ static const char text[] =
     "Ball\t47\tsor\t1\t3\t2\t12\tBolt\t0\t8\t5\t0\t0\t0\t0\t8\tfire\t6\t14\t7\t7\t7\t0\n"
     "Mastery\t61\tsor\t1\t6\t2\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t10\n"
     "Armor\t40\tsor\t3\t1\t3\t1\t\t1\t8\t7\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t5\t100\t10\n"
-    "Hydra\t62\tsor\t1\t6\t3\t1\t\t1\n"
+    "Unknown\t999\tsor\t1\t6\t3\t1\t\t1\n"
     "Ice\t39\tsor\t3\t1\t2\t1\t\t0\t8\t3\t0\t0\t0\t0\t8\tcold\t3\t5\t1\t1\t1\t50\n"
     "Shield\t68\tnec\t2\t1\t3\t1\t\t1\t8\t11\t1\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t20\t10\n"
     "Skeletons\t70\tnec\t3\t1\t3\t1\t\t1\t8\t6\t1\n"
@@ -37,7 +37,7 @@ int main(void) {
     const int ball    = Skills_Find(&skills, 47);
     const int mastery = Skills_Find(&skills, 61);
     const int armor   = Skills_Find(&skills, 40);
-    const int hydra   = Skills_Find(&skills, 62);
+    const int hydra   = Skills_Find(&skills, 999);
     assert(Skills_Find(&skills, 126) == NO_SKILL && skills.infos[ball].required[0] == bolt);
 
     // Learning

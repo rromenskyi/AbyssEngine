@@ -2,18 +2,34 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FULL_WEAPON      8
-#define MASTERY_DAMAGE   28 // The table has no numbers for the masteries of the barbarian, these are our own
-#define MASTERY_ATTACK   28
-#define MASTERY_GAIN     5
-#define MILLISECONDS     40 // Per tick
-#define PARAMETER(n)     ((n) - 1)
-#define PUSH_DISTANCE    2 // Subtiles
-#define SKILL_ID_ATTACK  0
-#define TICKS_PER_SECOND 25
-#define ORB_SPLIT        16 // Bolts of a Frozen Orb that ends
-#define STORM_RADIUS     14
-#define PULSE_PAUSE      2000 // Milliseconds between two pulses of an aura
+#define FULL_WEAPON       8
+#define MASTERY_DAMAGE    28 // The table has no numbers for the masteries of the barbarian, these are our own
+#define MASTERY_ATTACK    28
+#define MASTERY_GAIN      5
+#define MILLISECONDS      40 // Per tick
+#define PARAMETER(n)      ((n) - 1)
+#define PUSH_DISTANCE     2 // Subtiles
+#define SKILL_ID_ATTACK   0
+#define TICKS_PER_SECOND  25
+#define ORB_SPLIT         16 // Bolts of a Frozen Orb that ends
+#define STORM_RADIUS      14
+#define SHOT_PAUSE        1200 // Milliseconds between two shots of a sentry
+#define SENTRY_TIME       60000
+#define SENTRIES          5
+#define WAKE_PARTS        5
+#define HYDRA_HEADS       3
+#define HYDRAS            2
+#define WARDS             3
+#define MAGE_DAMAGE       2
+#define GOLEM_AURA        5
+#define BONE_WALL_PARTS   5
+#define BONE_PRISON_PARTS 8
+#define BONE_WALLS        3 // At the same time
+#define BONE_LIFE         40
+#define CREEPERS          3
+#define VINE_TIME         60000 // Milliseconds until a vine withers
+#define VINE_RADIUS       10
+#define PULSE_PAUSE       2000 // Milliseconds between two pulses of an aura
 
 // How summoned creatures grow is our own choice where the table has no numbers
 #define SUMMON_ATTACK       10 // For each level of the hero
@@ -174,7 +190,34 @@ static const struct {
     {SKILL_POISON_DAGGER,       SKILL_KIND_STRIKE },
     {SKILL_CONVERSION,          SKILL_KIND_STRIKE },
     {SKILL_POISON_EXPLOSION,    SKILL_KIND_CORPSE },
-    {SKILL_WAR_CRY,             SKILL_KIND_AREA   }
+    {SKILL_WAR_CRY,             SKILL_KIND_AREA   },
+    {SKILL_DECOY,               SKILL_KIND_SUMMON },
+    {SKILL_VALKYRIE,            SKILL_KIND_SUMMON },
+    {SKILL_HYDRA,               SKILL_KIND_SUMMON },
+    {SKILL_SKELETAL_MAGE,       SKILL_KIND_SUMMON },
+    {SKILL_BLOOD_GOLEM,         SKILL_KIND_SUMMON },
+    {SKILL_IRON_GOLEM,          SKILL_KIND_SUMMON },
+    {SKILL_FIRE_GOLEM,          SKILL_KIND_SUMMON },
+    {SKILL_REVIVE,              SKILL_KIND_SUMMON },
+    {SKILL_BONE_WALL,           SKILL_KIND_SUMMON },
+    {SKILL_BONE_PRISON,         SKILL_KIND_SUMMON },
+    {SKILL_OAK_SAGE,            SKILL_KIND_SUMMON },
+    {SKILL_HEART_OF_WOLVERINE,  SKILL_KIND_SUMMON },
+    {SKILL_SPIRIT_OF_BARBS,     SKILL_KIND_SUMMON },
+    {SKILL_DIRE_WOLF,           SKILL_KIND_SUMMON },
+    {SKILL_GRIZZLY,             SKILL_KIND_SUMMON },
+    {SKILL_GRIM_WARD,           SKILL_KIND_SUMMON },
+    {SKILL_BLADE_SENTINEL,      SKILL_KIND_SUMMON },
+    {SKILL_CHARGED_BOLT_SENTRY, SKILL_KIND_SUMMON },
+    {SKILL_WAKE_OF_FIRE,        SKILL_KIND_SUMMON },
+    {SKILL_LIGHTNING_SENTRY,    SKILL_KIND_SUMMON },
+    {SKILL_INFERNO_SENTRY,      SKILL_KIND_SUMMON },
+    {SKILL_DEATH_SENTRY,        SKILL_KIND_SUMMON },
+    {SKILL_SHADOW_WARRIOR,      SKILL_KIND_SUMMON },
+    {SKILL_SHADOW_MASTER,       SKILL_KIND_SUMMON },
+    {SKILL_POISON_CREEPER,      SKILL_KIND_PLACE  },
+    {SKILL_CARRION_VINE,        SKILL_KIND_BUFF   },
+    {SKILL_SOLAR_CREEPER,       SKILL_KIND_BUFF   }
 };
 
 SkillKind Skills_GetKind(int id) {
@@ -420,6 +463,7 @@ bool Skills_IsActive(const Skills *skills, int index) {
         return false;
     }
     return (kind == SKILL_KIND_AURA && index == skills->right) ||
+           (kind == SKILL_KIND_SUMMON && skills->allies[index] > 0) ||
            (kind == SKILL_KIND_BUFF && (skills->times[index] > 0 || skills->absorb[index] > 0));
 }
 
@@ -475,6 +519,9 @@ int Skills_GetMissileCount(const SkillInfo *info, int level) {
         result = info->parameters[PARAMETER(3)] + level;
         result = result > info->parameters[PARAMETER(4)] ? info->parameters[PARAMETER(4)] : result;
         break;
+    case SKILL_POISON_CREEPER:
+        result = CREEPERS;
+        break;
     case SKILL_SHOCK_WEB:
         result = info->parameters[PARAMETER(1)] + (level / (info->parameters[PARAMETER(2)] + 1));
         break;
@@ -501,57 +548,237 @@ static int Skills__GetLevelOf(const Skills *skills, int id) {
     return index == NO_SKILL ? 0 : Skills_GetLevel(skills, index);
 }
 
+static int Skills__GetSkeletonLimit(int level) {
+    return level <= SKELETONS_FULL_RATE
+               ? level
+               : SKELETONS_FULL_RATE + ((level - SKELETONS_FULL_RATE + 2) / SKELETONS_FULL_RATE);
+}
+
+// All golems have a part of what the mastery adds
+static void Skills__MakeGolem(const Skills *skills, Summon *golem, const char *monster, const char *sound) {
+    const int mastery = Skills__GetLevelOf(skills, SKILL_GOLEM_MASTERY);
+    const int row     = Skills_Find(skills, SKILL_GOLEM_MASTERY);
+    golem->monster    = monster;
+    golem->sound      = sound;
+    golem->group      = SKILL_CLAY_GOLEM;
+    if (mastery > 0) {
+        golem->life_percent += skills->infos[row].parameters[PARAMETER(1)] * mastery;
+    }
+}
+
+static void Skills__MakeSentry(Summon *sentry, const char *monster, SummonShot shot, int blows, int count) {
+    sentry->monster      = monster;
+    sentry->sound        = "ESOUND_ASSASSIN_SUMMON";
+    sentry->group        = SKILL_CHARGED_BOLT_SENTRY;
+    sentry->limit        = SENTRIES;
+    sentry->rooted       = true;
+    sentry->ignored      = true;
+    sentry->shot         = shot;
+    sentry->shot_count   = count;
+    sentry->blows        = blows;
+    sentry->milliseconds = SENTRY_TIME;
+}
+
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
-    const SkillInfo *info   = &skills->infos[index];
-    const int        level  = Skills_GetLevel(skills, index);
-    const int        gain   = Skills__GetGain(info->damage_gains, level);
-    Summon           result = {.skill      = info->id,
-                               .limit      = 1,
-                               .level      = hero_level,
-                               .min_damage = info->min_damage + gain,
-                               .max_damage = info->max_damage + gain,
-                               .attack     = hero_level * SUMMON_ATTACK};
-    const int        resist = Skills_Find(skills, SKILL_SUMMON_RESIST);
+    const SkillInfo   *info   = &skills->infos[index];
+    const int          level  = Skills_GetLevel(skills, index);
+    const int          gain   = Skills__GetGain(info->damage_gains, level);
+    const SkillBonuses none   = {0};
+    const Fighter      nobody = {0};
+    const int          second = Skills_GetValue(info, 1, level); // What many of them grow with
+    Summon             result = {.skill      = info->id,
+                                 .group      = info->id,
+                                 .limit      = 1,
+                                 .pack       = 1,
+                                 .level      = hero_level,
+                                 .min_damage = info->min_damage + gain,
+                                 .max_damage = info->max_damage + gain,
+                                 .attack     = hero_level * SUMMON_ATTACK,
+                                 .pause      = SHOT_PAUSE,
+                                 .shot_count = 1,
+                                 .hit        = Skills_GetHit(info, level, &nobody, &none)};
+    const int          resist = Skills_Find(skills, SKILL_SUMMON_RESIST);
     if (resist != NO_SKILL && skills->levels[resist] > 0) {
         result.resistance = Skills_GetPart(&skills->infos[resist], 1, Skills_GetLevel(skills, resist));
     }
-    if (info->id == SKILL_RAISE_SKELETON) {
-        const int mastery   = Skills__GetLevelOf(skills, SKILL_SKELETON_MASTERY);
-        const int row       = Skills_Find(skills, SKILL_SKELETON_MASTERY);
-        result.monster      = "NecroSkeleton";
+    result.hit.min[ELEMENT_PHYSICAL] = result.hit.max[ELEMENT_PHYSICAL] = 0; // It is in the blows already
+    switch (info->id) {
+    case SKILL_RAISE_SKELETON:
+    case SKILL_SKELETAL_MAGE: {
+        const int  mastery  = Skills__GetLevelOf(skills, SKILL_SKELETON_MASTERY);
+        const int  row      = Skills_Find(skills, SKILL_SKELETON_MASTERY);
+        const bool mage     = info->id == SKILL_SKELETAL_MAGE;
+        result.monster      = mage ? "NecroMage" : "NecroSkeleton";
         result.sound        = "ESOUND_SKELETON_RAISE";
         result.needs_corpse = true;
-        result.limit        = level <= SKELETONS_FULL_RATE
-                                  ? level
-                                  : SKELETONS_FULL_RATE + ((level - SKELETONS_FULL_RATE + 2) / SKELETONS_FULL_RATE);
+        result.limit        = Skills__GetSkeletonLimit(level);
         result.life_percent = (level - 1) * SKELETON_LIFE;
         if (mastery > 0) {
             result.life        = skills->infos[row].parameters[PARAMETER(1)] * mastery;
             result.min_damage += skills->infos[row].parameters[PARAMETER(2)] * mastery;
             result.max_damage += skills->infos[row].parameters[PARAMETER(2)] * mastery;
         }
-    } else if (info->id == SKILL_CLAY_GOLEM) {
-        const int mastery     = Skills__GetLevelOf(skills, SKILL_GOLEM_MASTERY);
-        const int row         = Skills_Find(skills, SKILL_GOLEM_MASTERY);
-        result.monster        = "ClayGolem";
-        result.sound          = "ESOUND_GOLEMCLAY_SPAWN";
+        if (mage) { // The table has no numbers for their magic
+            result.shot                   = SUMMON_SHOT_MAGE;
+            result.hit.min[ELEMENT_MAGIC] = result.min_damage + (level * MAGE_DAMAGE);
+            result.hit.max[ELEMENT_MAGIC] = result.max_damage + (level * MAGE_DAMAGE * 2);
+        }
+        break;
+    }
+    case SKILL_CLAY_GOLEM:
         result.life_percent   = info->parameters[PARAMETER(1)] * (level - 1);
         result.damage_percent = info->parameters[PARAMETER(2)] * (level - 1);
-        if (mastery > 0) {
-            result.life_percent += skills->infos[row].parameters[PARAMETER(1)] * mastery;
-        }
-    } else if (info->id == SKILL_RAVEN) {
+        Skills__MakeGolem(skills, &result, "ClayGolem", "ESOUND_GOLEMCLAY_SPAWN");
+        break;
+    case SKILL_BLOOD_GOLEM:
+        result.damage_percent = info->parameters[PARAMETER(4)] * (level - 1);
+        result.life_part      = Skills_GetPart(info, 1, level) * info->parameters[PARAMETER(3)] / 100;
+        Skills__MakeGolem(skills, &result, "BloodGolem", "ESOUND_GOLEMBLOOD_SPAWN");
+        break;
+    case SKILL_IRON_GOLEM:
+        // TODO: It should be made of an item that lies on the ground, and get its properties
+        result.thorns = second;
+        Skills__MakeGolem(skills, &result, "IronGolem", "ESOUND_GOLEMIRON_SPAWN");
+        break;
+    case SKILL_FIRE_GOLEM:
+        result.damage_percent        = Skills_GetValue(info, 3, level);
+        result.aura                  = GOLEM_AURA;
+        result.hit.min[ELEMENT_FIRE] = Skills_GetValue(info, 5, level);
+        result.hit.max[ELEMENT_FIRE] = Skills_GetValue(info, 5, level) * 2;
+        Skills__MakeGolem(skills, &result, "FireGolem", "ESOUND_GOLEMFIRE_SPAWN");
+        break;
+    case SKILL_REVIVE:
+        result.monster      = NULL;
+        result.sound        = "ESOUND_NECROMANCER_REVIVE_CAST";
+        result.needs_corpse = true;
+        result.limit        = level;
+        result.life_percent = info->parameters[PARAMETER(1)];
+        result.milliseconds = info->parameters[PARAMETER(3)] * MILLISECONDS;
+        break;
+    case SKILL_BONE_WALL:
+    case SKILL_BONE_PRISON:
+        result.code         = "BW";
+        result.sound        = "ESOUND_NECROMANCER_BONE_CAST";
+        result.pack         = info->id == SKILL_BONE_WALL ? BONE_WALL_PARTS : BONE_PRISON_PARTS;
+        result.limit        = result.pack * BONE_WALLS;
+        result.ring         = info->id == SKILL_BONE_PRISON;
+        result.rooted       = true;
+        result.idle         = true;
+        result.life         = BONE_LIFE + (BONE_LIFE * info->parameters[PARAMETER(1)] * (level - 1) / 100);
+        result.milliseconds = info->parameters[PARAMETER(2)] * MILLISECONDS;
+        break;
+    case SKILL_RAVEN:
         result.monster = "Druid Hawk";
         result.sound   = "ESOUND_DRUID_SUMMON";
         result.limit   = info->parameters[PARAMETER(2)];
         result.blows   = Skills_GetValue(info, 5, level);
-    } else {
+        break;
+    case SKILL_SPIRIT_WOLF:
         result.monster  = "Druid Spirit Wolf";
         result.sound    = "ESOUND_DRUID_SUMMON";
         result.limit    = info->parameters[PARAMETER(3)];
-        result.attack  += result.attack * Skills_GetValue(info, 1, level) / 100;
+        result.attack  += result.attack * second / 100;
+        break;
+    case SKILL_DIRE_WOLF:
+        result.monster      = "Druid Fenris";
+        result.sound        = "ESOUND_DRUID_SUMMON";
+        result.limit        = info->parameters[PARAMETER(3)];
+        result.life_percent = second;
+        break;
+    case SKILL_GRIZZLY:
+        result.monster        = "Druid Bear";
+        result.sound          = "ESOUND_DRUID_SUMMON";
+        result.damage_percent = second;
+        break;
+    case SKILL_OAK_SAGE:
+    case SKILL_HEART_OF_WOLVERINE:
+    case SKILL_SPIRIT_OF_BARBS:
+        result.monster      = info->id == SKILL_OAK_SAGE             ? "Oak Sage"
+                              : info->id == SKILL_HEART_OF_WOLVERINE ? "Heart of Wolverine"
+                                                                     : "Spirit of Barbs";
+        result.sound        = "ESOUND_DRUID_SUMMON";
+        result.group        = SKILL_OAK_SAGE;
+        result.idle         = true;
+        result.life_percent = info->id == SKILL_OAK_SAGE ? 0 : info->parameters[PARAMETER(1)] * (level - 1);
+        break;
+    case SKILL_DECOY:
+        result.monster      = "Dopplezon";
+        result.sound        = "ESOUND_AMAZON_VALKYRIE_CAST";
+        result.rooted       = true;
+        result.idle         = true;
+        result.life_percent = -info->parameters[PARAMETER(3)];
+        result.milliseconds = second * MILLISECONDS;
+        break;
+    case SKILL_VALKYRIE:
+        result.monster         = "Valkyrie";
+        result.sound           = "ESOUND_AMAZON_VALKYRIE_CAST";
+        result.life_percent    = info->parameters[PARAMETER(1)] * (level - 1);
+        result.damage_percent  = info->parameters[PARAMETER(2)] * (level - 1);
+        result.attack         += result.attack * info->parameters[PARAMETER(4)] * (level - 1) / 100;
+        break;
+    case SKILL_HYDRA:
+        result.monster      = "Hydra";
+        result.sound        = "ESOUND_SORCERESS_CAST_FIRE";
+        result.pack         = HYDRA_HEADS;
+        result.limit        = HYDRA_HEADS * HYDRAS;
+        result.rooted       = true;
+        result.ignored      = true;
+        result.ring         = true;
+        result.shot         = SUMMON_SHOT_FIRE;
+        result.milliseconds = second * MILLISECONDS;
+        break;
+    case SKILL_GRIM_WARD:
+        result.code         = "67";
+        result.sound        = "ESOUND_BARBARIAN_GRIMWARD_1";
+        result.needs_corpse = true;
+        result.rooted       = true;
+        result.idle         = true;
+        result.ignored      = true;
+        result.scares       = true;
+        result.limit        = WARDS;
+        result.aura         = second;
+        result.milliseconds = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        break;
+    case SKILL_BLADE_SENTINEL:
+        result.monster      = "Blade Creeper";
+        result.sound        = "ESOUND_ASSASSIN_BLADEFURY_THROW_1";
+        result.limit        = info->parameters[PARAMETER(3)];
+        result.ignored      = true;
+        result.milliseconds = second * MILLISECONDS;
+        break;
+    case SKILL_CHARGED_BOLT_SENTRY:
+        Skills__MakeSentry(&result, "Charged Bolt Sentry", SUMMON_SHOT_BOLTS, info->parameters[PARAMETER(1)],
+                           Skills_GetValue(info, 3, level));
+        break;
+    case SKILL_WAKE_OF_FIRE:
+        Skills__MakeSentry(&result, "Wake of Destruction", SUMMON_SHOT_FLAME, second, WAKE_PARTS);
+        break;
+    case SKILL_LIGHTNING_SENTRY:
+        Skills__MakeSentry(&result, "Lightning Sentry", SUMMON_SHOT_BEAM, second, 1);
+        break;
+    case SKILL_INFERNO_SENTRY:
+        Skills__MakeSentry(&result, "Inferno Sentry", SUMMON_SHOT_FLAME, second, 1);
+        break;
+    case SKILL_DEATH_SENTRY:
+        Skills__MakeSentry(&result, "Death Sentry", SUMMON_SHOT_BEAM, second, 1);
+        result.explodes_corpses = true;
+        break;
+    default: // Shadows of the assassin
+        result.monster       = "Shadow Warrior";
+        result.sound         = "ESOUND_ASSASSIN_SUMMON";
+        result.group         = SKILL_SHADOW_WARRIOR;
+        result.shadow        = true;
+        result.life_percent  = info->parameters[PARAMETER(1)] * (level - 1);
+        result.attack       += result.attack * info->parameters[PARAMETER(2)] * (level - 1) / 100;
+        result.min_damage    = hero_level + level;
+        result.max_damage    = (hero_level + level) * (info->id == SKILL_SHADOW_MASTER ? 3 : 2);
+        if (info->id == SKILL_SHADOW_MASTER) {
+            result.resistance = Skills_GetPart(info, 3, level);
+        }
+        break;
     }
-    if (result.limit > level && info->id != SKILL_CLAY_GOLEM) {
+    const bool one_each = info->id == SKILL_RAVEN || info->id == SKILL_SPIRIT_WOLF || info->id == SKILL_DIRE_WOLF;
+    if (one_each && result.limit > level) {
         result.limit = level;
     }
     return result;
@@ -862,6 +1089,16 @@ static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int 
         result->defense += Skills_GetValue(info, 3, level);
         result->block   += Skills_GetPart(info, 5, level);
         break;
+    case SKILL_OAK_SAGE:
+        result->life += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_HEART_OF_WOLVERINE:
+        result->attack += Skills_GetValue(info, 3, level);
+        result->damage += Skills_GetValue(info, 5, level);
+        break;
+    case SKILL_SPIRIT_OF_BARBS:
+        result->thorns += Skills_GetValue(info, 3, level);
+        break;
     case SKILL_MIGHT:
     case SKILL_CONCENTRATION:
         result->damage += Skills_GetValue(info, 3, level);
@@ -937,6 +1174,13 @@ SkillReach Skills_GetReach(const SkillInfo *info, int level) {
     case SKILL_HURRICANE:
     case SKILL_ARMAGEDDON:
         result.milliseconds = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        break;
+    case SKILL_CARRION_VINE:
+    case SKILL_SOLAR_CREEPER:
+        result.radius       = VINE_RADIUS;
+        result.milliseconds = VINE_TIME;
+        result.effect       = info->id == SKILL_CARRION_VINE ? "Life from a corpse" : "Mana from a corpse";
+        result.percent      = Skills_GetPart(info, 5, level);
         break;
     case SKILL_BLAZE:
         result.milliseconds = Skills_GetPart(info, 1, level) * MILLISECONDS;
@@ -1047,9 +1291,20 @@ SkillPulse Skills_GetPulse(const Skills *skills, int index, const Fighter *fight
         result.hit.undead_only = info->id == SKILL_SANCTUARY;
         result.hit.push        = info->id == SKILL_SANCTUARY ? PUSH_DISTANCE : 0;
         break;
+    case SKILL_REDEMPTION:
+        result.life = result.mana = Skills_GetValue(info, 5, level);
+        result.radius             = Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_CARRION_VINE:
+        result.life_part = Skills_GetPart(info, 5, level);
+        result.radius    = VINE_RADIUS;
+        break;
+    case SKILL_SOLAR_CREEPER:
+        result.mana_part = Skills_GetPart(info, 5, level);
+        result.radius    = VINE_RADIUS;
+        break;
     case SKILL_HOLY_FREEZE:
     case SKILL_CONVICTION:
-    case SKILL_REDEMPTION:
         result.radius = Skills_GetValue(info, 1, level);
         break;
     case SKILL_BLAZE:

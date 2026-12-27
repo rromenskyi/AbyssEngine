@@ -94,7 +94,8 @@ void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);
 bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint);
 void GamePanels_CloseWaypoints(GamePanels *panels);
 void GamePanels_Heal(GamePanels *panels, double life, double mana);
-int  GamePanels_TakeWaypoint(GamePanels *panels); // The one that was chosen just now, or NO_WAYPOINT
+void GamePanels_HealPart(GamePanels *panels, int life, int mana); // The same in percent of all
+int  GamePanels_TakeWaypoint(GamePanels *panels);                 // The one that was chosen just now, or NO_WAYPOINT
 
 // Fills in what the weapon in the hand does when it is thrown and returns it, or NULL if it stays in the hand
 const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit);

@@ -320,7 +320,8 @@ typedef struct Skills {
     double    absorb[SKILL_SLOT_COUNT]; // Damage that buffs still take
     int       left;
     int       right;
-    int       delay; // Milliseconds until skills with a delay can be used
+    int       allies[SKILL_SLOT_COUNT]; // Who fights for the hero, by the skill that called them
+    int       delay;                    // Milliseconds until skills with a delay can be used
     int       hotkeys[HERO_HOTKEY_COUNT];
 } Skills;
 
@@ -358,10 +359,26 @@ int    Skills_GetMissileCount(const SkillInfo *info, int level);
 // What the skill does when it hits. The fighter is the hero with everything but the skill itself.
 Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, const SkillBonuses *bonuses);
 
+// What those who fight for the hero shoot with
+typedef enum SummonShot {
+    SUMMON_SHOT_NONE,
+    SUMMON_SHOT_FIRE,
+    SUMMON_SHOT_COLD,
+    SUMMON_SHOT_LIGHTNING,
+    SUMMON_SHOT_POISON,
+    SUMMON_SHOT_MAGE, // One of those before, each mage has its own
+    SUMMON_SHOT_BOLTS,
+    SUMMON_SHOT_BEAM,
+    SUMMON_SHOT_FLAME,
+    SUMMON_SHOT_FIREBALL,
+    SUMMON_SHOT_EXPLOSION // Of a corpse
+} SummonShot;
+
 // Somebody who fights for the hero. Everything but the name is added to what the table of monsters says.
 typedef struct Summon {
     int         skill;   // The id
-    const char *monster; // Its class in the table of monsters
+    const char *monster; // Its class in the table of monsters, NULL if it is what the corpse was
+    const char *code;    // Of the images, if the class has no name of its own
     const char *sound;   // It makes when it appears
     bool        needs_corpse;
     int         limit; // How many there can be at the same time
@@ -374,6 +391,23 @@ typedef struct Summon {
     int         attack;
     int         resistance; // Against missiles, in percent
     int         blows;      // It leaves after that many, or never if this is zero
+    int         group;      // The limit is for all that have the same number here
+    int         pack;       // How many come at once
+    bool        ring;       // They stand around the place instead of side by side
+    bool        rooted;
+    bool        idle;    // Does not fight
+    bool        ignored; // Monsters do not attack it
+    bool        shadow;  // Looks like the hero
+    bool        explodes_corpses;
+    bool        scares;
+    int         milliseconds; // Until it leaves, or zero
+    SummonShot  shot;
+    int         shot_count;
+    int         pause;     // Milliseconds between two shots
+    Hit         hit;       // Of the shots and of the aura
+    double      aura;      // Radius, or zero
+    int         life_part; // Of its damage that heals it and the hero, in percent
+    int         thorns;
 } Summon;
 
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind
@@ -399,6 +433,10 @@ typedef struct SkillPulse {
     double radius; // In subtiles, zero if it does nothing
     int    pause;  // Milliseconds until the next time
     bool   single; // Only the closest monster
+    int    life;   // For each corpse that is used up, in points
+    int    mana;
+    int    life_part; // The same in percent of all
+    int    mana_part;
     Hit    hit;
 } SkillPulse;
 

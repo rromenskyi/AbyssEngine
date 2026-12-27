@@ -154,6 +154,12 @@ int main(void) {
     assert(ItemMagic_Insert(&all, &dagger, &right, &rune2, &loose) && strcmp(right.title, "Word") == 0);
     assert(find(&right, ITEM_STAT_LIFE) == 50 && find(&right, ITEM_STAT_STRENGTH) == 1);
     assert(!ItemMagic_Insert(&all, &dagger, &right, &gem, &loose)); // Full
+    const HeroItem in_weapon = ItemMagic_PreviewGem(&all, &gem, SOCKET_USE_WEAPON);
+    const HeroItem in_helmet = ItemMagic_PreviewGem(&all, &gem, SOCKET_USE_ARMOR);
+    const HeroItem in_shield = ItemMagic_PreviewGem(&all, &gem, SOCKET_USE_SHIELD);
+    assert(in_weapon.property_count == 1 && find(&in_weapon, ITEM_STAT_ATTACK) == 40);
+    assert(in_helmet.property_count == 1 && find(&in_helmet, ITEM_STAT_STRENGTH) == 3);
+    assert(in_shield.property_count == 0);
     assert(ItemMagic_Insert(&all, &dagger, &wrong, &rune2, &loose));
     assert(ItemMagic_Insert(&all, &dagger, &wrong, &rune1, &loose) && wrong.title[0] == '\0');
     assert(ItemMagic_Insert(&all, &hat, &cap, &gem, &loose) && find(&cap, ITEM_STAT_STRENGTH) == 3);

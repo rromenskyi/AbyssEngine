@@ -105,15 +105,21 @@ static void SkillText__AddBonuses(SkillText *text, const SkillInfo *info, int le
 
 static void SkillText__AddSummon(SkillText *text, const Summon *summon) {
     SkillText__Add(text, "Number: %d", summon->limit);
+    for (int i = ELEMENT_FIRE; i < ELEMENT_COUNT; i++) {
+        SkillText__AddRange(text, element_names[i], summon->hit.min[i], summon->hit.max[i]);
+    }
     SkillText__AddPercent(text, "Life", summon->life_percent);
+    SkillText__AddPercent(text, "Damage returned", summon->thorns);
+    SkillText__AddPercent(text, "Damage healed", summon->life_part);
     if (summon->life > 0) {
         SkillText__Add(text, "Life: +%d", summon->life);
     }
     SkillText__AddPercent(text, "Damage", summon->damage_percent);
     SkillText__AddRange(text, "Damage", summon->min_damage, summon->max_damage);
     if (summon->blows > 0) {
-        SkillText__Add(text, "Blows: %d", summon->blows);
+        SkillText__Add(text, summon->shot == SUMMON_SHOT_NONE ? "Blows: %d" : "Shots: %d", summon->blows);
     }
+    SkillText__AddTime(text, "Lasts", summon->milliseconds);
 }
 
 SkillText SkillText_Describe(const Skills *skills, int index, int points, const Fighter *hero,
@@ -133,6 +139,7 @@ SkillText SkillText_Describe(const Skills *skills, int index, int points, const 
     if (info->kind == SKILL_KIND_SUMMON) {
         const Summon summon = Skills_GetSummon(&copy, index, hero->level);
         SkillText__AddSummon(&result, &summon);
+        SkillText__AddBonuses(&result, info, level);
         return result;
     }
     if (info->kind == SKILL_KIND_PASSIVE || info->kind == SKILL_KIND_AURA || info->kind == SKILL_KIND_BUFF) {

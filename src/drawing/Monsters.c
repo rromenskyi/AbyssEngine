@@ -57,6 +57,14 @@
 #define SPELL_DAMAGE   2    // As often as with the staff
 
 // Those who fight for the hero, our own approximation
+#define PACK_PI        3.14159265358979323846
+#define PACK_RING      2.5
+#define PACK_STEP      1.2
+#define MAGE_CHILL     2000
+#define ALLY_PULSE     1500 // Milliseconds between two pulses of an aura
+#define SCARE_TIME     2000
+#define CORPSE_SIGHT   8
+#define CORPSE_PART    0.5 // Of the life of a corpse, the damage when it explodes
 #define ALLY_SIGHT     14
 #define ALLY_LEASH     22 // They leave monsters alone that are further away from the hero
 #define ALLY_FOLLOW    5
@@ -100,8 +108,9 @@ typedef struct MonsterKind {
     GameSound     noises[NOISE_COUNT][MAX_NOISES];
     int           noise_counts[NOISE_COUNT];
     int           resistances[ELEMENT_COUNT];
-    double        reach; // How far away they can hit the hero
-    int           id;    // Row in the table of monsters
+    double        reach;  // How far away they can hit the hero
+    int           id;     // Row in the table of monsters
+    Summon        summon; // Only of allies
 } MonsterKind;
 
 typedef enum MonsterState {
@@ -137,14 +146,17 @@ typedef struct Monster {
     uint32_t           poison_time;
     double             poison; // Damage per millisecond
     int                aura_percent;
-    bool               used;     // There is nothing left of the corpse
-    bool               raised;   // By a shaman
-    int                raising;  // The dead monster a shaman is raising, or NOBODY
-    bool               casting;  // The attack is a spell
-    MonsterKind       *own_kind; // Of an ally, NULL for others
-    int                skill;    // That called the ally
-    int                blows;    // An ally still has, or zero if there is no limit
-    int                target;   // The monster an ally attacks
+    bool               used;       // There is nothing left of the corpse
+    bool               raised;     // By a shaman
+    int                raising;    // The dead monster a shaman is raising, or NOBODY
+    bool               casting;    // The attack is a spell
+    MonsterKind       *own_kind;   // Of an ally, NULL for others
+    int                skill;      // That called the ally
+    int                blows;      // An ally still has, or zero if there is no limit
+    int                target;     // The monster an ally attacks
+    uint32_t           life_time;  // Milliseconds until an ally leaves, or zero
+    uint32_t           pulse_time; // Until its aura works again
+    SummonShot         shot;
 } Monster;
 
 struct Monsters {
@@ -168,6 +180,8 @@ struct Monsters {
     double          healing;
     bool            attraction; // Somebody attracts the others
     GameSound       raise_sound;
+    AllyShot        ally_shots[MAX_SHOTS];
+    int             ally_shot_count;
 };
 
 static DataTable *Monsters__LoadTable(const char *path) {
@@ -976,6 +990,11 @@ int Monsters_CountAllies(const Monsters *monsters, int skill) {
 }
 
 void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place) {
+    for (int i = from->ally_count - 1; from != to && i >= 0; i--) {
+        if (from->allies[i].own_kind->summon.rooted) {
+            Monsters__RemoveAlly(from, i);
+        }
+    }
     for (int i = 0; from != to && i < from->ally_count && to->ally_count < MONSTERS_MAX_ALLIES; i++) {
         Monster *ally = &to->allies[to->ally_count++];
         Walker_Stop(&from->allies[i].walker);
@@ -993,20 +1012,27 @@ void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place) {
 }
 
 // Creates what all allies called by the skill have in common, or copies it from another one
-static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Summon *summon) {
+static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Summon *summon, int corpse,
+                                             const Character *hero) {
     MonsterKind *result = calloc(1, sizeof(MonsterKind));
     FAIL_IF_NULL(result);
     DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
-    const int  row   = DataTable_FindRowByText(table, "Class", summon->monster);
+    const int  row   = summon->monster != NULL ? DataTable_FindRowByText(table, "Class", summon->monster)
+                       : summon->code != NULL  ? DataTable_FindRowByText(table, "Code", summon->code)
+                                               : corpse;
     bool       found = false;
-    for (int i = 0; i < monsters->ally_count && !found; i++) {
-        found = monsters->allies[i].skill == summon->skill;
+    for (int i = 0; i < MAX_VARIANTS && summon->shadow && hero != NULL; i++) {
+        result->images[i] = Character_Clone(hero);
+        Character_SetMode(result->images[i], CHARACTER_MODE_NEUTRAL);
+    }
+    for (int i = 0; i < monsters->ally_count && !found && !summon->shadow; i++) {
+        found = monsters->allies[i].skill == summon->skill && monsters->allies[i].own_kind->id == row;
         for (int variant = 0; found && variant < MAX_VARIANTS; variant++) {
             result->images[variant] = Character_Clone(monsters->allies[i].own_kind->images[variant]);
         }
     }
     if (row == DATA_TABLE_NOT_FOUND || !Monsters__ReadKind(result, table, row, monsters->palette_name)) {
-        LOG_ERROR("Monster '%s' cannot be called", summon->monster);
+        LOG_ERROR("Monster '%s' cannot be called", summon->monster == NULL ? "?" : summon->monster);
         free(result);
         result = NULL;
     }
@@ -1014,42 +1040,25 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
     if (result == NULL) {
         return NULL;
     }
-    Fighter  *fighter       = &result->fighter;
-    const int percent       = 100 + summon->damage_percent;
-    fighter->level          = summon->level;
-    fighter->attack_rating += summon->attack;
-    fighter->min_damage     = (fighter->min_damage * percent / 100) + summon->min_damage;
-    fighter->max_damage     = (fighter->max_damage * percent / 100) + summon->max_damage;
-    result->max_life        = (result->max_life * (100 + summon->life_percent) / 100) + summon->life;
-    result->min_life        = result->max_life;
-    result->run_speed       = SDL_max(result->run_speed, ALLY_MIN_SPEED);
+    Fighter  *fighter        = &result->fighter;
+    const int percent        = 100 + summon->damage_percent;
+    fighter->level           = summon->level;
+    fighter->attack_rating  += summon->attack;
+    fighter->min_damage      = (fighter->min_damage * percent / 100) + summon->min_damage;
+    fighter->max_damage      = (fighter->max_damage * percent / 100) + summon->max_damage;
+    result->max_life         = (result->max_life * (100 + summon->life_percent) / 100) + summon->life;
+    result->min_life         = result->max_life;
+    result->run_speed        = SDL_max(result->run_speed, ALLY_MIN_SPEED);
+    result->summon           = *summon;
+    fighter->thorns_percent  = summon->thorns;
     return result;
 }
 
-bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
-    const PathGrid grid = LevelMap_GetCollision(monsters->map);
-    double         x    = place.x;
-    double         y    = place.y;
-    Walker         hero = {0};
-    Walker_Place(&hero, (PathPoint){(int)floor(monsters->hero_x), (int)floor(monsters->hero_y)});
-    if (summon->needs_corpse) {
-        const int corpse = Monsters_TakeCorpse(monsters, place);
-        if (corpse == NOBODY) {
-            return false;
-        }
-        Monsters_GetPosition(monsters, corpse, &x, &y);
-    } else if (!Walker_IsWayFree(&hero, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
-        x = monsters->hero_x;
-        y = monsters->hero_y;
-    }
-    MonsterKind *kind = Monsters__CreateAllyKind(monsters, summon);
-    if (kind == NULL) {
-        return false;
-    }
+static void Monsters__MakeRoom(Monsters *monsters, const Summon *summon) {
     int same   = 0;
     int oldest = 0;
     for (int i = monsters->ally_count - 1; i >= 0; i--) {
-        if (monsters->allies[i].skill == summon->skill) {
+        if (monsters->allies[i].own_kind->summon.group == summon->group) {
             same++;
             oldest = i;
         }
@@ -1057,6 +1066,32 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
     if (same >= summon->limit || monsters->ally_count == MONSTERS_MAX_ALLIES) {
         Monsters__RemoveAlly(monsters, oldest);
     }
+}
+
+// Where the members of a pack stand
+static void Monsters__FindPackPlace(const Monsters *monsters, const Summon *summon, int index, double *x, double *y) {
+    if (summon->ring) {
+        const double angle  = 2 * PACK_PI * index / summon->pack;
+        *x                 += cos(angle) * PACK_RING;
+        *y                 += sin(angle) * PACK_RING;
+    } else if (summon->pack > 1) { // Across the way from the hero
+        const double way_x  = *x - monsters->hero_x;
+        const double way_y  = *y - monsters->hero_y;
+        const double way    = hypot(way_x, way_y);
+        const double side   = (index - ((summon->pack - 1) / 2.0)) * PACK_STEP;
+        *x                 -= way > 0 ? way_y / way * side : side;
+        *y                 += way > 0 ? way_x / way * side : 0;
+    }
+}
+
+static bool Monsters__AddAlly(Monsters *monsters, const Summon *summon, double x, double y, int corpse,
+                              const Character *hero) {
+    const PathGrid grid = LevelMap_GetCollision(monsters->map);
+    MonsterKind   *kind = Monsters__CreateAllyKind(monsters, summon, corpse, hero);
+    if (kind == NULL) {
+        return false;
+    }
+    Monsters__MakeRoom(monsters, summon);
     Monster *ally = &monsters->allies[monsters->ally_count++];
     *ally         = (Monster){.kind      = kind,
                               .own_kind  = kind,
@@ -1065,20 +1100,56 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
                               .shield    = summon->resistance,
                               .life      = kind->max_life,
                               .max_life  = kind->max_life,
+                              .life_time = (uint32_t)summon->milliseconds,
+                              .shot      = summon->shot,
                               .raising   = NOBODY,
                               .target    = NOBODY,
                               .character = Character_Clone(kind->images[Monsters__Random(monsters, 0, MAX_VARIANTS - 1)])};
+    if (summon->shot == SUMMON_SHOT_MAGE) {
+        ally->shot = (SummonShot)Monsters__Random(monsters, SUMMON_SHOT_FIRE, SUMMON_SHOT_POISON);
+    }
+    if (summon->shadow) {
+        Character_SetColor(ally->character, 0x50, 0x50, 0x70);
+    }
     // Skeletons stand up where the corpse is
     const PathPoint cell = {(int)floor(x), (int)floor(y)};
-    Walker_Place(&ally->walker, summon->needs_corpse && !PathFinder_IsBlocked(&grid, cell.x, cell.y)
+    Walker_Place(&ally->walker, (summon->needs_corpse || summon->rooted) && !PathFinder_IsBlocked(&grid, cell.x, cell.y)
                                     ? cell
                                     : Monsters__FindPlace(monsters, x, y));
     Character_LookAt(ally->character, monsters->hero_x - ally->walker.x, monsters->hero_y - ally->walker.y);
-    if (Character_HasMode(ally->character, CHARACTER_MODE_SPAWN)) {
+    if (Character_HasMode(ally->character, CHARACTER_MODE_SPAWN) && !summon->shadow && summon->monster != NULL) {
         Monsters__SetState(ally, MONSTER_STATE_APPEARING);
         Character_Play(ally->character, CHARACTER_MODE_SPAWN);
     }
-    if (summon->sound != NULL) {
+    return true;
+}
+
+bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place, const Character *hero) {
+    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
+    double         x      = place.x;
+    double         y      = place.y;
+    int            corpse = NOBODY;
+    Walker         start  = {0};
+    Walker_Place(&start, (PathPoint){(int)floor(monsters->hero_x), (int)floor(monsters->hero_y)});
+    if (summon->needs_corpse) {
+        corpse = Monsters_TakeCorpse(monsters, place);
+        if (corpse == NOBODY) {
+            return false;
+        }
+        Monsters_GetPosition(monsters, corpse, &x, &y);
+        corpse = monsters->monsters[corpse].kind->id;
+    } else if (!Walker_IsWayFree(&start, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
+        x = monsters->hero_x;
+        y = monsters->hero_y;
+    }
+    bool result = false;
+    for (int i = 0; i < summon->pack; i++) {
+        double pack_x = x;
+        double pack_y = y;
+        Monsters__FindPackPlace(monsters, summon, i, &pack_x, &pack_y);
+        result |= Monsters__AddAlly(monsters, summon, pack_x, pack_y, corpse, hero);
+    }
+    if (result && summon->sound != NULL) {
         GameSound  variants[MAX_NOISES];
         DataTable *sounds = GameSound_LoadTable();
         const int  count  = GameSound_FindAll(sounds, summon->sound, variants, MAX_NOISES);
@@ -1087,7 +1158,7 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
             GameSound_Play(&variants[Combat_Random(&monsters->noise_random, (uint32_t)count)]);
         }
     }
-    return true;
+    return result;
 }
 
 static void Monsters__HurtAlly(Monsters *monsters, Monster *ally, int damage) {
@@ -1108,12 +1179,79 @@ static void Monsters__HurtAlly(Monsters *monsters, Monster *ally, int damage) {
 bool Monsters_HurtAllyAt(Monsters *monsters, double x, double y, double radius, int damage) {
     for (int i = 0; i < monsters->ally_count; i++) {
         Monster *ally = &monsters->allies[i];
-        if (ally->state != MONSTER_STATE_DYING && Monsters__GetDistance(ally, x, y) <= radius) {
+        if (ally->state != MONSTER_STATE_DYING && !ally->own_kind->summon.ignored &&
+            Monsters__GetDistance(ally, x, y) <= radius) {
             Monsters__HurtAlly(monsters, ally, damage * (100 - ally->shield) / 100);
             return true;
         }
     }
     return false;
+}
+
+bool Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot) {
+    if (monsters->ally_shot_count == 0) {
+        return false;
+    }
+    *shot = monsters->ally_shots[--monsters->ally_shot_count];
+    return true;
+}
+
+static void Monsters__AddAllyShot(Monsters *monsters, SummonShot kind, int count, const Hit *hit, double x, double y,
+                                  double direction_x, double direction_y) {
+    if (monsters->ally_shot_count < MAX_SHOTS) {
+        monsters->ally_shots[monsters->ally_shot_count++] =
+            (AllyShot){kind, count, *hit, x, y, direction_x, direction_y};
+    }
+}
+
+// Hits everybody around on behalf of an ally
+static void Monsters__HitAround(Monsters *monsters, Circle circle, const Hit *hit) {
+    for (int i = 0; i < (int)monsters->count; i++) {
+        if (!Monsters_IsAlive(monsters, i) ||
+            Monsters__GetDistance(&monsters->monsters[i], circle.x, circle.y) > circle.radius) {
+            continue;
+        }
+        Monsters_Hit(monsters, i, hit);
+        if (!Monsters_IsAlive(monsters, i) && monsters->pierced_count < MAX_SHOTS) {
+            monsters->pierced[monsters->pierced_count++] = i;
+        }
+    }
+}
+
+static void Monsters__ShootForHero(Monsters *monsters, Monster *ally) {
+    const Summon *summon = &ally->own_kind->summon;
+    const Circle  sight  = {ally->walker.x, ally->walker.y, CORPSE_SIGHT};
+    const int     corpse = summon->explodes_corpses ? Monsters_TakeCorpse(monsters, sight) : NOBODY;
+    Hit           hit    = summon->hit;
+    if (corpse != NOBODY) {
+        double x;
+        double y;
+        Monsters_GetPosition(monsters, corpse, &x, &y);
+        hit                       = (Hit){0};
+        hit.min[ELEMENT_PHYSICAL] = hit.max[ELEMENT_PHYSICAL] = Monsters_GetMaxLife(monsters, corpse) * CORPSE_PART;
+        Monsters__AddAllyShot(monsters, SUMMON_SHOT_EXPLOSION, 1, &hit, x, y, 1, 0);
+        Monsters__HitAround(monsters, (Circle){x, y, CORPSE_SIGHT / 2.0}, &hit);
+    } else if (ally->target != NOBODY && Monsters_IsAlive(monsters, ally->target)) {
+        const Monster *target = &monsters->monsters[ally->target];
+        if (summon->shot == SUMMON_SHOT_MAGE) { // Everyone has another element
+            static const Element elements[] = {[SUMMON_SHOT_FIRE]      = ELEMENT_FIRE,
+                                               [SUMMON_SHOT_COLD]      = ELEMENT_COLD,
+                                               [SUMMON_SHOT_LIGHTNING] = ELEMENT_LIGHTNING,
+                                               [SUMMON_SHOT_POISON]    = ELEMENT_POISON};
+            const Element        element    = elements[ally->shot];
+            hit.min[element]                = hit.min[ELEMENT_MAGIC];
+            hit.max[element]                = hit.max[ELEMENT_MAGIC];
+            hit.min[ELEMENT_MAGIC] = hit.max[ELEMENT_MAGIC] = 0;
+            hit.chill                                       = element == ELEMENT_COLD ? MAGE_CHILL : 0;
+        }
+        Monsters__AddAllyShot(monsters, ally->shot, summon->shot_count, &hit, ally->walker.x, ally->walker.y,
+                              target->walker.x - ally->walker.x, target->walker.y - ally->walker.y);
+    } else {
+        return;
+    }
+    if (ally->blows > 0 && --ally->blows == 0) {
+        Monsters__Kill(monsters, ally);
+    }
 }
 
 static void Monsters__StrikeForHero(Monsters *monsters, Monster *ally) {
@@ -1124,8 +1262,16 @@ static void Monsters__StrikeForHero(Monsters *monsters, Monster *ally) {
     if (Monsters__GetDistance(ally, target->walker.x, target->walker.y) > ally->kind->reach + 1) {
         return;
     }
-    const Hit hit = {.fighter = ally->kind->fighter, .weapon = true};
-    Monsters_Hit(monsters, ally->target, &hit);
+    const Summon *summon = &ally->own_kind->summon;
+    Hit           hit    = {0};
+    if (summon->aura <= 0) { // Otherwise the magic belongs to the aura
+        hit = summon->hit;
+    }
+    hit.fighter          = ally->kind->fighter;
+    hit.weapon           = true;
+    const double damage  = Monsters_Hit(monsters, ally->target, &hit);
+    monsters->healing   += damage * summon->life_part / 100;
+    ally->life           = SDL_min(ally->life + (damage * summon->life_part / 100), ally->max_life);
     if (!Monsters_IsAlive(monsters, ally->target) && monsters->pierced_count < MAX_SHOTS) {
         monsters->pierced[monsters->pierced_count++] = ally->target;
     }
@@ -1135,7 +1281,10 @@ static void Monsters__StrikeForHero(Monsters *monsters, Monster *ally) {
 }
 
 static void Monsters__FindTarget(const Monsters *monsters, Monster *ally) {
-    ally->target    = NOBODY;
+    ally->target = NOBODY;
+    if (ally->own_kind->summon.idle) {
+        return;
+    }
     double shortest = ALLY_SIGHT;
     for (int i = 0; i < (int)monsters->count; i++) {
         const Monster *monster  = &monsters->monsters[i];
@@ -1148,8 +1297,37 @@ static void Monsters__FindTarget(const Monsters *monsters, Monster *ally) {
     }
 }
 
+// Returns true if the ally shoots now
+static bool Monsters__AimForHero(Monsters *monsters, Monster *ally) {
+    const PathGrid cover = LevelMap_GetCover(monsters->map);
+    if (ally->think_time == 0) {
+        ally->think_time = THINK_TIME;
+        Monsters__FindTarget(monsters, ally);
+    }
+    if (ally->attack_time > 0 || ally->target == NOBODY || !Monsters_IsAlive(monsters, ally->target)) {
+        return false;
+    }
+    const Walker *target = &monsters->monsters[ally->target].walker;
+    if (!Walker_IsWayFree(&ally->walker, &cover, (PathPoint){(int)floor(target->x), (int)floor(target->y)})) {
+        return false;
+    }
+    Walker_Stop(&ally->walker);
+    Character_LookAt(ally->character, target->x - ally->walker.x, target->y - ally->walker.y);
+    Monsters__SetState(ally, MONSTER_STATE_ATTACK);
+    Character_Play(ally->character, Character_HasMode(ally->character, CHARACTER_MODE_CAST) ? CHARACTER_MODE_CAST
+                                                                                            : CHARACTER_MODE_ATTACK);
+    return true;
+}
+
 // Allies attack what is close and follow the hero otherwise
 static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGrid *grid, uint64_t delta) {
+    const Summon *summon = &ally->own_kind->summon;
+    if (summon->shot != SUMMON_SHOT_NONE && Monsters__AimForHero(monsters, ally)) {
+        return;
+    }
+    if (summon->rooted) {
+        return;
+    }
     const double far = Monsters__GetDistance(ally, monsters->hero_x, monsters->hero_y);
     if (far > ALLY_RECALL) {
         Walker_Stop(&ally->walker);
@@ -1190,6 +1368,28 @@ static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGri
     Character_SetMode(ally->character, walking ? fast : CHARACTER_MODE_NEUTRAL);
 }
 
+// Auras, and the time an ally still has. Returns false if it leaves.
+static bool Monsters__UpdateSummon(Monsters *monsters, Monster *ally, uint32_t step) {
+    const Summon *summon = &ally->own_kind->summon;
+    const Circle  circle = {ally->walker.x, ally->walker.y, summon->aura};
+    if (summon->milliseconds > 0) {
+        ally->life_time -= SDL_min(ally->life_time, step);
+        if (ally->life_time == 0) {
+            return false;
+        }
+    }
+    ally->pulse_time -= SDL_min(ally->pulse_time, step);
+    if (summon->aura > 0 && ally->pulse_time == 0 && ally->state < MONSTER_STATE_DYING) {
+        ally->pulse_time = ALLY_PULSE;
+        if (summon->scares) {
+            Monsters_Scare(monsters, circle, SCARE_TIME);
+        } else {
+            Monsters__HitAround(monsters, circle, &summon->hit);
+        }
+    }
+    return true;
+}
+
 static void Monsters__UpdateAllies(Monsters *monsters, const PathGrid *grid, uint64_t delta) {
     const uint32_t step = (uint32_t)delta;
     for (int i = monsters->ally_count - 1; i >= 0; i--) {
@@ -1197,8 +1397,16 @@ static void Monsters__UpdateAllies(Monsters *monsters, const PathGrid *grid, uin
         Character_Update(ally->character, delta);
         ally->think_time  -= SDL_min(ally->think_time, step);
         ally->attack_time -= SDL_min(ally->attack_time, step);
+        if (!Monsters__UpdateSummon(monsters, ally, step)) {
+            Monsters__RemoveAlly(monsters, i);
+            continue;
+        }
         if (ally->state == MONSTER_STATE_ATTACK && Character_TakeAction(ally->character)) {
-            Monsters__StrikeForHero(monsters, ally);
+            if (ally->shot != SUMMON_SHOT_NONE) {
+                Monsters__ShootForHero(monsters, ally);
+            } else {
+                Monsters__StrikeForHero(monsters, ally);
+            }
         }
         if (ally->state < MONSTER_STATE_ATTACK) {
             Monsters__GuideAlly(monsters, ally, grid, delta);
@@ -1207,7 +1415,8 @@ static void Monsters__UpdateAllies(Monsters *monsters, const PathGrid *grid, uin
                 Monsters__RemoveAlly(monsters, i);
                 continue;
             }
-            ally->attack_time = ally->state == MONSTER_STATE_ATTACK ? ATTACK_PAUSE : 0;
+            const int pause   = ally->shot != SUMMON_SHOT_NONE ? ally->own_kind->summon.pause : ATTACK_PAUSE;
+            ally->attack_time = ally->state == MONSTER_STATE_ATTACK ? (uint32_t)pause : 0;
             Monsters__SetState(ally, MONSTER_STATE_IDLE);
         }
     }
@@ -1219,7 +1428,7 @@ static Monster *Monsters__FindAlly(Monsters *monsters, const Monster *monster, d
     for (int i = 0; i < monsters->ally_count; i++) {
         Monster     *ally = &monsters->allies[i];
         const double away = Monsters__GetDistance(ally, monster->walker.x, monster->walker.y);
-        if (ally->state != MONSTER_STATE_DYING && away < distance) {
+        if (ally->state != MONSTER_STATE_DYING && !ally->own_kind->summon.ignored && away < distance) {
             result   = ally;
             distance = away;
         }
@@ -1260,13 +1469,14 @@ static void Monsters__HurtMonster(Monsters *monsters, Monster *monster, int dama
 }
 
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y) {
-    const PathGrid grid     = LevelMap_GetCollision(monsters->map);
-    int            result   = 0;
-    monsters->hero_x        = hero_x;
-    monsters->hero_y        = hero_y;
-    monsters->shot_count    = 0;
-    monsters->pierced_count = 0;
-    monsters->attraction    = false;
+    const PathGrid grid       = LevelMap_GetCollision(monsters->map);
+    int            result     = 0;
+    monsters->hero_x          = hero_x;
+    monsters->hero_y          = hero_y;
+    monsters->shot_count      = 0;
+    monsters->ally_shot_count = 0;
+    monsters->pierced_count   = 0;
+    monsters->attraction      = false;
     for (size_t i = 0; i < monsters->count; i++) {
         monsters->attraction |= monsters->monsters[i].curse == CURSE_ATTRACT;
     }

@@ -9,6 +9,7 @@ typedef struct SkillCast {
     const SkillInfo    *info;
     int                 level;
     Hit                 hit;
+    const Character    *hero;   // Only needed to call somebody
     const Summon       *summon; // Only for skills of that kind
     bool                bolt;   // The weapon is a crossbow
     double              x;      // The hero
@@ -24,6 +25,8 @@ typedef struct SkillCast {
 
 // Does what the skill does to others. Blows and buffs are up to the caller. Returns false if there was nothing to do.
 bool SkillEffects_Cast(const SkillCast *cast);
+
+void SkillEffects_ShootForAlly(Missiles *missiles, const AllyShot *shot);
 
 // What comes out of a monster after a blow that hit it
 void SkillEffects_FollowBlow(const SkillCast *cast, int target);

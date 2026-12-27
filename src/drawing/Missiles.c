@@ -30,6 +30,8 @@
 #define REPEAT_TIME      1000 // Until something that stays with a monster hits it again
 #define THROW_SOUND      "ESOUND_WEAPON_THROW_%d"
 #define THROW_SOUNDS     3
+#define CREEPER_SPEED    6 // Of the vines of the druid, the table only has the ones that stand still
+#define CREEPER_TIME     12000
 #define VENT_TIME        500  // Until the ground breaks open
 #define METEOR_TIME      1300 // Our own choice, the original takes longer
 #define PI               3.14159265358979323846
@@ -242,6 +244,8 @@ static const KindExtra kind_infos[MISSILE_KIND_COUNT] = {
     [MISSILE_LOW_FIRE] = {.name = "MeteorFire", .repeats = true},
     [MISSILE_POISON_CLOUD] = {.name = "PoisonJavCloud", .repeats = true},
     [MISSILE_SHOCK_WEB] = {.name = "Shock Field On Ground", .repeats = true},
+    [MISSILE_CREEPER] = {.name = "Vine Beast Walk 1", .motion = MOTION_SEEK, .repeats = true},
+    [MISSILE_VINE] = {.name = "Vines Trail"},
     [MISSILE_LIGHTNING_PIECE] = {.name = "LightningHit"},
     [MISSILE_THUNDER] = {.name = "ThunderStorm1", .sound = "ESOUND_SORCERESS_THUNDER_BOLT", .sound_count = 1},
     [MISSILE_METEOR_MARK] = {.name = "MeteorCenter"},
@@ -308,6 +312,9 @@ Missiles *Missiles_Create(const char *palette_name) {
         result->kinds[i].sound_count = kind_infos[i].sound_count;
         Missiles__LoadSounds(result->kinds[i].sounds, sounds, kind_infos[i].sound, kind_infos[i].sound_count);
     }
+    result->kinds[MISSILE_CREEPER].speed   = CREEPER_SPEED;
+    result->kinds[MISSILE_CREEPER].time    = CREEPER_TIME;
+    result->kinds[MISSILE_CREEPER].loops   = true;
     result->kinds[MISSILE_VENT].time       = VENT_TIME;
     result->kinds[MISSILE_METEOR].time     = METEOR_TIME;
     result->kinds[MISSILE_FIRE_BOMB].stops = true; // It lies on the ground first in the original

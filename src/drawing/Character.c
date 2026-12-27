@@ -71,7 +71,9 @@ static const char *const monster_parts[] = {"lit", "lbw", "axe", "buc", "med", "
                                             "lrg", "kit", "hal", "btx", "lax", "scy", "mau", "whm"};
 #define MONSTER_PART_COUNT (sizeof(monster_parts) / sizeof(monster_parts[0]))
 
-static bool Character__IsDirectionCountSupported(uint32_t count) { return count == 1 || count == 8 || count == 16; }
+static bool Character__IsDirectionCountSupported(uint32_t count) {
+    return count == 1 || count == 4 || count == 8 || count == 16;
+}
 
 static void Character__GetPartPath(char *path, size_t size, const char *folder, const char *token, const char *mode,
                                    const char *weapon_class, uint8_t part, const char *name) {
@@ -118,6 +120,7 @@ static bool Character__LoadAnimation(Animation *animation, const char *folder, c
     free(data);
     if (animation->cof == NULL || !Character__IsDirectionCountSupported(animation->cof->direction_count)) {
         LOG_ERROR("Invalid animation '%s'", path);
+        COF_Destroy(&animation->cof);
         return false;
     }
 
@@ -231,12 +234,13 @@ Character *Character_CreateMonster(const char *token, const HeroLook *look, cons
             Character__FindWeaponClass(CHARACTER_FOLDER_MONSTERS, token, mode, weapon_class) == NULL) {
             mode = MONSTER_SPELL_MODE;
         }
-        if (i > CHARACTER_MODE_WALK &&
+        if (i > CHARACTER_MODE_NEUTRAL &&
             Character__FindWeaponClass(CHARACTER_FOLDER_MONSTERS, token, mode, weapon_class) == NULL) {
             continue; // Not every monster can do everything
         }
         Animation *animation = &result->images->animations[i];
-        if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_MONSTERS, token, mode, look)) {
+        if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_MONSTERS, token, mode, look) &&
+            i == CHARACTER_MODE_NEUTRAL) {
             Character_Destroy(&result);
             return NULL;
         }
@@ -384,7 +388,9 @@ static uint32_t Character__GetTurn(double facing, int count) {
 static uint32_t Character__GetImageDirection(uint32_t turn, uint32_t count) {
     // Files with eight directions use every other one
     static const uint8_t directions[MAX_DIRECTIONS] = {4, 8, 0, 9, 5, 10, 1, 11, 6, 12, 2, 13, 7, 14, 3, 15};
-    return count == 1 ? 0 : directions[turn * (MAX_DIRECTIONS / count)];
+    // The only four directions there are point to the sides of the map
+    const uint32_t offset = count == 4 ? 2 : 0;
+    return count == 1 ? 0 : directions[(turn * (MAX_DIRECTIONS / count)) + offset];
 }
 
 static const Frame *Character__GetFrames(Character *character) {
