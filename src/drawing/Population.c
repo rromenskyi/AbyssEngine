@@ -27,7 +27,8 @@ typedef struct ObjectKind {
     int         table_id; // In the object table
     int         mode;
     bool        flat;
-    const char *name; // Shown to the player, NULL if it cannot be used
+    bool        openable; // Clicking it cycles between neutral and opened
+    const char *name;     // Shown to the player, NULL if it cannot be used
 } ObjectKind;
 
 // TODO: Read the names from the string tables of the game
@@ -51,8 +52,14 @@ static const ObjectKind object_kinds[] = {
     {1, 2,   39,             OBJECT_MODE_OPENED,  false, NULL   }, // Bonfire
     {1, 3,   35,             OBJECT_MODE_NEUTRAL, false, NULL   }, // Banners
     {1, 4,   36,             OBJECT_MODE_NEUTRAL, false, NULL   }, //
-    {1, 52,  119,            OBJECT_MODE_OPENED,  true,  NULL   }, // Waypoint
-    {1, 102, STASH_TABLE_ID, OBJECT_MODE_NEUTRAL, false, "Stash"}  // Stash
+    {1, 52,  119,            OBJECT_MODE_OPENED,  false, NULL   }, // Waypoint
+    {1, 102, STASH_TABLE_ID, OBJECT_MODE_NEUTRAL, false, "Stash"}, // Stash
+    {1, 6,   8,              OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
+    {1, 7,   9,              OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
+    {1, 8,   10,             OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
+    {1, 9,   11,             OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
+    /* Chests: object IDs and Objects.txt rows must match the MPQ files.
+       The table row "Id" in Objects.txt must match object_kinds[].table_id. */
 };
 
 typedef struct Entity {
@@ -68,6 +75,8 @@ typedef struct Entity {
     int              offset_y;
     bool             flat;
     bool             stash;
+    bool             openable;
+    bool             opened;
 } Entity;
 
 struct Population {
@@ -152,6 +161,8 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
+    entity->openable  = kind->openable;
+    entity->opened    = false;
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
     entity->character = Population__FindImages(population, kind);
@@ -306,6 +317,12 @@ int Population_FindAt(Population *population, int world_x, int world_y, int *nam
 }
 
 const char *Population_GetName(const Population *population, int index) { return population->entities[index].name; }
+
+bool Population_IsOpenable(const Population *population, int index) { return population->entities[index].openable; }
+
+bool Population_IsOpened(const Population *population, int index) { return population->entities[index].opened; }
+
+void Population_Open(Population *population, int index) { population->entities[index].opened = true; }
 
 bool Population_IsStash(const Population *population, int index) { return population->entities[index].stash; }
 

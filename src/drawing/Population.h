@@ -20,6 +20,9 @@ void        Population_GetMapObjects(Population *population, MapObject *result);
 int         Population_FindAt(Population *population, int world_x, int world_y, int *name_x, int *name_y);
 const char *Population_GetName(const Population *population, int index);
 bool        Population_IsStash(const Population *population, int index);
+bool        Population_IsOpenable(const Population *population, int index);
+bool        Population_IsOpened(const Population *population, int index);
+void        Population_Open(Population *population, int index);
 
 // Lets somebody stand still for a moment and look at a position, in subtiles
 void      Population_Hold(Population *population, int index, double x, double y);
