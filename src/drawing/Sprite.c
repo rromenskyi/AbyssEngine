@@ -59,7 +59,27 @@ Sprite *Sprite_Create(const char *path, const char *palette_name) {
 }
 
 void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name) {
-    struct DC6           *dc6     = DC6_Load(path);
+    struct DC6 *dc6 = DC6_Load(path);
+    if (dc6 == NULL) {
+        sprite->frame_count     = 1;
+        sprite->frames          = malloc(sizeof(SpriteFrame));
+        sprite->last_ticks      = SDL_GetTicks64();
+        sprite->animation_index = 0;
+        FAIL_IF_NULL(sprite->frames);
+
+        sprite->frames[0].width    = 1;
+        sprite->frames[0].height   = 1;
+        sprite->frames[0].offset_x = 0;
+        sprite->frames[0].offset_y = 0;
+        sprite->frames[0].texture =
+            SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, 1, 1);
+        FAIL_IF_NULL(sprite->frames[0].texture);
+        uint32_t blank = 0;
+        SDL_UpdateTexture(sprite->frames[0].texture, NULL, &blank, 4);
+        Sprite_SetPlayLength(sprite, 1.0f);
+        LOG_WARN("Created blank placeholder sprite for '%s'", path);
+        return;
+    }
     const struct Palette *Palette = Palette_Get(palette_name);
 
     sprite->frame_count     = DC6_GetTotalFrameCount(dc6);

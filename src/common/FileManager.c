@@ -128,7 +128,9 @@ MpqStream *FileManager_OpenFile(const char *file_path) {
         }
 
         if (file_entry == NULL) {
-            LOG_FATAL("Could not find '%s'", file_path);
+            LOG_WARN("Could not find '%s'", file_path);
+            free(path_fixed);
+            return NULL;
         }
     }
 

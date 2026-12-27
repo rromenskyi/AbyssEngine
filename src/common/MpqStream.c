@@ -102,7 +102,10 @@ MpqStream *MpqStream_Create(struct MPQ *mpq, const char *file_name) {
     result->size        = MPQ_GetBlockSize(mpq);
 
     if ((result->hash = MPQ_GetFileHash(mpq, file_name)) == NULL) {
-        LOG_FATAL("Failed to load '%s'!", file_name);
+        LOG_WARN("Failed to load '%s', file not found", file_name);
+        free(result->file_name);
+        free(result);
+        return NULL;
     }
 
     result->block = MPQ_GetBlock(mpq, result->hash->block_index);

@@ -27,6 +27,11 @@ DC6 *DC6_Load(const char *path) {
     FAIL_IF_NULL(result);
 
     MpqStream *stream = FileManager_OpenFile(path);
+    if (stream == NULL) {
+        LOG_WARN("Could not load DC6 '%s', returning NULL", path);
+        free(result);
+        return NULL;
+    }
     MpqStream_Read(stream, &result->header, 0, sizeof(DC6Header));
 
     const uint32_t total_frames = result->header.directions * result->header.frames_per_direction;
@@ -49,7 +54,9 @@ DC6 *DC6_Load(const char *path) {
 }
 
 void DC6_Destroy(struct DC6 **dc6) {
-    assert(dc6 != NULL);
+    if (dc6 == NULL || *dc6 == NULL) {
+        return;
+    }
 
     const uint32_t total_frames = DC6_GetTotalFrameCount(*dc6);
     for (uint32_t i = 0; i < total_frames; i++) {
