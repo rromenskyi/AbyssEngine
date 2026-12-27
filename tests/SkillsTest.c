@@ -23,6 +23,10 @@ static const char text[] =
     "Golem\t75\tnec\t3\t2\t2\t6\t\t1\t8\t15\t3\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t20\n"
     "Bash\t126\tbar\t1\t1\t2\t1\t\t0\t8\t2\t0\t8\t20\t5\t8\t\t0\t0\t0\t0\t0\t0\t50\t5\t1\t1\n"
     "Swords\t127\tbar\t2\t1\t1\t1\t\t1\n"
+    "Wolf\t223\tdru\t2\t1\t1\t1\n"
+    "Bear\t228\tdru\t2\t1\t2\t1\n"
+    "Rage\t232\tdru\t2\t1\t3\t1\t\t0\t8\t3\t0\t8\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t100\t4\t0\t0\n"
+    "Tiger\t254\tass\t3\t1\t1\t1\t\t0\t8\t3\t0\t8\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t50\t10\t0\t0\n"
     "Might\t98\tpal\t2\t1\t1\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t11\t2\t40\t10\n";
 
 static bool is_near(double a, double b) { return fabs(a - b) < 0.001; }
@@ -122,6 +126,43 @@ int main(void) {
     hit     = Skills_GetHit(&skills.infos[0], 1, &fighter, &bonuses);
     assert(hit.weapon && hit.fighter.min_damage == 16 && hit.fighter.max_damage == 31);
     assert(hit.fighter.attack_rating == 120);
+
+    // Shapes last for a while, forbid most other skills and end when they are used again
+    hero = (HeroSave){
+        .hero_class = HERO_CLASS_DRUID, .skill_count = 3, .skills = {{223, 1}, {228, 1}, {232, 1}}
+    };
+    Skills_Load(&skills, table, &hero);
+    const int wolf = Skills_Find(&skills, 223);
+    const int bear = Skills_Find(&skills, 228);
+    const int rage = Skills_Find(&skills, 232);
+    assert(Skills_GetShape(&skills) == HERO_SHAPE_HUMAN && Skills_GetShapeObstacle(&skills, rage) != NULL);
+    Skills_StartBuff(&skills, bear);
+    assert(Skills_GetShape(&skills) == HERO_SHAPE_BEAR && Skills_GetShapeObstacle(&skills, rage) != NULL);
+    Skills_StartBuff(&skills, wolf);
+    assert(Skills_GetShape(&skills) == HERO_SHAPE_WOLF && Skills_GetShapeObstacle(&skills, rage) == NULL);
+
+    // Blows can build up
+    const int slow = Skills_GetBonuses(&skills, NULL).life_steal;
+    Skills_BuildUp(&skills, rage);
+    Skills_BuildUp(&skills, rage);
+    assert(skills.powers[rage] == 2 && Skills_GetBonuses(&skills, NULL).life_steal == slow + 8);
+    Skills_Update(&skills, 4000);
+    assert(skills.powers[rage] == 0);
+    Skills_StartBuff(&skills, wolf);
+    assert(Skills_GetShape(&skills) == HERO_SHAPE_HUMAN);
+
+    // Martial arts wait for another blow
+    hero = (HeroSave){.hero_class = HERO_CLASS_ASSASSIN, .skill_count = 1, .skills = {{254, 1}}};
+    Skills_Load(&skills, table, &hero);
+    for (int i = 0; i < 5; i++) {
+        Skills_BuildUp(&skills, 0);
+    }
+    assert(skills.powers[0] == 3 && Skills_IsMartialArt(254) && !Skills_IsMartialArt(126));
+    hit = (Hit){.fighter = fighter, .weapon = true};
+    Skills_AddStored(&skills, &hit);
+    assert(hit.fighter.min_damage == 25 && hit.fighter.max_damage == 50);
+    Skills_ClearStored(&skills);
+    assert(skills.powers[0] == 0);
 
     // Auras work while they are selected
     hero = (HeroSave){.hero_class = HERO_CLASS_PALADIN, .skill_count = 1, .skills = {{98, 2}}};

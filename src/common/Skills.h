@@ -236,6 +236,7 @@ typedef enum SkillKind {
     SKILL_KIND_SHOT,    // With a bow or a crossbow
     SKILL_KIND_THROW,   // With a weapon that can be thrown
     SKILL_KIND_MISSILE, // Flies without a weapon
+    SKILL_KIND_MOVE,    // Brings the hero to another place
     SKILL_KIND_PLACE,   // Happens at a place for some time
     SKILL_KIND_AREA,    // Works around the hero
     SKILL_KIND_CURSE,   // Works on the monsters around a place
@@ -299,6 +300,8 @@ typedef struct SkillBonuses {
     int    pierce;        // Chance that a missile goes on after a hit
     int    block;
     int    stamina;
+    int    life_steal;
+    int    mana_steal;
     int    thorns;      // Of the damage of a blow, costs the attacker
     int    retaliation; // The same in points
     int    mana_shield; // Of the damage, taken from the mana
@@ -318,6 +321,7 @@ typedef struct Skills {
     int       charges[SKILL_SLOT_COUNT];
     int       times[SKILL_SLOT_COUNT];  // Milliseconds that buffs still last
     double    absorb[SKILL_SLOT_COUNT]; // Damage that buffs still take
+    int       powers[SKILL_SLOT_COUNT]; // How often a blow that builds up was repeated
     int       left;
     int       right;
     int       allies[SKILL_SLOT_COUNT]; // Who fights for the hero, by the skill that called them
@@ -420,6 +424,19 @@ typedef struct SkillReach {
     const char *effect; // Names the percentage
     int         percent;
 } SkillReach;
+
+typedef enum HeroShape { HERO_SHAPE_HUMAN, HERO_SHAPE_WOLF, HERO_SHAPE_BEAR } HeroShape;
+
+HeroShape   Skills_GetShape(const Skills *skills);
+void        Skills_EndShape(Skills *skills);
+const char *Skills_GetShapeObstacle(const Skills *skills, int index); // Why it does not work in this shape, or NULL
+
+// Some blows make the hero stronger for a while, others store something for the next blow of another kind
+bool Skills_IsMartialArt(int id);
+void Skills_BuildUp(Skills *skills, int index); // After a hit
+void Skills_AddStored(const Skills *skills, Hit *hit);
+void Skills_ClearStored(Skills *skills);
+int  Skills_GetTargetCount(const SkillInfo *info, int level); // Of one blow
 
 SkillReach Skills_GetReach(const SkillInfo *info, int level);
 

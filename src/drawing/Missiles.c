@@ -245,6 +245,7 @@ static const KindExtra kind_infos[MISSILE_KIND_COUNT] = {
     [MISSILE_POISON_CLOUD] = {.name = "PoisonJavCloud", .repeats = true},
     [MISSILE_SHOCK_WEB] = {.name = "Shock Field On Ground", .repeats = true},
     [MISSILE_CREEPER] = {.name = "Vine Beast Walk 1", .motion = MOTION_SEEK, .repeats = true},
+    [MISSILE_SHOCK_WAVE] = {.name = "ShockWave", .sound = "ESOUND_DRUID_SHOCKWAVE", .sound_count = 1},
     [MISSILE_VINE] = {.name = "Vines Trail"},
     [MISSILE_LIGHTNING_PIECE] = {.name = "LightningHit"},
     [MISSILE_THUNDER] = {.name = "ThunderStorm1", .sound = "ESOUND_SORCERESS_THUNDER_BOLT", .sound_count = 1},

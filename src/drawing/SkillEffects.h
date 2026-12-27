@@ -31,6 +31,10 @@ void SkillEffects_ShootForAlly(Missiles *missiles, const AllyShot *shot);
 // What comes out of a monster after a blow that hit it
 void SkillEffects_FollowBlow(const SkillCast *cast, int target);
 
+// Releases what the martial arts have stored
+void SkillEffects_Finish(const SkillCast *cast, const Skills *skills, const Fighter *hero, const SkillBonuses *bonuses,
+                         int target);
+
 // What auras and buffs do from time to time. Returns how many corpses were used up.
 int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse);
 

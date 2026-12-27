@@ -45,6 +45,8 @@ typedef struct Hit {
     int     poison_time;    // Milliseconds in which the poison does its damage, zero for the usual time
     int     convert;        // Chance that the target changes sides for a while, in percent
     int     convert_time;
+    int     life_steal; // Of the damage of a blow, in percent
+    int     mana_steal;
     bool    undead_only;
     int     undead_damage; // Percent that are added to the damage of the weapon against the undead
     int     undead_attack;

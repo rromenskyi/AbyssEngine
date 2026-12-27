@@ -15,6 +15,8 @@
 #define SINGLE_RADIUS    1.5 // For curses that only one monster gets
 #define WARCRY_RADIUS    7
 #define GAS_RADIUS       5
+#define FINISH_RADIUS    3
+#define PHOENIX_JUMPS    4
 #define MIND_RADIUS      4
 #define TAUNT_TIME       10000
 #define NOVA_RADIUS      10
@@ -63,6 +65,7 @@ static const struct {
     {SKILL_POISON_NOVA,      MISSILE_POISON_NOVA,       2 * PI / 24},
     {SKILL_BONE_SPIRIT,      MISSILE_BONE_SPIRIT,       0          },
     {SKILL_BLESSED_HAMMER,   MISSILE_BLESSED_HAMMER,    0          },
+    {SKILL_SHOCK_WAVE,       MISSILE_SHOCK_WAVE,        0.2        },
     {SKILL_BLADE_FURY,       MISSILE_BLADE,             0          }
 };
 
@@ -179,6 +182,12 @@ void SkillEffects_FollowBlow(const SkillCast *cast, int target) {
     if (cast->info->id == SKILL_CHARGED_STRIKE) {
         Missiles_Shoot(cast->missiles, MISSILE_CHARGED_BOLT, hit.split, BOLT_SPREAD, &hit, x, y, x - cast->x,
                        y - cast->y);
+    } else if (cast->info->id == SKILL_DRAGON_TAIL) {
+        const double part      = Skills_GetValue(cast->info, 1, cast->level) / 100.0;
+        hit.min[ELEMENT_FIRE] += cast->hit.fighter.min_damage * part;
+        hit.max[ELEMENT_FIRE] += cast->hit.fighter.max_damage * part;
+        Missiles_Place(cast->missiles, MISSILE_BIG_EXPLOSION, NULL, x, y, 0);
+        Monsters_HitAll(cast->monsters, (Circle){x, y, FINISH_RADIUS}, NOBODY, &hit, cast->on_kill, cast->context);
     } else if (cast->info->id == SKILL_LIGHTNING_STRIKE) {
         Missiles_Shoot(cast->missiles, MISSILE_CHAIN_LIGHTNING, 1, 0, &hit, x, y, x - cast->x, y - cast->y);
     }
@@ -234,7 +243,7 @@ static bool SkillEffects__CastAround(const SkillCast *cast) {
 
 static bool SkillEffects__Curse(const SkillCast *cast) {
     const SkillInfo *info = cast->info;
-    if (info->id == SKILL_PSYCHIC_HAMMER) {
+    if (info->id == SKILL_PSYCHIC_HAMMER || info->id == SKILL_TELEKINESIS) {
         const int monster = Monsters_FindNear(cast->monsters, cast->target_x, cast->target_y, HAMMER_RADIUS);
         if (monster == NOBODY) {
             return false;
@@ -354,6 +363,63 @@ bool SkillEffects_Cast(const SkillCast *cast) {
                                cast->hero);
     default:
         return false;
+    }
+}
+
+void SkillEffects_Finish(const SkillCast *cast, const Skills *skills, const Fighter *hero, const SkillBonuses *bonuses,
+                         int target) {
+    double x;
+    double y;
+    Monsters_GetPosition(cast->monsters, target, &x, &y);
+    for (int i = 0; i < skills->count; i++) {
+        const SkillInfo *info   = &skills->infos[i];
+        const int        power  = skills->powers[i];
+        MissileKind      effect = NO_MISSILE;
+        double           radius = FINISH_RADIUS;
+        if (power == 0 || !Skills_IsMartialArt(info->id)) {
+            continue;
+        }
+        Hit hit    = Skills_GetHit(info, Skills_GetLevel(skills, i), hero, bonuses);
+        hit.weapon = false;
+        switch (info->id) {
+        case SKILL_FISTS_OF_FIRE:
+            effect = MISSILE_BIG_EXPLOSION;
+            if (power == 3) {
+                Missiles_Place(cast->missiles, MISSILE_LOW_FIRE, &hit, x, y, 0);
+            }
+            break;
+        case SKILL_CLAWS_OF_THUNDER:
+            effect = MISSILE_THUNDER;
+            radius = FINISH_RADIUS + power;
+            if (power > 1) {
+                Missiles_Shoot(cast->missiles, MISSILE_CHARGED_BOLT, power * 3, 2 * PI / (power * 3), &hit, x, y, 1, 0);
+            }
+            break;
+        case SKILL_BLADES_OF_ICE:
+            effect = MISSILE_FREEZE_EXPLOSION;
+            radius = power == 1 ? SINGLE_RADIUS : info->parameters[power - 2];
+            break;
+        case SKILL_PHOENIX_STRIKE:
+            radius = 0;
+            if (power == 1) {
+                Missiles_Place(cast->missiles, MISSILE_METEOR, &hit, x, y, 0);
+            } else if (power == 2) {
+                hit.jumps = PHOENIX_JUMPS;
+                Missiles_Shoot(cast->missiles, MISSILE_CHAIN_LIGHTNING, 1, 0, &hit, cast->x, cast->y, x - cast->x,
+                               y - cast->y);
+            } else {
+                const int count = info->parameters[4];
+                Missiles_Shoot(cast->missiles, MISSILE_ICE_BOLT, count, 2 * PI / SDL_max(count, 1), &hit, x, y, 1, 0);
+            }
+            break;
+        default: // The others make the blow itself stronger
+            radius = 0;
+            break;
+        }
+        if (radius > 0) {
+            Missiles_Place(cast->missiles, effect, NULL, x, y, 0);
+            Monsters_HitAll(cast->monsters, (Circle){x, y, radius}, NOBODY, &hit, cast->on_kill, cast->context);
+        }
     }
 }
 

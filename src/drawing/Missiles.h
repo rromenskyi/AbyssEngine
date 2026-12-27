@@ -69,6 +69,7 @@ typedef enum MissileKind {
     MISSILE_POISON_CLOUD,
     MISSILE_SHOCK_WEB,
     MISSILE_CREEPER,
+    MISSILE_SHOCK_WAVE,
     MISSILE_NOVA, // The rest is only for show
     MISSILE_LIGHTNING_PIECE,
     MISSILE_THUNDER,

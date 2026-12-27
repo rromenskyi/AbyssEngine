@@ -29,7 +29,14 @@
 #define CREEPERS          3
 #define VINE_TIME         60000 // Milliseconds until a vine withers
 #define VINE_RADIUS       10
-#define PULSE_PAUSE       2000 // Milliseconds between two pulses of an aura
+#define WAVE_PARTS        5
+#define TELEKINESIS_STUN  600
+#define PHOENIX_DAMAGE    12 // For each level of the skill
+#define STORED_MAX        3
+#define STORED_TIME       9000
+#define FRENZY_TIME       6000
+#define SHAPE_TIME        40000 // Without the skill that makes it last longer
+#define PULSE_PAUSE       2000  // Milliseconds between two pulses of an aura
 
 // How summoned creatures grow is our own choice where the table has no numbers
 #define SUMMON_ATTACK       10 // For each level of the hero
@@ -217,7 +224,40 @@ static const struct {
     {SKILL_SHADOW_MASTER,       SKILL_KIND_SUMMON },
     {SKILL_POISON_CREEPER,      SKILL_KIND_PLACE  },
     {SKILL_CARRION_VINE,        SKILL_KIND_BUFF   },
-    {SKILL_SOLAR_CREEPER,       SKILL_KIND_BUFF   }
+    {SKILL_SOLAR_CREEPER,       SKILL_KIND_BUFF   },
+    {SKILL_IMPALE,              SKILL_KIND_STRIKE },
+    {SKILL_FEND,                SKILL_KIND_STRIKE },
+    {SKILL_SMITE,               SKILL_KIND_STRIKE },
+    {SKILL_VENGEANCE,           SKILL_KIND_STRIKE },
+    {SKILL_DOUBLE_SWING,        SKILL_KIND_STRIKE },
+    {SKILL_FRENZY,              SKILL_KIND_STRIKE },
+    {SKILL_DRAGON_CLAW,         SKILL_KIND_STRIKE },
+    {SKILL_DRAGON_TAIL,         SKILL_KIND_STRIKE },
+    {SKILL_TIGER_STRIKE,        SKILL_KIND_STRIKE },
+    {SKILL_COBRA_STRIKE,        SKILL_KIND_STRIKE },
+    {SKILL_FISTS_OF_FIRE,       SKILL_KIND_STRIKE },
+    {SKILL_CLAWS_OF_THUNDER,    SKILL_KIND_STRIKE },
+    {SKILL_BLADES_OF_ICE,       SKILL_KIND_STRIKE },
+    {SKILL_PHOENIX_STRIKE,      SKILL_KIND_STRIKE },
+    {SKILL_FERAL_RAGE,          SKILL_KIND_STRIKE },
+    {SKILL_MAUL,                SKILL_KIND_STRIKE },
+    {SKILL_RABIES,              SKILL_KIND_STRIKE },
+    {SKILL_FIRE_CLAWS,          SKILL_KIND_STRIKE },
+    {SKILL_HUNGER,              SKILL_KIND_STRIKE },
+    {SKILL_FURY,                SKILL_KIND_STRIKE },
+    {SKILL_TELEPORT,            SKILL_KIND_MOVE   },
+    {SKILL_LEAP,                SKILL_KIND_MOVE   },
+    {SKILL_LEAP_ATTACK,         SKILL_KIND_MOVE   },
+    {SKILL_CHARGE,              SKILL_KIND_MOVE   },
+    {SKILL_WHIRLWIND,           SKILL_KIND_MOVE   },
+    {SKILL_DRAGON_FLIGHT,       SKILL_KIND_MOVE   },
+    {SKILL_TELEKINESIS,         SKILL_KIND_CURSE  },
+    {SKILL_FIND_POTION,         SKILL_KIND_CORPSE },
+    {SKILL_FIND_ITEM,           SKILL_KIND_CORPSE },
+    {SKILL_WEREWOLF,            SKILL_KIND_BUFF   },
+    {SKILL_WEREBEAR,            SKILL_KIND_BUFF   },
+    {SKILL_LYCANTHROPY,         SKILL_KIND_PASSIVE},
+    {SKILL_SHOCK_WAVE,          SKILL_KIND_MISSILE}
 };
 
 SkillKind Skills_GetKind(int id) {
@@ -486,6 +526,9 @@ int Skills_GetStrikeCount(const SkillInfo *info, int level) {
     if (info->id == SKILL_JAB) {
         return 3;
     }
+    if (info->id == SKILL_DOUBLE_SWING || info->id == SKILL_FRENZY || info->id == SKILL_DRAGON_CLAW) {
+        return 2;
+    }
     if (info->id == SKILL_ZEAL) {
         const int count = info->parameters[PARAMETER(5)] + level - 1;
         return count > info->parameters[PARAMETER(6)] ? info->parameters[PARAMETER(6)] : count;
@@ -511,6 +554,9 @@ int Skills_GetMissileCount(const SkillInfo *info, int level) {
         break;
     case SKILL_POISON_NOVA:
         result = 24;
+        break;
+    case SKILL_SHOCK_WAVE:
+        result = WAVE_PARTS;
         break;
     case SKILL_DOUBLE_THROW:
         result = 2;
@@ -788,8 +834,9 @@ Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, cons
     Hit          result = {.fighter = *fighter, .critical = bonuses->critical};
     const double unit   = info->ticks * (double)(1 << info->damage_shift) / 256.0;
     const int    gain   = Skills__GetGain(info->damage_gains, level);
-    const bool   weapon =
-        info->kind == SKILL_KIND_STRIKE || info->kind == SKILL_KIND_SHOT || info->kind == SKILL_KIND_THROW;
+    const bool   weapon = info->kind == SKILL_KIND_STRIKE || info->kind == SKILL_KIND_SHOT ||
+                        info->kind == SKILL_KIND_THROW ||
+                        (info->kind == SKILL_KIND_MOVE && info->id != SKILL_TELEPORT && info->id != SKILL_LEAP);
     int    percent = 100;
     double bonus   = 0;
     switch (info->id) {
@@ -869,6 +916,65 @@ Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, cons
         result.stun         = Skills_GetValue(info, 1, level) * MILLISECONDS;
         result.convert      = Skills_GetPart(info, 5, level);
         result.convert_time = info->parameters[PARAMETER(3)] * MILLISECONDS;
+        break;
+    case SKILL_IMPALE:
+        percent = Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_FEND:
+    case SKILL_CHARGE:
+    case SKILL_LEAP_ATTACK:
+    case SKILL_FURY:
+        percent = 100 + Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_WHIRLWIND:
+    case SKILL_FRENZY:
+    case SKILL_DRAGON_CLAW:
+        percent = 100 + Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_DRAGON_FLIGHT:
+        percent     = 100 + Skills_GetValue(info, 1, level);
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_DRAGON_TAIL:
+        result.push = PUSH_DISTANCE;
+        break;
+    case SKILL_SMITE:
+        percent     = 100 + Skills_GetValue(info, 3, level);
+        result.stun = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        result.push = 1;
+        break;
+    case SKILL_VENGEANCE: {
+        const int part = Skills_GetValue(info, 1, level);
+        for (int i = ELEMENT_FIRE; i <= ELEMENT_LIGHTNING; i++) {
+            Skills__AddDamage(&result, (Element)i, fighter->min_damage * part / 100.0,
+                              fighter->max_damage * part / 100.0);
+        }
+        result.chill = info->element_time * MILLISECONDS;
+        break;
+    }
+    case SKILL_TELEKINESIS:
+        result.stun = TELEKINESIS_STUN;
+        result.push = 1;
+        break;
+    case SKILL_BLADES_OF_ICE:
+        result.stun = info->element_time * MILLISECONDS / 2;
+        break;
+    case SKILL_PHOENIX_STRIKE: // The table has no numbers for it
+        Skills__AddDamage(&result, ELEMENT_FIRE, PHOENIX_DAMAGE * level, PHOENIX_DAMAGE * level * 2);
+        break;
+    case SKILL_FERAL_RAGE:
+        percent = 100 + Skills_GetValue(info, 5, level);
+        break;
+    case SKILL_MAUL:
+        result.stun = Skills_GetPart(info, 5, level) * MILLISECONDS;
+        break;
+    case SKILL_HUNGER:
+        percent           = 100 + info->parameters[PARAMETER(5)];
+        result.life_steal = Skills_GetPart(info, 1, level);
+        result.mana_steal = Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_SHOCK_WAVE:
+        result.stun = Skills_GetValue(info, 1, level) * MILLISECONDS;
         break;
     case SKILL_WAR_CRY:
         result.stun = Skills_GetValue(info, 1, level) * MILLISECONDS;
@@ -950,14 +1056,22 @@ const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weap
         const bool any = info->id == SKILL_DOUBLE_THROW || IS_ONE_OF(weapon, "jave", "ajav");
         return weapon != NULL && weapon->missile > 0 && any ? NULL : "This skill needs a weapon to throw";
     }
+    const bool claws = info->id == SKILL_FISTS_OF_FIRE || info->id == SKILL_CLAWS_OF_THUNDER ||
+                       info->id == SKILL_BLADES_OF_ICE || info->id == SKILL_DRAGON_CLAW;
+    if (claws && !IS_ONE_OF(weapon, "h2h", "h2h2")) {
+        return "This skill needs a claw";
+    }
     if (info->id == SKILL_POISON_DAGGER && !IS_ONE_OF(weapon, "knif", "tkni")) {
         return "This skill needs a dagger";
     }
-    if (info->kind != SKILL_KIND_STRIKE || info->id == SKILL_DRAGON_TALON) {
+    const bool kick =
+        info->id == SKILL_DRAGON_TALON || info->id == SKILL_DRAGON_TAIL || info->id == SKILL_DRAGON_FLIGHT;
+    const bool move = info->kind == SKILL_KIND_MOVE && info->id != SKILL_TELEPORT && info->id != SKILL_LEAP;
+    if ((info->kind != SKILL_KIND_STRIKE && !move) || kick) {
         return NULL;
     }
     if ((info->id == SKILL_JAB || info->id == SKILL_POWER_STRIKE || info->id == SKILL_CHARGED_STRIKE ||
-         info->id == SKILL_LIGHTNING_STRIKE) &&
+         info->id == SKILL_LIGHTNING_STRIKE || info->id == SKILL_IMPALE || info->id == SKILL_FEND) &&
         !Skills__IsSpear(weapon)) {
         return "This skill needs a spear or a javelin";
     }
@@ -1089,6 +1203,20 @@ static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int 
         result->defense += Skills_GetValue(info, 3, level);
         result->block   += Skills_GetPart(info, 5, level);
         break;
+    case SKILL_WEREWOLF:
+        result->stamina      += info->parameters[PARAMETER(1)];
+        result->life         += info->parameters[PARAMETER(2)];
+        result->attack       += info->attack + (info->attack_gain * (level - 1));
+        result->attack_speed += Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_WEREBEAR:
+        result->damage  += Skills_GetValue(info, 1, level);
+        result->defense += Skills_GetValue(info, 3, level);
+        result->life    += Skills_GetValue(info, 5, level);
+        break;
+    case SKILL_LYCANTHROPY:
+        result->life += Skills_GetValue(info, 3, level);
+        break;
     case SKILL_OAK_SAGE:
         result->life += Skills_GetValue(info, 1, level);
         break;
@@ -1143,16 +1271,145 @@ int Skills_GetGuard(const SkillInfo *info, int level) {
     return info->id == SKILL_BERSERK ? -100 : 0;
 }
 
+// How often a blow can build up, zero for all others
+static int Skills__GetPowerLimit(const SkillInfo *info, int level) {
+    switch (info->id) {
+    case SKILL_FRENZY:
+        return 1;
+    case SKILL_FERAL_RAGE:
+        return STORED_MAX + (level / 2);
+    case SKILL_MAUL:
+        return info->parameters[PARAMETER(2)] + (level / (info->parameters[PARAMETER(1)] + 1));
+    default:
+        return Skills_IsMartialArt(info->id) ? STORED_MAX : 0;
+    }
+}
+
+// What a blow that builds up adds as long as it lasts
+static void Skills__AddPower(SkillBonuses *result, const SkillInfo *info, int level, int power) {
+    if (info->id == SKILL_FRENZY) {
+        result->walk_speed   += Skills_GetPart(info, 3, level);
+        result->attack_speed += Skills_GetPart(info, 5, level);
+    } else if (info->id == SKILL_FERAL_RAGE) {
+        result->walk_speed += Skills_GetPart(info, 3, level) * power / Skills__GetPowerLimit(info, level);
+        result->life_steal += info->parameters[PARAMETER(2)] * power;
+    } else if (info->id == SKILL_MAUL) {
+        result->damage += info->parameters[PARAMETER(3)] * power;
+    }
+}
+
 SkillBonuses Skills_GetBonuses(const Skills *skills, const ItemKind *weapon) {
-    SkillBonuses result = {0};
+    SkillBonuses    result = {0};
+    const HeroShape shape  = Skills_GetShape(skills);
     for (int i = 0; i < Skills_GetTotal(skills); i++) {
-        const SkillInfo *info = &skills->infos[i];
-        if (skills->levels[i] > 0 && (info->kind == SKILL_KIND_PASSIVE || Skills_IsActive(skills, i)) &&
-            Skills__IsMastered(info->id, weapon)) {
-            Skills__AddBonuses(&result, info, Skills_GetLevel(skills, i));
+        const SkillInfo *info  = &skills->infos[i];
+        const int        level = Skills_GetLevel(skills, i);
+        if (skills->levels[i] == 0 || (info->id == SKILL_LYCANTHROPY && shape == HERO_SHAPE_HUMAN)) {
+            continue;
+        }
+        if (skills->powers[i] > 0) {
+            Skills__AddPower(&result, info, level, skills->powers[i]);
+        }
+        if ((info->kind == SKILL_KIND_PASSIVE || Skills_IsActive(skills, i)) && Skills__IsMastered(info->id, weapon)) {
+            Skills__AddBonuses(&result, info, level);
         }
     }
     return result;
+}
+
+static bool Skills__IsWorking(const Skills *skills, int id) {
+    const int index = Skills_Find(skills, id);
+    return index != NO_SKILL && skills->times[index] > 0;
+}
+
+HeroShape Skills_GetShape(const Skills *skills) {
+    return Skills__IsWorking(skills, SKILL_WEREWOLF)   ? HERO_SHAPE_WOLF
+           : Skills__IsWorking(skills, SKILL_WEREBEAR) ? HERO_SHAPE_BEAR
+                                                       : HERO_SHAPE_HUMAN;
+}
+
+void Skills_EndShape(Skills *skills) {
+    const int ids[] = {SKILL_WEREWOLF, SKILL_WEREBEAR};
+    for (int i = 0; i < 2; i++) {
+        const int index = Skills_Find(skills, ids[i]);
+        if (index != NO_SKILL) {
+            skills->times[index] = 0;
+        }
+    }
+}
+
+const char *Skills_GetShapeObstacle(const Skills *skills, int index) {
+    const HeroShape shape = Skills_GetShape(skills);
+    switch (skills->infos[index].id) {
+    case SKILL_WEREWOLF:
+    case SKILL_WEREBEAR:
+        return NULL;
+    case SKILL_FERAL_RAGE:
+    case SKILL_RABIES:
+    case SKILL_FURY:
+        return shape == HERO_SHAPE_WOLF ? NULL : "Only a werewolf can do that";
+    case SKILL_MAUL:
+    case SKILL_SHOCK_WAVE:
+        return shape == HERO_SHAPE_BEAR ? NULL : "Only a werebear can do that";
+    case SKILL_FIRE_CLAWS:
+    case SKILL_HUNGER:
+        return shape != HERO_SHAPE_HUMAN ? NULL : "Only a werewolf or a werebear can do that";
+    default:
+        return shape == HERO_SHAPE_HUMAN ? NULL : "You cannot do that in this shape";
+    }
+}
+
+bool Skills_IsMartialArt(int id) {
+    return id == SKILL_TIGER_STRIKE || id == SKILL_COBRA_STRIKE || id == SKILL_FISTS_OF_FIRE ||
+           id == SKILL_CLAWS_OF_THUNDER || id == SKILL_BLADES_OF_ICE || id == SKILL_PHOENIX_STRIKE;
+}
+
+void Skills_BuildUp(Skills *skills, int index) {
+    const SkillInfo *info  = &skills->infos[index];
+    const int        limit = Skills__GetPowerLimit(info, Skills_GetLevel(skills, index));
+    if (limit == 0) {
+        return;
+    }
+    skills->powers[index] += skills->powers[index] < limit ? 1 : 0;
+    skills->times[index]   = info->id == SKILL_FERAL_RAGE ? info->parameters[PARAMETER(1)] * MILLISECONDS
+                             : info->id == SKILL_MAUL     ? info->parameters[PARAMETER(4)] * MILLISECONDS
+                             : info->id == SKILL_FRENZY   ? FRENZY_TIME
+                                                          : STORED_TIME;
+}
+
+void Skills_AddStored(const Skills *skills, Hit *hit) {
+    for (int i = 0; i < skills->count; i++) {
+        const SkillInfo *info  = &skills->infos[i];
+        const int        level = Skills_GetLevel(skills, i);
+        if (skills->powers[i] > 0 && info->id == SKILL_TIGER_STRIKE) {
+            const int percent       = 100 + (Skills_GetValue(info, 1, level) * skills->powers[i]);
+            hit->fighter.min_damage = hit->fighter.min_damage * percent / 100;
+            hit->fighter.max_damage = hit->fighter.max_damage * percent / 100;
+        } else if (skills->powers[i] > 0 && info->id == SKILL_COBRA_STRIKE) {
+            hit->life_steal += Skills_GetValue(info, 1, level) * skills->powers[i];
+            hit->mana_steal += skills->powers[i] > 1 ? Skills_GetValue(info, 1, level) : 0;
+        }
+    }
+}
+
+void Skills_ClearStored(Skills *skills) {
+    for (int i = 0; i < skills->count; i++) {
+        if (Skills_IsMartialArt(skills->infos[i].id)) {
+            skills->powers[i] = 0;
+            skills->times[i]  = 0;
+        }
+    }
+}
+
+int Skills_GetTargetCount(const SkillInfo *info, int level) {
+    if (info->id == SKILL_FEND) {
+        return 1 + (info->parameters[PARAMETER(1)] * level);
+    }
+    if (info->id == SKILL_FURY) {
+        const int count = info->parameters[PARAMETER(5)] + level - 1;
+        return count > info->parameters[PARAMETER(6)] ? info->parameters[PARAMETER(6)] : count;
+    }
+    return 1;
 }
 
 SkillReach Skills_GetReach(const SkillInfo *info, int level) {
@@ -1174,6 +1431,10 @@ SkillReach Skills_GetReach(const SkillInfo *info, int level) {
     case SKILL_HURRICANE:
     case SKILL_ARMAGEDDON:
         result.milliseconds = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        break;
+    case SKILL_WEREWOLF:
+    case SKILL_WEREBEAR:
+        result.milliseconds = SHAPE_TIME;
         break;
     case SKILL_CARRION_VINE:
     case SKILL_SOLAR_CREEPER:
@@ -1254,15 +1515,27 @@ SkillReach Skills_GetReach(const SkillInfo *info, int level) {
 }
 
 void Skills_StartBuff(Skills *skills, int index) {
+    const int        id    = skills->infos[index].id;
     const SkillReach reach = Skills_GetReach(&skills->infos[index], Skills_GetLevel(skills, index));
-    skills->absorb[index]  = reach.absorb;
-    skills->times[index]   = reach.milliseconds;
+    if (id == SKILL_WEREWOLF || id == SKILL_WEREBEAR) { // Using it again turns the hero back
+        const bool same  = skills->times[index] > 0;
+        const int  row   = Skills_Find(skills, SKILL_LYCANTHROPY);
+        const int  level = row == NO_SKILL ? 0 : Skills_GetLevel(skills, row);
+        Skills_EndShape(skills);
+        skills->times[index] = same        ? 0
+                               : level > 0 ? Skills_GetValue(&skills->infos[row], 1, level) * MILLISECONDS
+                                           : SHAPE_TIME;
+        return;
+    }
+    skills->absorb[index] = reach.absorb;
+    skills->times[index]  = reach.milliseconds;
 }
 
 void Skills_Update(Skills *skills, int milliseconds) {
     skills->delay = skills->delay > milliseconds ? skills->delay - milliseconds : 0;
     for (int i = 0; i < Skills_GetTotal(skills); i++) {
-        skills->times[i] = skills->times[i] > milliseconds ? skills->times[i] - milliseconds : 0;
+        skills->times[i]  = skills->times[i] > milliseconds ? skills->times[i] - milliseconds : 0;
+        skills->powers[i] = skills->times[i] > 0 ? skills->powers[i] : 0;
     }
 }
 

@@ -51,6 +51,8 @@ static void SkillText__AddHit(SkillText *text, const SkillInfo *info, int level,
     for (int i = 0; i < ELEMENT_COUNT; i++) {
         SkillText__AddRange(text, element_names[i], hit.min[i], hit.max[i]);
     }
+    SkillText__AddPercent(text, "Steals life", hit.life_steal);
+    SkillText__AddPercent(text, "Steals mana", hit.mana_steal);
     SkillText__AddTime(text, "Stuns for", hit.stun);
     SkillText__AddTime(text, "Slows down for", hit.chill);
 }
@@ -142,6 +144,16 @@ SkillText SkillText_Describe(const Skills *skills, int index, int points, const 
         SkillText__AddBonuses(&result, info, level);
         return result;
     }
+    if (info->id == SKILL_SKELETON_MASTERY) {
+        SkillText__Add(&result, "Life of skeletons: +%d", info->parameters[0] * level);
+        SkillText__Add(&result, "Damage of skeletons: +%d", info->parameters[1] * level);
+    } else if (info->id == SKILL_GOLEM_MASTERY) {
+        SkillText__AddPercent(&result, "Life of golems", info->parameters[0] * level);
+    } else if (info->id == SKILL_CLEANSING) {
+        SkillText__Add(&result, "Nothing to cleanse yet"); // Nobody poisons or curses the hero
+    } else if (info->id == SKILL_SUMMON_RESIST) {
+        SkillText__AddPercent(&result, "Resistance of allies", Skills_GetPart(info, 1, level));
+    }
     if (info->kind == SKILL_KIND_PASSIVE || info->kind == SKILL_KIND_AURA || info->kind == SKILL_KIND_BUFF) {
         SkillText__AddBonuses(&result, info, level);
     } else {
@@ -152,6 +164,9 @@ SkillText SkillText_Describe(const Skills *skills, int index, int points, const 
         }
         if (blows > 1) {
             SkillText__Add(&result, "Blows: %d", blows);
+        }
+        if (Skills_GetTargetCount(info, level) > 1) {
+            SkillText__Add(&result, "Targets: %d", Skills_GetTargetCount(info, level));
         }
         SkillText__AddHit(&result, info, level, hero, bonuses);
     }

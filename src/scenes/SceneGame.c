@@ -3,6 +3,7 @@
 #include "../common/Chests.h"
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
+#include "../common/Flight.h"
 #include "../common/Globals.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
@@ -58,6 +59,19 @@
 #define MISSILE_LIGHT   140
 #define PLATE_HEIGHT    17
 #define GOLD_CODE       "gld"
+#define DASH_RANGE      25 // Subtiles
+#define DASH_STEP       0.25
+#define CHARGE_SPEED    28 // Subtiles per second
+#define LEAP_SPEED      26
+#define WHIRL_SPEED     13
+#define WHIRL_PAUSE     160 // Milliseconds between two blows
+#define WHIRL_TURN      40.0
+#define LANDING_RADIUS  2.5
+#define LANDING_STUN    400
+#define SEARCH_RADIUS   3
+#define POTION_LEVELS   12 // Better potions come with every step of this many levels
+#define TELEPORT_SOUND  "ESOUND_SORCERESS_TELEPORT"
+#define SEARCH_SOUND    "ESOUND_BARBARIAN_FINDOBJECT"
 #define HIT_RANGE       2.6
 #define HIDDEN_ROLLS    2 // How often a body or a hiding place may have something
 #define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
@@ -180,11 +194,18 @@ typedef struct SceneGame {
     Lights        *lights;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
-    enum PortalEnd found_portal;                  // Below the mouse
-    enum PortalEnd wanted_portal;                 // The hero is walking to
-    int            found_warp;                    // The way to another area below the mouse, or NO_WARP
-    int            wanted_warp;                   // The hero is walking to, or NO_WARP
-    int            stones;                        // How many of the Cairn Stones were touched in the right order
+    enum PortalEnd found_portal;  // Below the mouse
+    enum PortalEnd wanted_portal; // The hero is walking to
+    int            found_warp;    // The way to another area below the mouse, or NO_WARP
+    int            wanted_warp;   // The hero is walking to, or NO_WARP
+    int            stones;        // How many of the Cairn Stones were touched in the right order
+    HeroShape      shape;         // The hero looks like that
+    bool           dashing;       // On the way to another place, faster than walking
+    double         dash_x;        // Where it ends
+    double         dash_y;
+    double         dash_speed;
+    double         dash_time; // Until the next blow on the way, in milliseconds
+    Hit            dash_hit;
     int            pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
     bool           in_pass; // The hero was there at the last update, so it was not entered just now
     GamePanels    *panels;
@@ -429,7 +450,8 @@ static void Game__RecallWaypoint(const SceneGame *scene) {
 
 // Those who fight for the hero come along
 static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
-    Monsters *old = scene->monsters;
+    scene->dashing = false;
+    Monsters *old  = scene->monsters;
     Game__UseArea(scene, id);
     Game__SetHeroPosition(scene, place);
     Monsters_MoveAllies(old, scene->monsters, place);
@@ -1443,12 +1465,21 @@ static void Game__UpdatePass(SceneGame *scene) {
 
 // Loads other images after the equipment was changed
 static void Game__UpdateLook(SceneGame *scene) {
-    const HeroLook look = GamePanels_GetLook(scene->panels);
-    if (memcmp(&look, &scene->look, sizeof(look)) == 0) {
+    static const char *const shapes[] = {[HERO_SHAPE_WOLF] = "40", [HERO_SHAPE_BEAR] = "TG"};
+    const HeroLook           look     = GamePanels_GetLook(scene->panels);
+    const HeroShape          shape    = Skills_GetShape(GamePanels_GetSkills(scene->panels));
+    if (memcmp(&look, &scene->look, sizeof(look)) == 0 && shape == scene->shape) {
         return;
     }
     scene->look     = look;
-    Character *hero = Character_CreateHero(current_hero.hero_class, &look, PALETTE_ACT_1);
+    scene->shape    = shape;
+    Character *hero = NULL;
+    if (shape == HERO_SHAPE_HUMAN) {
+        hero = Character_CreateHero(current_hero.hero_class, &look, PALETTE_ACT_1);
+    } else {
+        const HeroLook fur = Character_PickLook(shapes[shape], CHARACTER_NO_WEAPON, 0);
+        hero               = Character_CreateMonster(shapes[shape], &fur, PALETTE_ACT_1);
+    }
     if (hero != NULL) {
         Character_CopyState(hero, scene->hero);
         Character_Destroy(&scene->hero);
@@ -1599,10 +1630,16 @@ static void Game__GetAim(const SceneGame *scene, double *x, double *y) {
     *y -= scene->walker.y;
 }
 
+static bool Game__IsKickSkill(int id) {
+    return id == SKILL_DRAGON_TALON || id == SKILL_DRAGON_TAIL || id == SKILL_DRAGON_FLIGHT;
+}
+
 static CharacterMode Game__GetAttackMode(const SceneGame *scene, const SkillInfo *info) {
     CharacterMode result = CHARACTER_MODE_ATTACK;
-    if (info != NULL && info->id == SKILL_DRAGON_TALON) {
+    if (info != NULL && Game__IsKickSkill(info->id)) {
         result = CHARACTER_MODE_KICK;
+    } else if (info != NULL && info->kind == SKILL_KIND_MOVE && info->id != SKILL_TELEPORT) {
+        result = CHARACTER_MODE_ATTACK;
     } else if (info != NULL && info->kind == SKILL_KIND_THROW) {
         result = CHARACTER_MODE_THROW;
     } else if (info != NULL && info->kind != SKILL_KIND_STRIKE && info->kind != SKILL_KIND_SHOT) {
@@ -1621,8 +1658,7 @@ static void Game__PlayNoise(const SceneGame *scene, const char *handle) {
 }
 
 static bool Game__IsKick(const SceneGame *scene) {
-    return scene->skill != NO_SKILL &&
-           GamePanels_GetSkills(scene->panels)->infos[scene->skill].id == SKILL_DRAGON_TALON;
+    return scene->skill != NO_SKILL && Game__IsKickSkill(GamePanels_GetSkills(scene->panels)->infos[scene->skill].id);
 }
 
 static void Game__StartAttack(SceneGame *scene, bool shooting) {
@@ -1665,7 +1701,7 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
 }
 
 // Returns who was hit, or NOBODY
-static int Game__Strike(SceneGame *scene, const Hit *hit, int count) {
+static int Game__Strike(SceneGame *scene, const Hit *hit, int count, int targets) {
     double x;
     double y;
     Game__GetAim(scene, &x, &y);
@@ -1690,7 +1726,20 @@ static int Game__Strike(SceneGame *scene, const Hit *hit, int count) {
     for (int i = 0; i < count && Monsters_IsAlive(scene->monsters, target); i++) {
         damage += Monsters_Hit(scene->monsters, target, hit);
     }
-    GamePanels_Steal(scene->panels, damage);
+    int others = targets - 1; // The next ones in reach
+    for (int i = 0; i < (int)Monsters_GetCount(scene->monsters) && others > 0; i++) {
+        Monsters_GetPosition(scene->monsters, i, &x, &y);
+        if (i == target || !Monsters_IsAlive(scene->monsters, i) ||
+            hypot(x - scene->walker.x, y - scene->walker.y) > HIT_RANGE + 1) {
+            continue;
+        }
+        others--;
+        damage += Monsters_Hit(scene->monsters, i, hit);
+        if (!Monsters_IsAlive(scene->monsters, i)) {
+            Game__OnKill(scene, i);
+        }
+    }
+    GamePanels_Steal(scene->panels, damage, hit);
     if (damage > 0) {
         // Feet are no weapons
         const ItemKind *weapon = Game__IsKick(scene) ? NULL : GamePanels_GetWeapon(scene->panels);
@@ -1707,6 +1756,178 @@ static int Game__Strike(SceneGame *scene, const Hit *hit, int count) {
         Game__OnKill(scene, target);
     }
     return damage > 0 ? target : NOBODY;
+}
+
+// Blows of other kinds release what the martial arts have stored
+static void Game__FinishArts(SceneGame *scene, const SkillCast *cast, const Fighter *hero, int target) {
+    const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
+    if (target != NOBODY) {
+        SkillEffects_Finish(cast, GamePanels_GetSkills(scene->panels), hero, &bonuses, target);
+        GamePanels_ClearStored(scene->panels);
+    }
+}
+
+static void Game__BlowWithSkill(SceneGame *scene, SkillCast *cast, const Fighter *hero) {
+    const bool art = Skills_IsMartialArt(cast->info->id);
+    if (!art) {
+        Skills_AddStored(GamePanels_GetSkills(scene->panels), &cast->hit);
+    }
+    const int target = Game__Strike(scene, &cast->hit, Skills_GetStrikeCount(cast->info, cast->level),
+                                    Skills_GetTargetCount(cast->info, cast->level));
+    if (target == NOBODY) {
+        return;
+    }
+    SkillEffects_FollowBlow(cast, target);
+    GamePanels_BuildUp(scene->panels, scene->skill);
+    if (!art) {
+        Game__FinishArts(scene, cast, hero, target);
+    }
+}
+
+// Finds the last free place on the way to a target. Those who jump only care about walls.
+static void Game__FindLanding(const SceneGame *scene, const SkillCast *cast, double range, bool jumps, double *x,
+                              double *y) {
+    const PathGrid grid  = LevelMap_GetCollision(scene->map);
+    const PathGrid cover = LevelMap_GetCover(scene->map);
+    const double   way   = hypot(cast->target_x - cast->x, cast->target_y - cast->y);
+    Flight         flight =
+        Flight_Start(cast->x, cast->y, cast->target_x - cast->x, cast->target_y - cast->y, SDL_min(way, range));
+    *x = cast->x;
+    *y = cast->y;
+    while (Flight_Move(&flight, jumps ? &cover : &grid, DASH_STEP)) {
+        if (!PathFinder_IsBlocked(&grid, (int)floor(flight.x), (int)floor(flight.y)) &&
+            LevelMap_GetLevelAt(scene->map, flight.x, flight.y) != LEVEL_ID_ACT_1_TOWN) {
+            *x = flight.x;
+            *y = flight.y;
+        }
+    }
+}
+
+// Returns false if the hero cannot go there
+static bool Game__MoveWithSkill(SceneGame *scene, const SkillCast *cast) {
+    const SkillInfo *info  = cast->info;
+    const PathGrid   grid  = LevelMap_GetCollision(scene->map);
+    const PathPoint  cell  = {(int)floor(cast->target_x), (int)floor(cast->target_y)};
+    double           range = DASH_RANGE;
+    if (info->id == SKILL_TELEPORT || info->id == SKILL_DRAGON_FLIGHT) {
+        PathPoint place = cell;
+        for (int i = 0; i < 9 && PathFinder_IsBlocked(&grid, place.x, place.y); i++) {
+            place = (PathPoint){cell.x + (i % 3) - 1, cell.y + (i / 3) - 1};
+        }
+        if (PathFinder_IsBlocked(&grid, place.x, place.y) ||
+            LevelMap_GetLevelAt(scene->map, place.x, place.y) == LEVEL_ID_ACT_1_TOWN) {
+            GamePanels_ShowMessage(scene->panels, "You cannot go there");
+            return false;
+        }
+        Walker_Stop(&scene->walker);
+        scene->walker.x = place.x + 0.5;
+        scene->walker.y = place.y + 0.5;
+        Game__PlayNoise(scene, TELEPORT_SOUND);
+        if (info->id == SKILL_DRAGON_FLIGHT) {
+            SkillCast kick = *cast;
+            Game__BlowWithSkill(scene, &kick, &cast->hit.fighter);
+        }
+        return true;
+    }
+    const bool leaps = info->id == SKILL_LEAP || info->id == SKILL_LEAP_ATTACK;
+    if (leaps) {
+        range = Skills_GetPart(info, 1, cast->level);
+    }
+    Game__FindLanding(scene, cast, range, leaps, &scene->dash_x, &scene->dash_y);
+    scene->dashing    = true;
+    scene->dash_hit   = cast->hit;
+    scene->dash_time  = 0;
+    scene->dash_speed = info->id == SKILL_WHIRLWIND ? WHIRL_SPEED : (leaps ? LEAP_SPEED : CHARGE_SPEED);
+    if (info->id == SKILL_CHARGE) {
+        Character_SetMode(scene->hero, CHARACTER_MODE_RUN);
+    }
+    return true;
+}
+
+static void Game__LandHero(SceneGame *scene) {
+    const Skills    *skills = GamePanels_GetSkills(scene->panels);
+    const SkillInfo *info   = &skills->infos[scene->skill];
+    const Circle     circle = {scene->walker.x, scene->walker.y, LANDING_RADIUS};
+    scene->dashing          = false;
+    if (info->id == SKILL_LEAP) { // Throws everybody back
+        const Hit shove = {.min  = {[ELEMENT_PHYSICAL] = 1},
+                           .max  = {[ELEMENT_PHYSICAL] = 1},
+                           .push = info->parameters[2] / 2.0,
+                           .stun = LANDING_STUN};
+        Monsters_HitAll(scene->monsters, circle, NOBODY, &shove, Game__OnKill, scene);
+    } else if (info->id == SKILL_LEAP_ATTACK) {
+        Monsters_HitAll(scene->monsters, circle, NOBODY, &scene->dash_hit, Game__OnKill, scene);
+    } else if (info->id == SKILL_CHARGE) {
+        Game__Strike(scene, &scene->dash_hit, 1, 1);
+    }
+    scene->busy      = false;
+    scene->attacking = false;
+    GamePanels_SetGuard(scene->panels, 0);
+    if (!scene->mouse_was_down && !scene->casting) {
+        scene->victim = NOBODY;
+    }
+}
+
+// Leaps, charges and whirlwinds are faster than walking and cannot be stopped
+static void Game__UpdateDash(SceneGame *scene, uint64_t delta) {
+    const double x       = scene->dash_x - scene->walker.x;
+    const double y       = scene->dash_y - scene->walker.y;
+    const double left    = hypot(x, y);
+    const double step    = scene->dash_speed * (double)delta / 1000.0;
+    const bool   whirls  = GamePanels_GetSkills(scene->panels)->infos[scene->skill].id == SKILL_WHIRLWIND;
+    scene->busy          = true;
+    scene->dash_time    -= (double)delta;
+    if (whirls) {
+        const double angle = SDL_GetTicks() / WHIRL_TURN;
+        Character_LookAt(scene->hero, cos(angle), sin(angle));
+        if (Character_IsFinished(scene->hero)) {
+            Character_Play(scene->hero, CHARACTER_MODE_ATTACK);
+        }
+        if (scene->dash_time <= 0) {
+            const Circle circle = {scene->walker.x, scene->walker.y, LANDING_RADIUS};
+            scene->dash_time    = WHIRL_PAUSE;
+            Monsters_HitAll(scene->monsters, circle, NOBODY, &scene->dash_hit, Game__OnKill, scene);
+        }
+    }
+    if (left <= step || left <= 0) {
+        Game__LandHero(scene);
+        return;
+    }
+    scene->walker.x += x / left * step;
+    scene->walker.y += y / left * step;
+}
+
+// Barbarians find something useful in every corpse
+static bool Game__SearchCorpse(SceneGame *scene, const SkillCast *cast) {
+    const SkillInfo *info   = cast->info;
+    const Circle     circle = {cast->target_x, cast->target_y, SEARCH_RADIUS};
+    const int        corpse = Monsters_TakeCorpse(scene->monsters, circle);
+    double           x;
+    double           y;
+    if (corpse == NOBODY) {
+        return false;
+    }
+    Game__PlayNoise(scene, SEARCH_SOUND);
+    Monsters_GetPosition(scene->monsters, corpse, &x, &y);
+    if ((int)Combat_Random(&scene->random, 100) >= Skills_GetPart(info, 1, cast->level)) {
+        return true;
+    }
+    const int level = Monsters_GetLevel(scene->monsters, corpse);
+    if (info->id == SKILL_FIND_ITEM) {
+        Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, corpse), level, x, y);
+        return true;
+    }
+    char      code[4] = "rvs";
+    const int roll    = (int)Combat_Random(&scene->random, 100);
+    if (roll >= info->parameters[3]) {
+        const char kind = roll < info->parameters[3] + info->parameters[2] ? 'm' : 'h';
+        snprintf(code, sizeof(code), "%cp%c", kind, (char)('1' + SDL_clamp(level / POTION_LEVELS, 0, 4)));
+    }
+    const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), code);
+    if (kind != NULL) {
+        Loot_Drop(scene->loot, kind, &(HeroItem){0}, x, y);
+    }
+    return true;
 }
 
 // The moment in which a skill works
@@ -1751,13 +1972,15 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     cast.target_x = scene->walker.x + x;
     cast.target_y = scene->walker.y + y;
     if (info->kind == SKILL_KIND_STRIKE) {
-        const int target = Game__Strike(scene, &cast.hit, Skills_GetStrikeCount(info, level));
-        if (target != NOBODY) {
-            SkillEffects_FollowBlow(&cast, target);
+        Game__BlowWithSkill(scene, &cast, hero);
+    } else if (info->kind == SKILL_KIND_MOVE) {
+        if (!Game__MoveWithSkill(scene, &cast)) {
+            return;
         }
     } else if (info->kind == SKILL_KIND_BUFF) {
         GamePanels_StartBuff(scene->panels, scene->skill);
-    } else if (!SkillEffects_Cast(&cast)) {
+    } else if (info->id == SKILL_FIND_POTION || info->id == SKILL_FIND_ITEM ? !Game__SearchCorpse(scene, &cast)
+                                                                            : !SkillEffects_Cast(&cast)) {
         GamePanels_ShowMessage(scene->panels, info->kind == SKILL_KIND_CORPSE || info->kind == SKILL_KIND_SUMMON
                                                   ? "There is no corpse"
                                                   : "There is nobody to hit");
@@ -1776,7 +1999,15 @@ static void Game__FinishAttack(SceneGame *scene) {
     Hit hit = {.fighter = hero, .weapon = true, .critical = GamePanels_GetBonuses(scene->panels).critical};
     GamePanels_AddItemDamage(scene->panels, &hit);
     if (!scene->shooting) {
-        Game__Strike(scene, &hit, 1);
+        const SkillCast cast = {.x        = scene->walker.x,
+                                .y        = scene->walker.y,
+                                .missiles = scene->missiles,
+                                .monsters = scene->monsters,
+                                .random   = &scene->random,
+                                .on_kill  = Game__OnKill,
+                                .context  = scene};
+        Skills_AddStored(GamePanels_GetSkills(scene->panels), &hit);
+        Game__FinishArts(scene, &cast, &hero, Game__Strike(scene, &hit, 1, 1));
         return;
     }
     Hit             thrown;
@@ -1874,7 +2105,10 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
     }
     GamePanels_TakeDamage(scene->panels, damage);
     if (GamePanels_IsDead(scene->panels)) {
-        scene->dead      = true;
+        scene->dead    = true;
+        scene->dashing = false;
+        GamePanels_EndShape(scene->panels);
+        Game__UpdateLook(scene);
         scene->attacking = false;
         scene->following = false;
         scene->standing  = false;
@@ -2070,7 +2304,11 @@ void Game_Update(void *scene_ref, uint64_t delta) {
             Character_SetMode(scene->hero, CHARACTER_MODE_DEAD);
         }
     } else {
-        Game__UpdateFight(scene);
+        if (scene->dashing) {
+            Game__UpdateDash(scene, step);
+        } else {
+            Game__UpdateFight(scene);
+        }
         Game__UpdateVisit(scene);
         Game__UpdateWanted(scene);
         Game__UpdatePortal(scene, step);

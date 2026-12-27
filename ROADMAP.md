@@ -81,7 +81,7 @@ One act at a time, each with its town, areas, monsters, quests and boss.
 - [ ] Act III: Kurast, the jungle, Mephisto
 - [ ] Act IV: the Pandemonium Fortress, Diablo
 - [ ] Act V: Harrogath, Mount Arreat, Baal
-- [ ] The remaining skills of all seven classes
+- [x] The remaining skills of all seven classes
 
 **Done when** the whole story can be played with every class.
 

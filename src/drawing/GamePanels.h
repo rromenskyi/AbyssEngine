@@ -71,10 +71,10 @@ int                GamePanels_GetItemStat(const GamePanels *panels, ItemStat sta
 int                GamePanels_ReduceBlow(const GamePanels *panels, int damage); // Returns what is left
 int                GamePanels_ReduceFire(const GamePanels *panels, int damage);
 const MagicTables *GamePanels_GetMagic(const GamePanels *panels);
-void               GamePanels_WearWeapon(GamePanels *panels);      // After a blow that hit
-void               GamePanels_WearArmor(GamePanels *panels);       // After a blow of a monster
-void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit); // Fire, cold and lightning of the weapon
-void GamePanels_Steal(GamePanels *panels, double damage);          // Life and mana, after a blow
+void               GamePanels_WearWeapon(GamePanels *panels);             // After a blow that hit
+void               GamePanels_WearArmor(GamePanels *panels);              // After a blow of a monster
+void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit);        // Fire, cold and lightning of the weapon
+void GamePanels_Steal(GamePanels *panels, double damage, const Hit *hit); // Life and mana, after a blow
 
 // The skills of the hero, by index or NO_SKILL for the normal attack
 const Skills *GamePanels_GetSkills(const GamePanels *panels);
@@ -86,8 +86,11 @@ const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index);
 void        GamePanels_PayForSkill(GamePanels *panels, int index); // Takes the mana
 void        GamePanels_StartBuff(GamePanels *panels, int index);
 void        GamePanels_SetAllies(GamePanels *panels, int skill, int count); // Who fights for the hero, by index
-void        GamePanels_SetGuard(GamePanels *panels, int percent);           // Changes the defense during an attack
-void        GamePanels_LoseLife(GamePanels *panels, double amount);         // Never kills
+void        GamePanels_BuildUp(GamePanels *panels, int index);              // After a hit with a skill
+void        GamePanels_ClearStored(GamePanels *panels);                     // Of the martial arts
+void        GamePanels_EndShape(GamePanels *panels);
+void        GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
+void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
 
 // The list of waypoints. The one with the given number is known from then on.
 void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);

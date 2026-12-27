@@ -71,12 +71,13 @@ Not implemented: the Tamoe Highland leads no further, there is
 neither a tower nor a graveyard, and only two quests exist. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
 cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
-come from the game files. Rogues cannot be talked to. Nobody gambles, and the level at which they offer better items is
-our own choice. Animated tiles stand still. Items can be moved around, equipped, dropped,
+come from the game files. Rogues cannot be talked to. The level at which they
+offer better items is our own choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around, equipped, dropped,
 picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is no need for them,
 because what they are for does not exist yet. A town portal is gone when the game is left. Gold can be collected and
 spent, but not put into the stash. Affixes with an effect that does not exist yet are never used, and unique items tell
-how many of their properties do not work, like open wounds, crushing blows, poison and skills that start by themselves;
+how many of their properties do not work, like open wounds,
+crushing blows, poison and skills that start by themselves;
 the ones that work are in `src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have
 sockets is our own choice, and so are the wear of items, the cost of repairs and the size of lights. Items with charges
 cannot be recharged. Low and superior quality do not exist. Shops neither sell magic items nor take them back into
@@ -84,12 +85,15 @@ stock. What lies on the ground is gone when the game is left. The amount of gold
 number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
 open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,
 like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
-uniques. Poison works at once instead of over time. How many followers shamans have, how
+uniques. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
 in the tables. Skills, steps and the pain of the hero are silent. Death costs
-nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. About
-half of the skills are missing and cannot be learned, among them most summons, traps, shape shifting and martial arts.
-Skills other than missiles are silent. Buffs and auras are not shown on the hero, and auras only help the hero. The
+nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. All
+skills can be learned, but some are simpler than the original: Cleansing has nothing to do, Telekinesis does not pick
+anything up, an Iron Golem is not made of an item, Cold Mastery adds damage instead of lowering resistances, the walls
+of bone only distract monsters, and nobody needs two weapons for two blows. Auras, buffs and curses are silent, are not
+shown on the hero, and only help the hero. Numbers that the tables do not have are named at the top of
+`src/common/Skills.c`. The
 angles between missiles, the radius of rings, the speed at which mana comes back and what mana potions give are our own
 choice. What the automap has shown is forgotten when the game is left. The behavior of monsters, their numbers and the
 combat formulas in `src/common/Combat.c` are our own approximations. The message and menu buttons only say that they are

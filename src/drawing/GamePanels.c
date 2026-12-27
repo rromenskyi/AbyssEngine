@@ -929,11 +929,27 @@ int GamePanels_GetChosenSkill(const GamePanels *panels, bool right) {
     return right ? panels->skills.right : panels->skills.left;
 }
 
+static bool GamePanels__HasShield(const GamePanels *panels) {
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        if (item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->component == BODY_PART_SHIELD) {
+            return true;
+        }
+    }
+    return false;
+}
+
 const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
     const SkillInfo *info     = &panels->skills.infos[index];
     const char      *obstacle = Skills_GetWeaponObstacle(info, GamePanels__GetWeapon(panels));
+    if (obstacle == NULL) {
+        obstacle = Skills_GetShapeObstacle(&panels->skills, index);
+    }
     if (obstacle != NULL) {
         return obstacle;
+    }
+    if ((info->id == SKILL_SMITE || info->id == SKILL_HOLY_SHIELD) && !GamePanels__HasShield(panels)) {
+        return "This skill needs a shield";
     }
     if (panels->in_town && !info->in_town) {
         return "This skill cannot be used in the town";
@@ -966,6 +982,12 @@ void GamePanels_PayForSkill(GamePanels *panels, int index) {
 void GamePanels_StartBuff(GamePanels *panels, int index) { Skills_StartBuff(&panels->skills, index); }
 
 void GamePanels_SetAllies(GamePanels *panels, int skill, int count) { panels->skills.allies[skill] = count; }
+
+void GamePanels_BuildUp(GamePanels *panels, int index) { Skills_BuildUp(&panels->skills, index); }
+
+void GamePanels_ClearStored(GamePanels *panels) { Skills_ClearStored(&panels->skills); }
+
+void GamePanels_EndShape(GamePanels *panels) { Skills_EndShape(&panels->skills); }
 
 void GamePanels_SetGuard(GamePanels *panels, int percent) { panels->guard = percent; }
 
@@ -1118,6 +1140,9 @@ static bool GamePanels__IsForCrossbows(const char *quiver_type) { return strcmp(
 
 Shot GamePanels_GetShot(GamePanels *panels) {
     const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
+    if (Skills_GetShape(&panels->skills) != HERO_SHAPE_HUMAN) {
+        return SHOT_NONE;
+    }
     if (launcher == NULL) {
         return Inventory_FindThrown(&panels->inventory) == NO_ITEM ? SHOT_NONE : SHOT_THROW;
     }
@@ -1303,11 +1328,11 @@ void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit) {
     hit->chill = SDL_max(hit->chill, GamePanels_GetItemStat(panels, ITEM_STAT_COLD_TIME) * 1000 / TICKS_PER_SECOND);
 }
 
-void GamePanels_Steal(GamePanels *panels, double damage) {
-    const double life = damage * GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_STEAL) / 100;
-    const double mana = damage * GamePanels_GetItemStat(panels, ITEM_STAT_MANA_STEAL) / 100;
-    panels->life      = SDL_min(panels->life + life, GamePanels_GetMaxLife(panels));
-    panels->mana      = SDL_min(panels->mana + mana, GamePanels__GetMaxMana(panels));
+void GamePanels_Steal(GamePanels *panels, double damage, const Hit *hit) {
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    const int life = GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_STEAL) + bonuses.life_steal + hit->life_steal;
+    const int mana = GamePanels_GetItemStat(panels, ITEM_STAT_MANA_STEAL) + bonuses.mana_steal + hit->mana_steal;
+    GamePanels_Heal(panels, damage * life / 100, damage * mana / 100);
 }
 
 bool GamePanels_TakeMap(GamePanels *panels) {
