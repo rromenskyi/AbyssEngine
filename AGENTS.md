@@ -36,6 +36,8 @@ Working:
 - Skills of all seven classes: the skill tree, a skill point for each level, a skill for each mouse button, function keys
   and mana. The table in `src/common/Skills.c` lists the skills that work
 - The automap over the picture of the game, put together from the table and the images of the game files
+- The character panel, with five points for the attributes at each new level
+- A second weapon and shield to swap with
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
 - Smooth scaling of the finished 800x600 picture and sharpening (`Smoothing` and `Sharpness` in `abyss.ini`)
 - Texts and the cursor with all pixels of the window, if the user has an archive with outline fonts. `Screen.c` keeps
@@ -60,13 +62,13 @@ again in every new game. The other things that the object groups of a level ask 
 missing. Monsters come back with every new game and are never champions or random uniques. Monsters other than shamans,
 and thrown weapons, only hit from close by. How many followers shamans have, how often they cast and that raised
 monsters leave nothing is our own choice, as is the number of monsters for the density in the tables. Fights are silent
-except for shots, as is everything but music, speech and falling items. Death costs nothing, levels only give skill
-points, and stamina is always full. About half of the skills are missing and cannot be learned, among them all summons,
+except for shots, as is everything but music, speech and falling items. Death costs nothing, and stamina is always full.
+Nothing gives resistances yet. About half of the skills are missing and cannot be learned, among them all summons,
 traps, shape shifting and martial arts. Skills other than missiles are silent. Buffs and auras are not shown on the
 hero, and auras only help the hero. The angles between missiles, the radius of rings, the speed at which mana comes back
 and what mana potions give are our own choice. What the automap has shown is forgotten when the game is left. The
 behavior of monsters, their numbers and the combat formulas in `src/common/Combat.c` are our own approximations. The
-character, message and menu buttons only say that they are not implemented.
+message and menu buttons only say that they are not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
 and has to be written from observation. The numbers of the things on a map are not explained by the files either; the

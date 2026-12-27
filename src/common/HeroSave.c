@@ -42,7 +42,7 @@ static const char *const hero_class_names[HERO_CLASS_COUNT] = {
 
 static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = "hand", [ITEM_PLACE_BACKPACK] = "backpack",   [ITEM_PLACE_STASH] = "stash",
-    [ITEM_PLACE_BELT] = "belt", [ITEM_PLACE_EQUIPMENT] = "equipment",
+    [ITEM_PLACE_BELT] = "belt", [ITEM_PLACE_EQUIPMENT] = "equipment", [ITEM_PLACE_SECOND_SET] = "second",
 };
 
 static const char *const den_quest_names[DEN_QUEST_COUNT] = {
@@ -111,6 +111,9 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
     fprintf(file, "den=%s\nskillpoints=%d\n", den_quest_names[hero->den_quest], hero->skill_points);
+    fprintf(file, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0], hero->attributes[1],
+            hero->attributes[2], hero->attributes[3]);
+    fprintf(file, "secondset=%d\n", hero->second_set);
     fprintf(file, "skills=%d\n", hero->skill_count);
     for (int i = 0; i < hero->skill_count; i++) {
         fprintf(file, "skill=%d %d\n", hero->skills[i].id, hero->skills[i].level);
@@ -230,6 +233,23 @@ static bool HeroSave__ParseSkill(const char *text, HeroSave *hero) {
     return true;
 }
 
+// The points that are left come first
+static bool HeroSave__ParseAttributes(const char *value, HeroSave *hero) {
+    int numbers[HERO_ATTRIBUTE_COUNT + 1];
+    if (sscanf(value, "%d %d %d %d %d", &numbers[0], &numbers[1], &numbers[2], &numbers[3], &numbers[4]) !=
+        HERO_ATTRIBUTE_COUNT + 1) {
+        return false;
+    }
+    for (int i = 0; i <= HERO_ATTRIBUTE_COUNT; i++) {
+        if (numbers[i] < 0 || numbers[i] > HERO_ATTRIBUTE_MAX) {
+            return false;
+        }
+    }
+    hero->attribute_points = numbers[0];
+    memcpy(hero->attributes, &numbers[1], sizeof(hero->attributes));
+    return true;
+}
+
 static void HeroSave__ParseHotkey(const char *text, HeroSave *hero) {
     int key;
     int id;
@@ -252,8 +272,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
     hero->hero_class = HERO_CLASS_COUNT;
     hero->modified   = stat(path, &info) == 0 ? (int64_t)info.st_mtime : 0;
 
-    long saved_items  = 0;
-    long saved_skills = -1; // Older files have none
+    long saved_items    = 0;
+    long saved_skills   = -1; // Older files have none
+    bool has_attributes = false;
     char line[256];
     bool valid = fgets(line, sizeof(line), file) != NULL;
     if (valid) {
@@ -290,6 +311,11 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "skillpoints") == 0) {
             const long points  = strtol(value, NULL, 10);
             hero->skill_points = points < 0 ? 0 : (int)(points > HERO_SKILL_POINT_MAX ? HERO_SKILL_POINT_MAX : points);
+        } else if (strcmp(line, "attributes") == 0) {
+            valid          = HeroSave__ParseAttributes(value, hero);
+            has_attributes = true;
+        } else if (strcmp(line, "secondset") == 0) {
+            hero->second_set = strcmp(value, "1") == 0;
         } else if (strcmp(line, "skills") == 0) {
             saved_skills = strtol(value, NULL, 10);
         } else if (strcmp(line, "skill") == 0) {
@@ -316,6 +342,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
     valid = valid && saved_items == hero->item_count && (saved_skills < 0 || saved_skills == hero->skill_count);
     if (saved_skills < 0 && hero->level > 1) {
         hero->skill_points += hero->level - 1; // There were no points for new levels before there were skills
+    }
+    if (!has_attributes && hero->level > 1) {
+        hero->attribute_points = (hero->level - 1) * HERO_LEVEL_POINTS;
     }
     fclose(file);
 

@@ -35,7 +35,7 @@ The first complete piece of the game, from accepting a quest to its reward.
 
 Levels start to matter, and classes start to play differently.
 
-- [ ] Character panel with strength, dexterity, vitality and energy, and points to spend
+- [x] Character panel with strength, dexterity, vitality and energy, and points to spend
 - [x] Mana that is used up and comes back, and the potions for it
 - [ ] The same for stamina
 - [ ] Requirements of items

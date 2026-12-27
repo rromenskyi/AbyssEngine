@@ -2,19 +2,22 @@
 #include <string.h>
 
 static const int place_columns[ITEM_PLACE_COUNT] = {
-    [ITEM_PLACE_HAND]      = 1,
-    [ITEM_PLACE_BACKPACK]  = BACKPACK_COLUMNS,
-    [ITEM_PLACE_STASH]     = STASH_COLUMNS,
-    [ITEM_PLACE_BELT]      = BELT_COLUMNS,
-    [ITEM_PLACE_EQUIPMENT] = EQUIPMENT_SLOT_COUNT,
+    [ITEM_PLACE_HAND]       = 1,
+    [ITEM_PLACE_BACKPACK]   = BACKPACK_COLUMNS,
+    [ITEM_PLACE_STASH]      = STASH_COLUMNS,
+    [ITEM_PLACE_BELT]       = BELT_COLUMNS,
+    [ITEM_PLACE_EQUIPMENT]  = EQUIPMENT_SLOT_COUNT,
+    [ITEM_PLACE_SECOND_SET] = EQUIPMENT_SLOT_COUNT,
 };
 static const int place_rows[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = 1,           [ITEM_PLACE_BACKPACK] = BACKPACK_ROWS,
     [ITEM_PLACE_STASH] = STASH_ROWS, [ITEM_PLACE_BELT] = 1,
-    [ITEM_PLACE_EQUIPMENT] = 1,
+    [ITEM_PLACE_EQUIPMENT] = 1,      [ITEM_PLACE_SECOND_SET] = 1,
 };
 
 static bool Inventory__IsGrid(ItemPlace place) { return place == ITEM_PLACE_BACKPACK || place == ITEM_PLACE_STASH; }
+
+static bool Inventory__IsArm(int slot) { return slot == EQUIPMENT_SLOT_RIGHT_ARM || slot == EQUIPMENT_SLOT_LEFT_ARM; }
 
 static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y) {
     const int width  = Inventory__IsGrid(place) ? kind->width : 1;
@@ -25,7 +28,10 @@ static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y)
     if (place == ITEM_PLACE_BELT) {
         return kind->beltable && kind->width == 1 && kind->height == 1;
     }
-    return place != ITEM_PLACE_EQUIPMENT || (kind->slots & (1U << x)) != 0;
+    if (place == ITEM_PLACE_SECOND_SET && !Inventory__IsArm(x)) {
+        return false;
+    }
+    return Inventory__IsGrid(place) || place == ITEM_PLACE_HAND || (kind->slots & (1U << x)) != 0;
 }
 
 // TODO: Barbarians and assassins can use two weapons at once
@@ -50,9 +56,8 @@ static bool Inventory__IsInTheWay(const InventoryItem *item, const ItemKind *kin
     if (other->x == x) {
         return true;
     }
-    const bool both_arms = place == ITEM_PLACE_EQUIPMENT &&
-                           (x == EQUIPMENT_SLOT_RIGHT_ARM || x == EQUIPMENT_SLOT_LEFT_ARM) &&
-                           (other->x == EQUIPMENT_SLOT_RIGHT_ARM || other->x == EQUIPMENT_SLOT_LEFT_ARM);
+    const bool both_arms = (place == ITEM_PLACE_EQUIPMENT || place == ITEM_PLACE_SECOND_SET) && Inventory__IsArm(x) &&
+                           Inventory__IsArm(other->x);
     return both_arms && !Inventory__CanHoldBoth(item->kind, kind);
 }
 
@@ -227,6 +232,17 @@ bool Inventory_Equip(Inventory *inventory, int index) {
     }
     *inventory = copy;
     return true;
+}
+
+void Inventory_SwapSets(Inventory *inventory) {
+    for (int i = 0; i < inventory->count; i++) {
+        HeroItem *item = &inventory->items[i].saved;
+        if (item->place == ITEM_PLACE_SECOND_SET) {
+            item->place = ITEM_PLACE_EQUIPMENT;
+        } else if (item->place == ITEM_PLACE_EQUIPMENT && Inventory__IsArm(item->x)) {
+            item->place = ITEM_PLACE_SECOND_SET;
+        }
+    }
 }
 
 const ItemKind *Inventory_GetLauncher(const Inventory *inventory) {

@@ -126,6 +126,27 @@ int main(void) {
     assert(count_heroes() == 0);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
 
+    // Attributes, and heroes from before there were any
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].attribute_points == 0 && !heroes[0].second_set);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=4\n");
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].attribute_points == 3 * HERO_LEVEL_POINTS);
+    HeroSave changed                            = heroes[0];
+    changed.attribute_points                    = 2;
+    changed.attributes[HERO_ATTRIBUTE_VITALITY] = 13;
+    changed.second_set                          = true;
+    free(heroes);
+    assert(HeroSave_Save(&changed) == HERO_SAVE_OK);
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].attribute_points == 2 && heroes[0].second_set);
+    assert(heroes[0].attributes[HERO_ATTRIBUTE_VITALITY] == 13 && heroes[0].attributes[HERO_ATTRIBUTE_ENERGY] == 0);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=4\nattributes=1 2 -3 4 5\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
+
     // Invalid files are skipped
     write_file(TEST_DIRECTORY "/broken.hero", "garbage\n");
     write_file(TEST_DIRECTORY "/renamed.hero", "abyss-hero 1\nname=Other\nclass=Druid\nlevel=1\n");

@@ -20,7 +20,8 @@ struct Label {
     SDL_Color        color;
     const SharpFont *sharp_font; // NULL if there is none
     SDL_Texture     *sharp_texture;
-    float            sharp_scale; // The scale the texture was made for, zero if it was not tried yet
+    int              sharp_height; // In pixels of the game
+    float            sharp_scale;  // The scale the texture was made for, zero if it was not tried yet
 };
 
 void Label__UpdateOffsets(Label *Label);
@@ -201,8 +202,9 @@ static TextStyle Label__GetStyle(const Label *label) {
         }
     }
     if (count > 0) {
-        result.capital_height = (float)(bottom - top + 1);
-        result.baseline       = (float)(bottom + 1);
+        result.capital_height  = (float)(bottom - top + 1);
+        result.height         += (bottom - top + 1) / 2; // For the parts below the line
+        result.baseline        = (float)(bottom + 1);
         result.color =
             (SDL_Color){(uint8_t)(sums[0] / count), (uint8_t)(sums[1] / count), (uint8_t)(sums[2] / count), 0xFF};
     }
@@ -219,11 +221,12 @@ void Label_Draw(Label *label, int x, int y) {
         const TextStyle style = Label__GetStyle(label);
         label->sharp_texture  = SharpFont_Render(label->sharp_font, label->text, &style, scale);
         label->sharp_scale    = scale;
+        label->sharp_height   = style.height;
         Label__ApplyColor(label);
     }
     if (scale > 1 && label->sharp_texture != NULL) {
         const SDL_FRect area = {(float)(x + label->offset_x), (float)(y + label->offset_y), (float)label->width,
-                                (float)label->height};
+                                (float)label->sharp_height};
         Screen_DrawSharp(label->sharp_texture, NULL, &area);
         return;
     }

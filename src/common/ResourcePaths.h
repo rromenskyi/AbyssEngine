@@ -97,6 +97,9 @@
 #define PANEL_MINI_BUTTONS  "/data/global/ui/PANEL/minipanelbtn.dc6"
 #define PANEL_GOLD_BUTTON   "/data/global/ui/PANEL/goldcoinbtn.dc6"
 #define AUTO_MAP_IMAGES     "/data/global/ui/AUTOMAP/MaxiMap.dc6"
+#define PANEL_WEAPON_TABS   "/data/global/ui/PANEL/invchar6Tab.dc6"
+#define PANEL_STAT_POINTS   "/data/global/ui/PANEL/skillpoints.dc6"
+#define PANEL_NEW_POINTS    "/data/global/ui/PANEL/level.dc6"
 #define PANEL_SKILL_ICONS   "/data/global/ui/SPELLS/Skillicon.dc6"
 #define PANEL_CLASS_ICONS   "/data/global/ui/SPELLS/%sSkillicon.dc6"     // With two letters of the class
 #define PANEL_SKILL_TREE    "/data/global/ui/SPELLS/skltree_%c_back.dc6" // With a letter of the class

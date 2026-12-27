@@ -55,7 +55,7 @@
 #define PORTAL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_CAST"
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
-#define HELP_TEXT       "I: inventory. S: skills. Q: quests. Tab: map. R: run. 1-4: potions"
+#define HELP_TEXT       "I: inventory. C: character. S: skills. W: weapons. Q: quests. Tab: map"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 

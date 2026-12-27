@@ -92,6 +92,8 @@ bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y);
 // Returns false and changes nothing if that is not possible.
 bool Inventory_Equip(Inventory *inventory, int index);
 
+void Inventory_SwapSets(Inventory *inventory); // Takes the other weapon and shield into the hands
+
 // The weapon in use if it needs ammunition, or NULL
 const ItemKind *Inventory_GetLauncher(const Inventory *inventory);
 

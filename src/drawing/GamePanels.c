@@ -6,6 +6,7 @@
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
 #include "../managers/InputManager.h"
+#include "CharacterPanel.h"
 #include "Cursor.h"
 #include "Label.h"
 #include "QuestPanel.h"
@@ -50,6 +51,9 @@
 #define HEALING_SPEED           12 // Life per second
 #define MANA_SPEED              20
 #define MANA_TIME               120.0 // Seconds until all mana comes back by itself
+#define TABS_LEFT_X             416   // The images of the second weapon and shield
+#define TABS_RIGHT_X            647
+#define TABS_Y                  83
 #define EXPERIENCE_X            256
 #define EXPERIENCE_Y            560
 #define EXPERIENCE_WIDTH        120
@@ -65,6 +69,7 @@
 enum OpenPanel {
     PANEL_NONE,
     PANEL_QUESTS,
+    PANEL_CHARACTER,
     PANEL_SKILLS,
     PANEL_ONLY_INVENTORY,
     PANEL_STASH_AND_INVENTORY,
@@ -80,6 +85,13 @@ enum PanelButton {
     BUTTON_CLOSE_STASH,
     BUTTON_CLOSE_QUESTS,
     BUTTON_CLOSE_SKILLS,
+    BUTTON_CLOSE_CHARACTER,
+    BUTTON_NEW_STATS,
+    BUTTON_NEW_SKILLS,
+    BUTTON_FIRST_SET,
+    BUTTON_SECOND_SET,
+    BUTTON_FIRST_SHIELD,
+    BUTTON_SECOND_SHIELD,
     BUTTON_MINI_FIRST,
     BUTTON_MINI_CHARACTER = BUTTON_MINI_FIRST,
     BUTTON_MINI_INVENTORY,
@@ -100,21 +112,28 @@ typedef struct ButtonInfo {
 } ButtonInfo;
 
 static const ButtonInfo button_infos[BUTTON_COUNT] = {
-    [BUTTON_RUN]             = {{255, 571, 16, 20}, "Run/Walk",       0,  false},
-    [BUTTON_MENU]            = {{392, 561, 15, 24}, "Mini Panel",     0,  false},
-    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48}, "Left Skill",     0,  false},
-    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48}, "Right Skill",    0,  false},
-    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32}, "Close",          0,  false},
-    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32}, "Close",          0,  false},
-    [BUTTON_CLOSE_SKILLS]    = {{0, 0, 0, 0},       "Close",          0,  false}, // Its place depends on the page
-    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32}, "Close",          0,  false},
-    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20}, "Character",      0,  true },
-    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20}, "Inventory (I)",  2,  false},
-    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20}, "Skill Tree (S)", 4,  false},
-    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20}, "Automap (Tab)",  8,  false},
-    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20}, "Message Log",    10, true },
-    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20}, "Quest Log (Q)",  12, false},
-    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",      14, true },
+    [BUTTON_RUN]             = {{255, 571, 16, 20}, "Run/Walk",         0,  false},
+    [BUTTON_MENU]            = {{392, 561, 15, 24}, "Mini Panel",       0,  false},
+    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48}, "Left Skill",       0,  false},
+    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48}, "Right Skill",      0,  false},
+    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32}, "Close",            0,  false},
+    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32}, "Close",            0,  false},
+    [BUTTON_CLOSE_SKILLS]    = {{0, 0, 0, 0},       "Close",            0,  false}, // Its place depends on the page
+    [BUTTON_CLOSE_CHARACTER] = {{0, 0, 0, 0},       "Close",            0,  false}, // The panel knows its place
+    [BUTTON_NEW_STATS]       = {{206, 562, 30, 30}, "New Stats",        0,  false},
+    [BUTTON_NEW_SKILLS]      = {{563, 562, 30, 30}, "New Skill",        0,  false},
+    [BUTTON_FIRST_SET]       = {{417, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
+    [BUTTON_SECOND_SET]      = {{452, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
+    [BUTTON_FIRST_SHIELD]    = {{648, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
+    [BUTTON_SECOND_SHIELD]   = {{683, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
+    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32}, "Close",            0,  false},
+    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20}, "Character (C)",    0,  false},
+    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20}, "Inventory (I)",    2,  false},
+    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20}, "Skill Tree (S)",   4,  false},
+    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20}, "Automap (Tab)",    8,  false},
+    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20}, "Message Log",      10, true },
+    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20}, "Quest Log (Q)",    12, false},
+    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",        14, true },
 };
 
 static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = "Armor",
@@ -206,6 +225,11 @@ struct GamePanels {
     bool             belt_was_down[BELT_COLUMNS];
     Skills           skills;
     SkillPanel      *skill_panel;
+    CharacterPanel  *character_panel;
+    Sprite          *weapon_tabs;
+    Sprite          *point_buttons;
+    bool             character_key_was_down;
+    bool             swap_key_was_down;
     bool             skill_key_was_down;
     bool             hotkeys_were_down[HERO_HOTKEY_COUNT];
     Sprite          *class_icons;
@@ -337,6 +361,9 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->mini_sprite        = GamePanels__CreateSprite(PANEL_MINI, palette_name);
     result->mini_button_sprite = GamePanels__CreateSprite(PANEL_MINI_BUTTONS, palette_name);
     result->skill_sprite       = GamePanels__CreateSprite(PANEL_SKILL_ICONS, palette_name);
+    result->weapon_tabs        = GamePanels__CreateSprite(PANEL_WEAPON_TABS, palette_name);
+    result->point_buttons      = GamePanels__CreateSprite(PANEL_NEW_POINTS, palette_name);
+    result->character_panel    = CharacterPanel_Create(STASH_X, PANEL_Y, palette_name);
     result->gold_sprite        = GamePanels__CreateSprite(PANEL_GOLD_BUTTON, palette_name);
     result->gold_label         = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     for (int i = 0; i < 2; i++) {
@@ -352,7 +379,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
 
     result->hero_table = HeroTable_Create();
     result->item_table = ItemTable_Create();
-    result->stats      = HeroTable_GetStats(result->hero_table, hero->hero_class, hero->level);
+    result->stats      = HeroTable_GetStats(result->hero_table, hero);
     result->life       = result->stats.life;
 
     {
@@ -421,6 +448,9 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->message_label);
     QuestPanel_Destroy(&old->quests);
     SkillPanel_Destroy(&old->skill_panel);
+    CharacterPanel_Destroy(&old->character_panel);
+    Sprite_Destroy(&old->weapon_tabs);
+    Sprite_Destroy(&old->point_buttons);
     Sprite_Destroy(&old->class_icons);
     ItemTable_Destroy(&old->item_table);
     HeroTable_Destroy(&old->hero_table);
@@ -443,12 +473,26 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
         return panels->open > PANEL_ONLY_INVENTORY;
     case BUTTON_CLOSE_SKILLS:
         return panels->open == PANEL_SKILLS;
+    case BUTTON_CLOSE_CHARACTER:
+        return panels->open == PANEL_CHARACTER;
+    case BUTTON_NEW_STATS:
+        return panels->hero.attribute_points > 0;
+    case BUTTON_NEW_SKILLS:
+        return panels->hero.skill_points > 0;
+    case BUTTON_FIRST_SET:
+    case BUTTON_SECOND_SET:
+    case BUTTON_FIRST_SHIELD:
+    case BUTTON_SECOND_SHIELD:
+        return panels->open >= PANEL_ONLY_INVENTORY;
     default:
         return button < BUTTON_MINI_FIRST || panels->mini_open;
     }
 }
 
 static SDL_Rect GamePanels__GetButtonArea(const GamePanels *panels, enum PanelButton button) {
+    if (button == BUTTON_CLOSE_CHARACTER) {
+        return CharacterPanel_GetCloseArea(panels->character_panel);
+    }
     return button == BUTTON_CLOSE_SKILLS ? SkillPanel_GetCloseArea(panels->skill_panel, &panels->skills)
                                          : button_infos[button].bounds;
 }
@@ -472,12 +516,12 @@ bool GamePanels_IsMouseOver(const GamePanels *panels) {
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
            panels->open > PANEL_ONLY_INVENTORY ||
            ((panels->open == PANEL_ONLY_INVENTORY || panels->open == PANEL_SKILLS) && x >= INVENTORY_X) ||
-           (panels->open == PANEL_QUESTS && x < INVENTORY_X) ||
+           ((panels->open == PANEL_QUESTS || panels->open == PANEL_CHARACTER) && x < INVENTORY_X) ||
            (panels->mini_open && GamePanels__Contains(&mini, x, y));
 }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {
-    if (panels->open == PANEL_QUESTS) {
+    if (panels->open == PANEL_QUESTS || panels->open == PANEL_CHARACTER) {
         return (INVENTORY_X + SCREEN_WIDTH) / 2;
     }
     return panels->open == PANEL_ONLY_INVENTORY || panels->open == PANEL_SKILLS ? INVENTORY_X / 2 : SCREEN_WIDTH / 2;
@@ -548,6 +592,33 @@ static void GamePanels__ToggleQuests(GamePanels *panels) {
     panels->open = visible ? PANEL_NONE : PANEL_QUESTS;
 }
 
+static void GamePanels__ToggleCharacter(GamePanels *panels) {
+    const bool visible = panels->open == PANEL_CHARACTER;
+    GamePanels_Close(panels);
+    panels->open = visible ? PANEL_NONE : PANEL_CHARACTER;
+}
+
+static void GamePanels__SwapSets(GamePanels *panels) {
+    Inventory_SwapSets(&panels->inventory);
+    panels->hero.second_set = !panels->hero.second_set;
+    panels->changed         = true;
+}
+
+static void GamePanels__AddAttribute(GamePanels *panels, HeroAttribute attribute) {
+    HeroSave *hero = &panels->hero;
+    if (attribute == HERO_ATTRIBUTE_COUNT || hero->attribute_points <= 0 ||
+        hero->attributes[attribute] >= HERO_ATTRIBUTE_MAX) {
+        return;
+    }
+    const HeroStats old = panels->stats;
+    hero->attributes[attribute]++;
+    hero->attribute_points--;
+    panels->stats    = HeroTable_GetStats(panels->hero_table, hero);
+    panels->life    += panels->stats.life - old.life;
+    panels->mana    += panels->stats.mana - old.mana;
+    panels->changed  = true;
+}
+
 static void GamePanels__ToggleSkills(GamePanels *panels) {
     const bool visible = panels->open == PANEL_SKILLS;
     GamePanels_Close(panels);
@@ -615,11 +686,11 @@ bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
 Fighter GamePanels_GetFighter(const GamePanels *panels) {
     const HeroStats *stats  = &panels->stats;
-    Fighter          result = {.level         = panels->hero.level,
-                               .attack_rating = (stats->dexterity * 5) - 35 + stats->attack_bonus,
-                               .defense       = stats->dexterity / 4,
-                               .min_damage    = 1, // With bare hands
-                               .max_damage    = 2};
+    Fighter          result = {.level = panels->hero.level,
+                               .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
+                               .defense    = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4,
+                               .min_damage = 1, // With bare hands
+                               .max_damage = 2};
     bool             armed  = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
@@ -634,8 +705,8 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
         // A bow without arrows is no better than bare hands
         if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
             // TODO: Thrown weapons should hit from a distance
-            const int percent = 100 + (stats->strength * item->kind->strength_bonus / 100) +
-                                (stats->dexterity * item->kind->dexterity_bonus / 100);
+            const int percent = 100 + (stats->attributes[HERO_ATTRIBUTE_STRENGTH] * item->kind->strength_bonus / 100) +
+                                (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * item->kind->dexterity_bonus / 100);
             result.min_damage = item->kind->min_damage * percent / 100;
             result.max_damage = item->kind->max_damage * percent / 100;
         }
@@ -744,10 +815,12 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
     }
     if (hero->level != old) {
         char text[64];
-        panels->stats = HeroTable_GetStats(panels->hero_table, hero->hero_class, hero->level);
+        panels->stats = HeroTable_GetStats(panels->hero_table, hero);
         GamePanels_Revive(panels);
         hero->skill_points = SDL_min(hero->skill_points + hero->level - old, HERO_SKILL_POINT_MAX);
-        snprintf(text, sizeof(text), "Welcome to level %d! You got a skill point", hero->level);
+        hero->attribute_points =
+            SDL_min(hero->attribute_points + ((hero->level - old) * HERO_LEVEL_POINTS), HERO_ATTRIBUTE_MAX);
+        snprintf(text, sizeof(text), "Welcome to level %d!", hero->level);
         GamePanels__ShowMessage(panels, text);
         GamePanels__Save(panels);
     }
@@ -1099,8 +1172,21 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
     case BUTTON_MINI_QUESTS:
         GamePanels__ToggleQuests(panels);
         break;
+    case BUTTON_NEW_SKILLS:
     case BUTTON_MINI_SKILLS:
         GamePanels__ToggleSkills(panels);
+        break;
+    case BUTTON_NEW_STATS:
+    case BUTTON_MINI_CHARACTER:
+        GamePanels__ToggleCharacter(panels);
+        break;
+    case BUTTON_FIRST_SET:
+    case BUTTON_FIRST_SHIELD:
+    case BUTTON_SECOND_SET:
+    case BUTTON_SECOND_SHIELD:
+        if (panels->hero.second_set != (button == BUTTON_SECOND_SET || button == BUTTON_SECOND_SHIELD)) {
+            GamePanels__SwapSets(panels);
+        }
         break;
     case BUTTON_MINI_MAP:
         panels->map_used = true;
@@ -1234,6 +1320,19 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     }
     panels->skill_key_was_down = skill_key_down;
 
+    const bool character_key_down =
+        InputManager_IsKeyPressed(SDL_SCANCODE_C) || InputManager_IsKeyPressed(SDL_SCANCODE_A);
+    if (character_key_down && !panels->character_key_was_down) {
+        GamePanels__ToggleCharacter(panels);
+    }
+    panels->character_key_was_down = character_key_down;
+
+    const bool swap_key_down = InputManager_IsKeyPressed(SDL_SCANCODE_W);
+    if (swap_key_down && !panels->swap_key_was_down && !GamePanels_IsDead(panels)) {
+        GamePanels__SwapSets(panels);
+    }
+    panels->swap_key_was_down = swap_key_down;
+
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
     if (mouse_down && !panels->mouse_was_down && panels->choosing != BUTTON_NONE) {
         int      index;
@@ -1244,6 +1343,9 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         panels->choosing = BUTTON_NONE;
     } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
+        if (button == BUTTON_NONE && panels->open == PANEL_CHARACTER) {
+            GamePanels__AddAttribute(panels, CharacterPanel_FindButton(panels->character_panel, x, y));
+        }
         if (button == BUTTON_NONE && panels->open == PANEL_SKILLS) {
             panels->changed |= SkillPanel_Click(panels->skill_panel, &panels->skills, panels->hero.level,
                                                 &panels->hero.skill_points, x, y);
@@ -1391,6 +1493,12 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
                           button_infos[BUTTON_RUN].bounds.x, button_infos[BUTTON_RUN].bounds.y);
     GamePanels__DrawFrame(panels->menu_sprite, (panels->mini_open ? 2 : 0) + (pressed == BUTTON_MENU),
                           button_infos[BUTTON_MENU].bounds.x, button_infos[BUTTON_MENU].bounds.y);
+    for (enum PanelButton i = BUTTON_NEW_STATS; i <= BUTTON_NEW_SKILLS; i++) {
+        if (GamePanels__IsButtonVisible(panels, i)) {
+            GamePanels__DrawFrame(panels->point_buttons, pressed == i, button_infos[i].bounds.x,
+                                  button_infos[i].bounds.y);
+        }
+    }
     if (panels->mini_open) {
         GamePanels__DrawFrame(panels->mini_sprite, 0, MINI_X, MINI_Y);
         for (enum PanelButton i = BUTTON_MINI_FIRST; i < BUTTON_COUNT; i++) {
@@ -1430,8 +1538,8 @@ static void GamePanels__DrawLeftBorder(const GamePanels *panels, enum PanelButto
     Sprite_DrawMulti(panels->border_sprite, 0, 0, 0, 2, 1);
     GamePanels__DrawFrame(panels->border_sprite, 2, 0, 256);
     Sprite_DrawMulti(panels->border_sprite, 3, 0, 487, 2, 1);
-    GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == close), button_infos[close].bounds.x,
-                          button_infos[close].bounds.y);
+    const SDL_Rect area = GamePanels__GetButtonArea(panels, close);
+    GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == close), area.x, area.y);
 }
 
 static void GamePanels__DrawRightBorder(const GamePanels *panels) {
@@ -1439,6 +1547,48 @@ static void GamePanels__DrawRightBorder(const GamePanels *panels) {
     GamePanels__DrawFrame(panels->border_sprite, 7, 713, 256);
     GamePanels__DrawFrame(panels->border_sprite, 8, 544, 487);
     GamePanels__DrawFrame(panels->border_sprite, 9, INVENTORY_X - 1, 487);
+}
+
+static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
+    const Fighter hero   = GamePanels_GetFighter(panels);
+    DamageRange   result = {"Attack", hero.min_damage, hero.max_damage, hero.attack_rating};
+    if (index == NO_SKILL) {
+        return result;
+    }
+    const SkillInfo   *info    = &panels->skills.infos[index];
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    const Hit          hit     = Skills_GetHit(info, panels->skills.levels[index], &hero, &bonuses);
+    snprintf(result.skill, sizeof(result.skill), "%s", SkillPanel_GetName(info));
+    result.min           = hit.weapon ? hit.fighter.min_damage : 0;
+    result.max           = hit.weapon ? hit.fighter.max_damage : 0;
+    result.attack_rating = hit.weapon ? hit.fighter.attack_rating : 0;
+    for (int i = 0; i < ELEMENT_COUNT; i++) {
+        result.min += hit.min[i];
+        result.max += hit.max[i];
+    }
+    return result;
+}
+
+static CharacterView GamePanels__GetView(const GamePanels *panels) {
+    const HeroSave *hero   = &panels->hero;
+    CharacterView   result = {
+          .name       = hero->name,
+          .hero_class = hero->hero_class,
+          .level      = hero->level,
+          .experience = hero->experience,
+          .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
+          .points     = hero->attribute_points,
+          .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
+                         GamePanels__GetDamage(panels, panels->skills.right)},
+          .defense    = GamePanels_GetFighter(panels).defense,
+          .stamina    = panels->stats.stamina,
+          .life       = (int)ceil(panels->life),
+          .max_life   = GamePanels_GetMaxLife(panels),
+          .mana       = (int)panels->mana,
+          .max_mana   = GamePanels__GetMaxMana(panels)
+    };
+    memcpy(result.attributes, panels->stats.attributes, sizeof(result.attributes));
+    return result;
 }
 
 static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pressed) {
@@ -1450,6 +1600,12 @@ static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pres
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
         return;
     }
+    if (panels->open == PANEL_CHARACTER) {
+        const CharacterView view = GamePanels__GetView(panels);
+        CharacterPanel_Draw(panels->character_panel, &view, panels->point_buttons);
+        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_CHARACTER, pressed);
+        return;
+    }
     if (panels->open == PANEL_SKILLS) {
         const SDL_Rect close = SkillPanel_GetCloseArea(panels->skill_panel, &panels->skills);
         SkillPanel_Draw(panels->skill_panel, &panels->skills, panels->class_icons, panels->hero.level,
@@ -1459,6 +1615,10 @@ static void GamePanels__DrawOpenPanels(GamePanels *panels, enum PanelButton pres
         return;
     }
     Sprite_DrawMulti(panels->inventory_sprite, INVENTORY_FRAMES, INVENTORY_X, PANEL_Y, 2, 2);
+    if (panels->hero.second_set) {
+        GamePanels__DrawFrame(panels->weapon_tabs, 0, TABS_LEFT_X, TABS_Y);
+        GamePanels__DrawFrame(panels->weapon_tabs, 1, TABS_RIGHT_X, TABS_Y);
+    }
     GamePanels__DrawRightBorder(panels);
     GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == BUTTON_CLOSE_INVENTORY),
                           button_infos[BUTTON_CLOSE_INVENTORY].bounds.x, button_infos[BUTTON_CLOSE_INVENTORY].bounds.y);
@@ -1482,7 +1642,7 @@ static void GamePanels__DrawItems(GamePanels *panels) {
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         const ItemSpot       spot = {item->saved.place, item->saved.x, item->saved.y};
-        if (spot.place == ITEM_PLACE_HAND ||
+        if (spot.place == ITEM_PLACE_HAND || spot.place == ITEM_PLACE_SECOND_SET ||
             (spot.place == ITEM_PLACE_STASH && panels->open != PANEL_STASH_AND_INVENTORY) ||
             (spot.place != ITEM_PLACE_BELT && panels->open < PANEL_ONLY_INVENTORY)) {
             continue;

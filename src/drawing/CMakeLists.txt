@@ -2,6 +2,7 @@ target_sources(${PROJECT_NAME}
         PRIVATE
         Button.c Button.h
         Character.c Character.h
+        CharacterPanel.c CharacterPanel.h
         Cursor.c Cursor.h
         Dialog.c Dialog.h
         GamePanels.c GamePanels.h

@@ -39,21 +39,30 @@ void HeroTable_Destroy(HeroTable **table) {
     *table = NULL;
 }
 
-HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int level) {
-    const DataTable *stats  = table->stats;
-    const int        row    = DataTable_FindRowByText(stats, "class", HeroClass_GetName(hero_class));
-    const int        gained = level - 1;
-    // The gains per level are in fourths
-    return (HeroStats){
-        .life = DataTable_GetInt(stats, row, "vit") + DataTable_GetInt(stats, row, "hpadd") +
-                (gained * DataTable_GetInt(stats, row, "LifePerLevel") / 4),
-        .mana = DataTable_GetInt(stats, row, "int") + (gained * DataTable_GetInt(stats, row, "ManaPerLevel") / 4),
-        .stamina =
-            DataTable_GetInt(stats, row, "stamina") + (gained * DataTable_GetInt(stats, row, "StaminaPerLevel") / 4),
-        .strength     = DataTable_GetInt(stats, row, "str"),
-        .dexterity    = DataTable_GetInt(stats, row, "dex"),
-        .attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor"),
-    };
+// What a level or a point of an attribute adds, the table has it in fourths
+static int HeroTable__GetGain(const DataTable *stats, int row, const char *column, int count) {
+    return count * DataTable_GetInt(stats, row, column) / 4;
+}
+
+HeroStats HeroTable_GetStats(const HeroTable *table, const HeroSave *hero) {
+    static const char *const columns[HERO_ATTRIBUTE_COUNT] = {"str", "dex", "vit", "int"};
+    const DataTable         *stats                         = table->stats;
+    const int                row    = DataTable_FindRowByText(stats, "class", HeroClass_GetName(hero->hero_class));
+    const int                levels = hero->level - 1;
+    const int               *added  = hero->attributes;
+    HeroStats                result = {.attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor")};
+    for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
+        result.attributes[i] = DataTable_GetInt(stats, row, columns[i]) + added[i];
+    }
+    result.life = DataTable_GetInt(stats, row, "vit") + DataTable_GetInt(stats, row, "hpadd") +
+                  HeroTable__GetGain(stats, row, "LifePerLevel", levels) +
+                  HeroTable__GetGain(stats, row, "LifePerVitality", added[HERO_ATTRIBUTE_VITALITY]);
+    result.mana = DataTable_GetInt(stats, row, "int") + HeroTable__GetGain(stats, row, "ManaPerLevel", levels) +
+                  HeroTable__GetGain(stats, row, "ManaPerMagic", added[HERO_ATTRIBUTE_ENERGY]);
+    result.stamina = DataTable_GetInt(stats, row, "stamina") +
+                     HeroTable__GetGain(stats, row, "StaminaPerLevel", levels) +
+                     HeroTable__GetGain(stats, row, "StaminaPerVitality", added[HERO_ATTRIBUTE_VITALITY]);
+    return result;
 }
 
 int64_t HeroTable_GetNextLevel(const HeroTable *table, HeroClass hero_class, int level) {

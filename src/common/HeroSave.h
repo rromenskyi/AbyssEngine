@@ -10,6 +10,8 @@
 #define HERO_LEVEL_MAX       99
 #define HERO_ITEMS_MAX       128
 #define HERO_SKILL_POINT_MAX 255
+#define HERO_ATTRIBUTE_MAX   1000
+#define HERO_LEVEL_POINTS    5  // For the attributes
 #define HERO_SKILL_COUNT     30 // Of each class
 #define HERO_SKILL_LEVEL_MAX 20
 #define HERO_HOTKEY_COUNT    8
@@ -34,6 +36,7 @@ typedef enum ItemPlace {
     ITEM_PLACE_STASH,
     ITEM_PLACE_BELT,
     ITEM_PLACE_EQUIPMENT,
+    ITEM_PLACE_SECOND_SET, // The other weapon and shield, in the slots of the arms
     ITEM_PLACE_COUNT
 } ItemPlace;
 
@@ -44,6 +47,14 @@ typedef struct HeroItem {
     int       y;
     int       quantity;
 } HeroItem;
+
+typedef enum HeroAttribute {
+    HERO_ATTRIBUTE_STRENGTH,
+    HERO_ATTRIBUTE_DEXTERITY,
+    HERO_ATTRIBUTE_VITALITY,
+    HERO_ATTRIBUTE_ENERGY,
+    HERO_ATTRIBUTE_COUNT
+} HeroAttribute;
 
 // How far the hero got with the first quest
 typedef enum DenQuest {
@@ -67,7 +78,10 @@ typedef struct HeroSave {
     int64_t   experience;
     int       gold;
     DenQuest  den_quest;
-    int       skill_points; // Not spent yet
+    int       attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
+    int       attribute_points;                 // Not spent yet
+    bool      second_set;                       // The hero uses the second weapon and shield now
+    int       skill_points;                     // Not spent yet
     int       skill_count;
     HeroSkill skills[HERO_SKILL_COUNT]; // Those that were learned
     int       left_skill;               // Ids of the skills on the mouse buttons, zero is the normal attack

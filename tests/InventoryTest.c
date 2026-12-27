@@ -167,5 +167,21 @@ int main(void) {
     assert(hunter.count == 3 && Inventory_GetLauncher(&hunter) == NULL);
     assert(Inventory_FindAt(&hunter, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) == NO_ITEM ||
            Inventory_FindAt(&hunter, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0) == NO_ITEM);
+
+    // The other weapon and shield
+    static Inventory      swapped;
+    static const ItemKind cap = {.code = "cap", .width = 2, .height = 2, .slots = 1U << EQUIPMENT_SLOT_HEAD};
+    add(&swapped, &staff, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    add(&swapped, &cap, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_HEAD, 0);
+    Inventory_SwapSets(&swapped);
+    assert(swapped.items[0].saved.place == ITEM_PLACE_SECOND_SET);
+    assert(swapped.items[1].saved.place == ITEM_PLACE_EQUIPMENT); // Everybody has only one head
+    assert(Inventory_Equip(&swapped, add(&swapped, &sword, ITEM_PLACE_BACKPACK, 0, 0)) && swapped.count == 3);
+    assert(Inventory_Equip(&swapped, add(&swapped, &shield, ITEM_PLACE_BACKPACK, 0, 0)) && swapped.count == 4);
+    Inventory_SwapSets(&swapped);
+    const int back = Inventory_FindAt(&swapped, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0);
+    assert(back != NO_ITEM && swapped.items[back].kind == &staff);
+    assert(Inventory_FindAt(&swapped, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) == NO_ITEM);
+    assert(Inventory_FindAt(&swapped, ITEM_PLACE_SECOND_SET, EQUIPMENT_SLOT_LEFT_ARM, 0) != NO_ITEM);
     return 0;
 }
