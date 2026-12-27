@@ -24,6 +24,8 @@
 #define OBJECT_MARGIN    200 // How far the images of objects may reach to the side
 #define ALL_TILE_SETS    0xFFFFFFFFU
 #define OPEN_TILE_SETS   0x4003U // The floor, trees and stones of the wilderness
+#define FLOOR_TILE_SETS  0x0001U
+#define WAYPOINT_CENTER  3       // Of its layout, in tiles
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define DEN_MAIN_INDEX_1 5       // Special tiles at the entrance to the den
 #define DEN_MAIN_INDEX_2 6
@@ -469,7 +471,10 @@ static void LevelMap__PlaceOpenGround(LevelMap *map, const TileSource *source, c
             }
         }
     }
-    for (uint32_t i = 0; i < 3; i++) {
+    // No trees around a waypoint
+    const bool waypoint = wilderness->waypoint.x > piece->x && wilderness->waypoint.x < piece->x + piece->width &&
+                          wilderness->waypoint.y > piece->y && wilderness->waypoint.y < piece->y + piece->height;
+    for (uint32_t i = 0; !waypoint && i < 3; i++) {
         // Leave room for the parts around the trunk
         const uint32_t random = LevelMap__Hash(seed ^ ((uint32_t)((top * map->width) + left) * 31U) ^ (i << 24));
         const int      x      = 1 + (int)(random % (uint32_t)(piece->width - 2));
@@ -613,6 +618,32 @@ static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const Dat
     return true;
 }
 
+// Puts the stones of a waypoint on open ground, with the center at the given corner of tiles
+static void LevelMap__PlaceWaypoint(LevelMap *map, const TileSource *woods, int x, int y, uint32_t seed) {
+    const TileSource source = {woods->sets, FLOOR_TILE_SETS, woods->palette};
+    size_t           size;
+    uint8_t         *data   = FileManager_ReadFile(WAYPOINT_LAYOUT, &size);
+    DS1             *layout = DS1_Parse(data, size);
+    const int        left   = x - WAYPOINT_CENTER;
+    const int        top    = y - WAYPOINT_CENTER;
+    free(data);
+    if (layout == NULL) {
+        LOG_ERROR("Invalid map '%s'", WAYPOINT_LAYOUT);
+        return;
+    }
+    for (int i = 0; i < layout->width * layout->height; i++) {
+        const DS1Cell *floor = &layout->floors[0][i];
+        const int      index = ((top + (i / layout->width)) * map->width) + left + (i % layout->width);
+        // Grass is there already
+        if (floor->present && floor->sub_index != 0) {
+            map->missing += LevelMap__SetFloor(map, &source, index, floor->main_index, floor->sub_index,
+                                               LevelMap__Hash(seed + (uint32_t)index)) == NULL;
+        }
+    }
+    LevelMap__TakeObjects(map, layout, left, top, layout->width, layout->height);
+    DS1_Destroy(&layout);
+}
+
 static bool LevelMap__LoadPlains(LevelMap *map, const DataTable *levels, const DataTable *types,
                                  const DataTable *presets, const Palette *palette, uint32_t seed) {
     const int level = DataTable_FindRow(levels, "Id", LEVEL_ID_COLD_PLAINS);
@@ -633,6 +664,8 @@ static bool LevelMap__LoadPlains(LevelMap *map, const DataTable *levels, const D
     }
     map->start              = LevelMap_GetArrival(map);
     const TileSource source = {&map->wilderness_tiles, WOODS_TILE_SETS, palette};
+    LevelMap__PlaceWaypoint(map, &source, wilderness.waypoint.x - wilderness.left,
+                            wilderness.waypoint.y - wilderness.top, seed);
     LevelMap__PlaceWoods(map, &source, seed);
     return true;
 }

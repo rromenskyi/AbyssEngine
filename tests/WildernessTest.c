@@ -85,6 +85,14 @@ static void check(WildernessSide side, uint32_t seed, bool plains) {
     assert(!Wilderness_IsInPass(pass, pass->arrival.x + 0.5, pass->arrival.y + 0.5));
     assert(Wilderness_IsRoad(&w, pass->arrival.x, pass->arrival.y));
 
+    // The waypoint has a chunk of open ground for itself, away from the pass and the camp
+    if (plains) {
+        const int ground = map[w.waypoint.y - w.top][w.waypoint.x - w.left];
+        assert(w.pieces[ground - 1].preset == WILDERNESS_OPEN && !w.pieces[ground - 1].closed);
+        assert(Wilderness_IsRoad(&w, w.waypoint.x, w.waypoint.y));
+        assert(abs(w.waypoint.x - w.goal.x) + abs(w.waypoint.y - w.goal.y) >= WILDERNESS_CHUNK_SIZE);
+    }
+
     // The branch begins at the first road and leaves the map
     assert(plains ? w.branch_length == 0 : w.branch_length > 1);
     for (int i = 1; i < w.branch_length; i++) {

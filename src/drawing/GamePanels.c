@@ -13,6 +13,7 @@
 #include "QuestPanel.h"
 #include "SkillPanel.h"
 #include "Sprite.h"
+#include "WaypointPanel.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,7 +79,7 @@
 #define INVENTORY_FRAMES        4 // The first ones are for the smaller screen
 
 // One panel fits on each side of the screen. The stash and the shops need the inventory next to them.
-enum LeftPanel { LEFT_NONE, LEFT_QUESTS, LEFT_CHARACTER, LEFT_STASH, LEFT_SHOP };
+enum LeftPanel { LEFT_NONE, LEFT_QUESTS, LEFT_WAYPOINTS, LEFT_CHARACTER, LEFT_STASH, LEFT_SHOP };
 enum RightPanel { RIGHT_NONE, RIGHT_SKILLS, RIGHT_INVENTORY };
 
 enum PanelButton {
@@ -228,6 +229,9 @@ struct GamePanels {
     bool             key_was_down;
     bool             quest_key_was_down;
     QuestPanel      *quests;
+    WaypointPanel   *waypoints;
+    int              waypoint;        // Where the hero stands
+    int              chosen_waypoint; // To go to, or NO_WAYPOINT
     int              monsters_left;
     bool             right_was_down;
     bool             belt_was_down[BELT_COLUMNS];
@@ -547,17 +551,20 @@ const MagicTables *GamePanels_GetMagic(const GamePanels *panels) { return &panel
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     GamePanels *result = calloc(1, sizeof(GamePanels));
     FAIL_IF_NULL(result);
-    result->hero           = *hero;
-    result->palette_name   = palette_name;
-    result->armed          = BUTTON_NONE;
-    result->choosing       = BUTTON_NONE;
-    result->identifier     = NO_ITEM;
-    result->right_was_down = true;
-    result->random         = (uint32_t)time(NULL);
-    result->mouse_was_down = true;
-    result->key_was_down   = true;
-    result->monsters_left  = UNKNOWN_MONSTER_COUNT;
-    result->quests         = QuestPanel_Create(STASH_X, PANEL_Y, palette_name);
+    result->hero             = *hero;
+    result->palette_name     = palette_name;
+    result->armed            = BUTTON_NONE;
+    result->choosing         = BUTTON_NONE;
+    result->identifier       = NO_ITEM;
+    result->right_was_down   = true;
+    result->random           = (uint32_t)time(NULL);
+    result->mouse_was_down   = true;
+    result->key_was_down     = true;
+    result->monsters_left    = UNKNOWN_MONSTER_COUNT;
+    result->quests           = QuestPanel_Create(STASH_X, PANEL_Y, palette_name);
+    result->waypoints        = WaypointPanel_Create(STASH_X, PANEL_Y, palette_name);
+    result->chosen_waypoint  = NO_WAYPOINT;
+    result->hero.waypoints  |= 1; // The one of the town
 
     result->control_sprite     = GamePanels__CreateSprite(PANEL_CONTROL, palette_name);
     result->globe_sprite       = GamePanels__CreateSprite(PANEL_GLOBES, palette_name);
@@ -661,6 +668,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->hint_labels[1]);
     Label_Destroy(&old->message_label);
     QuestPanel_Destroy(&old->quests);
+    WaypointPanel_Destroy(&old->waypoints);
     SkillPanel_Destroy(&old->skill_panel);
     for (int i = 0; i < HINT_LINES; i++) {
         Label_Destroy(&old->lines[i]);
@@ -695,7 +703,7 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     case BUTTON_CLOSE_INVENTORY:
         return panels->right == RIGHT_INVENTORY;
     case BUTTON_CLOSE_QUESTS:
-        return panels->left == LEFT_QUESTS;
+        return panels->left == LEFT_QUESTS || panels->left == LEFT_WAYPOINTS;
     case BUTTON_CLOSE_STASH:
         return panels->left >= LEFT_STASH;
     case BUTTON_CLOSE_SKILLS:
@@ -757,6 +765,26 @@ int GamePanels_GetViewCenter(const GamePanels *panels) {
 void GamePanels_OpenStash(GamePanels *panels) {
     panels->left  = LEFT_STASH;
     panels->right = RIGHT_INVENTORY;
+}
+
+bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint) {
+    return waypoint >= 0 && (panels->hero.waypoints & (1U << waypoint)) != 0;
+}
+
+void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint) {
+    if (!GamePanels_KnowsWaypoint(panels, waypoint)) {
+        panels->hero.waypoints |= 1U << waypoint;
+        panels->changed         = true;
+        GamePanels__ShowMessage(panels, "You found a waypoint");
+    }
+    panels->waypoint = waypoint;
+    panels->left     = LEFT_WAYPOINTS;
+}
+
+int GamePanels_TakeWaypoint(GamePanels *panels) {
+    const int result        = panels->chosen_waypoint;
+    panels->chosen_waypoint = NO_WAYPOINT;
+    return result;
 }
 
 void GamePanels_ShowMessage(GamePanels *panels, const char *text) { GamePanels__ShowMessage(panels, text); }
@@ -1828,6 +1856,13 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         if (button == BUTTON_NONE && panels->left == LEFT_QUESTS) {
             QuestPanel_Click(panels->quests, x, y);
         }
+        if (button == BUTTON_NONE && panels->left == LEFT_WAYPOINTS) {
+            const int waypoint = WaypointPanel_FindAt(panels->waypoints, x, y);
+            if (waypoint != panels->waypoint && GamePanels_KnowsWaypoint(panels, waypoint)) {
+                panels->chosen_waypoint = waypoint;
+                GamePanels_Close(panels);
+            }
+        }
         if (button == BUTTON_NONE && !GamePanels__ClickShop(panels, x, y)) {
             GamePanels__ClickItem(panels, x, y);
         }
@@ -2081,6 +2116,12 @@ static CharacterView GamePanels__GetView(const GamePanels *panels) {
 static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton pressed) {
     if (panels->left == LEFT_QUESTS) {
         QuestPanel_Draw(panels->quests, &panels->hero, panels->monsters_left);
+        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
+    } else if (panels->left == LEFT_WAYPOINTS) {
+        int x;
+        int y;
+        InputManager_GetMousePosition(&x, &y);
+        WaypointPanel_Draw(panels->waypoints, panels->hero.waypoints, panels->waypoint, x, y);
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
     } else if (panels->left == LEFT_CHARACTER) {
         const CharacterView view = GamePanels__GetView(panels);

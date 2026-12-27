@@ -138,6 +138,7 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
     fprintf(file, "den=%s\nskillpoints=%d\n", den_quest_names[hero->den_quest], hero->skill_points);
+    fprintf(file, "waypoints=%u\n", hero->waypoints);
     fprintf(file, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0], hero->attributes[1],
             hero->attributes[2], hero->attributes[3]);
     fprintf(file, "secondset=%d\n", hero->second_set);
@@ -402,6 +403,8 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "attributes") == 0) {
             valid          = HeroSave__ParseAttributes(value, hero);
             has_attributes = true;
+        } else if (strcmp(line, "waypoints") == 0) {
+            hero->waypoints = (unsigned)strtoul(value, NULL, 10);
         } else if (strcmp(line, "secondset") == 0) {
             hero->second_set = strcmp(value, "1") == 0;
         } else if (strcmp(line, "skills") == 0) {

@@ -22,4 +22,5 @@ target_sources(${PROJECT_NAME}
         SkillPanel.c SkillPanel.h
         Sprite.c Sprite.h
         TextBox.c TextBox.h
+        WaypointPanel.c WaypointPanel.h
 )

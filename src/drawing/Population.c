@@ -11,13 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MIN_PAUSE      2000 // Milliseconds
-#define PAUSE_RANGE    5000
-#define STASH_TABLE_ID 267
-#define TORCH_TABLE_ID 37
-#define FIRE_TABLE_ID  39
-#define WANDER_RADIUS  4  // Subtiles
-#define WARP_DISTANCE  10 // No chests closer to the way to another level
+#define MIN_PAUSE         2000 // Milliseconds
+#define PAUSE_RANGE       5000
+#define STASH_TABLE_ID    267
+#define TORCH_TABLE_ID    37
+#define WAYPOINT_TABLE_ID 119
+#define FIRE_TABLE_ID     39
+#define WANDER_RADIUS     4  // Subtiles
+#define WARP_DISTANCE     10 // No chests closer to the way to another level
 
 typedef struct CharacterKind {
     int         act;
@@ -53,12 +54,12 @@ enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED
 static const char *object_mode_tokens[] = {"nu", "op", "on"};
 
 static const ObjectKind object_kinds[] = {
-    {1, 1,   37,             OBJECT_MODE_OPENED,  false, NULL   }, // Torch
-    {1, 2,   39,             OBJECT_MODE_OPENED,  false, NULL   }, // Bonfire
-    {1, 3,   35,             OBJECT_MODE_NEUTRAL, false, NULL   }, // Banners
-    {1, 4,   36,             OBJECT_MODE_NEUTRAL, false, NULL   }, //
-    {1, 52,  119,            OBJECT_MODE_OPENED,  true,  NULL   }, // Waypoint
-    {1, 102, STASH_TABLE_ID, OBJECT_MODE_NEUTRAL, false, "Stash"}, // Stash
+    {1, 1,   37,                OBJECT_MODE_OPENED,  false, NULL      }, // Torch
+    {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL      }, // Bonfire
+    {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL      }, // Banners
+    {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint"}, // Waypoint
+    {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash"   }, // Stash
 };
 
 typedef struct Entity {
@@ -76,6 +77,7 @@ typedef struct Entity {
     int              offset_y;
     bool             flat;
     bool             stash;
+    bool             waypoint;
     bool             light;
     bool             chest;
     bool             person; // Or an animal
@@ -182,6 +184,7 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
+    entity->waypoint  = kind->table_id == WAYPOINT_TABLE_ID;
     entity->light     = kind->table_id == TORCH_TABLE_ID || kind->table_id == FIRE_TABLE_ID;
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
@@ -191,6 +194,14 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     }
     if (entity->character == NULL) {
         return false;
+    }
+    // Only the one in the town works from the beginning
+    if (entity->waypoint && LevelMap_GetLevelId(map) != 0) {
+        Character *dark = Population__LoadObject(objects, row, OBJECT_MODE_NEUTRAL, palette_name);
+        if (dark != NULL) {
+            entity->open      = entity->character;
+            entity->character = dark;
+        }
     }
     Population__BlockObject(objects, row, kind->mode, entity->home, map);
     return true;
@@ -428,6 +439,22 @@ void Population_OpenChest(Population *population, int index) {
 int Population_GetLevel(const Population *population) { return population->level; }
 
 bool Population_IsLight(const Population *population, int index) { return population->entities[index].light; }
+
+int Population_FindWaypoint(const Population *population) {
+    for (int i = 0; i < (int)population->count; i++) {
+        if (population->entities[i].waypoint) {
+            return i;
+        }
+    }
+    return NOBODY;
+}
+
+void Population_LightWaypoint(Population *population, int index) {
+    Entity *entity = &population->entities[index];
+    if (entity->open != NULL) {
+        Population__ReplaceImages(entity, &entity->open);
+    }
+}
 
 bool Population_IsStash(const Population *population, int index) { return population->entities[index].stash; }
 

@@ -421,6 +421,7 @@ void Wilderness_GeneratePlains(Wilderness *wilderness, WildernessSide side, uint
     const PathPoint outside = {(column * CHUNK) + (CHUNK / 2) + (out.x * (CHUNK + (CHUNK / 2))),
                                (row * CHUNK) + (CHUNK / 2) + (out.y * (CHUNK + (CHUNK / 2)))};
     Wilderness__PlaceGoal(&generator, WILDERNESS_CAMP, CAMP_FILES, outside, column - out.x, row - out.y);
+    wilderness->waypoint = wilderness->road[(wilderness->road_length + 1) / 2];
     Wilderness__PlaceFeatures(&generator);
     wilderness->left   = -CHUNK;
     wilderness->top    = -CHUNK;

@@ -106,6 +106,7 @@ typedef struct HeroSave {
     int64_t   experience;
     int       gold;
     DenQuest  den_quest;
+    unsigned  waypoints; // One bit for each that was found, by their numbers in the table of levels
     int       attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
     int       attribute_points;                 // Not spent yet
     bool      second_set;                       // The hero uses the second weapon and shield now

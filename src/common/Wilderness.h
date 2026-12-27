@@ -48,8 +48,9 @@ typedef struct Wilderness {
     PathPoint       branch[WILDERNESS_MAX_ROAD]; // Another road, it connects the pass with the first one
     int             branch_length;
     WildernessPass  pass;
-    PathPoint       goal; // The center of what the road leads to, in tiles
-    int             left; // Bounds of everything, with a margin for the woods around it
+    PathPoint       waypoint; // In the middle of the road of the Cold Plains, in tiles
+    PathPoint       goal;     // The center of what the road leads to, in tiles
+    int             left;     // Bounds of everything, with a margin for the woods around it
     int             top;
     int             right;
     int             bottom;

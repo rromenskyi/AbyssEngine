@@ -6,6 +6,7 @@
 #include "../common/ItemMagic.h"
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
+#include "WaypointPanel.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 
@@ -80,5 +81,10 @@ void        GamePanels_PayForSkill(GamePanels *panels, int index); // Takes the 
 void        GamePanels_StartBuff(GamePanels *panels, int index);
 void        GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
 void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
+
+// The list of waypoints. The one with the given number is known from then on.
+void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);
+bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint);
+int  GamePanels_TakeWaypoint(GamePanels *panels); // The one that was chosen just now, or NO_WAYPOINT
 
 #endif // ABYSS_GAME_PANELS_H

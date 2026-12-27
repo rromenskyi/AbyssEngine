@@ -63,6 +63,7 @@
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
 #define PORTAL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_CAST"
+#define WAYPOINT_SOUND  "ESOUND_OBJECT_WAYPOINT_OPEN"
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
 #define HELP_TEXT       "I: items. C: hero. S: skills. W: weapons. Q: quests. Tab: map. Esc: menu"
@@ -78,16 +79,18 @@ typedef struct AreaInfo {
     const char *unique;   // A monster everybody finds there, or NULL
     bool        has_home; // It lives where the road ends
     bool        dark;
-    enum AreaId warp; // The area behind the entrance that can be clicked
-    enum AreaId pass; // The area behind the edge of the map
+    enum AreaId warp;     // The area behind the entrance that can be clicked
+    enum AreaId pass;     // The area behind the edge of the map
+    int         waypoint; // Its number, or NO_WAYPOINT
 } AreaInfo;
 
 static const AreaInfo area_infos[AREA_COUNT] = {
-    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",  LevelMap_CreateAct1,   NULL,         false, false, AREA_DEN,    AREA_PLAINS},
+    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",  LevelMap_CreateAct1,   NULL,         false, false, AREA_DEN,    AREA_PLAINS,
+                     0                                                                                                                            },
     [AREA_DEN]    = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil", LevelMap_CreateDen,    "Corpsefire", false, true,  AREA_ACT_1,
-                     AREA_DEN                                                                                                        },
+                     AREA_DEN,                                                                                                         NO_WAYPOINT},
     [AREA_PLAINS] = {LEVEL_ID_COLD_PLAINS, "Cold Plains", LevelMap_CreatePlains, "Bishibosh",  true,  false, AREA_PLAINS,
-                     AREA_ACT_1                                                                                                      }
+                     AREA_ACT_1,                                                                                                       1          }
 };
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
@@ -120,6 +123,7 @@ typedef struct SceneGame {
     HeroLook       look; // What the images of the hero show
     GameSound      portal_sound;
     GameSound      travel_sound;
+    GameSound      waypoint_sound;
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
     MapPanel      *map_panel;
@@ -330,12 +334,21 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
     Missiles_Clear(scene->missiles);
 }
 
+// Lights the waypoint again if the hero found it in another game
+static void Game__RecallWaypoint(const SceneGame *scene) {
+    const int place = Population_FindWaypoint(scene->population);
+    if (place != NOBODY && GamePanels_KnowsWaypoint(scene->panels, area_infos[scene->area].waypoint)) {
+        Population_LightWaypoint(scene->population, place);
+    }
+}
+
 // Those who fight for the hero come along
 static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
     Monsters *old = scene->monsters;
     Game__UseArea(scene, id);
     Game__SetHeroPosition(scene, place);
     Monsters_MoveAllies(old, scene->monsters, place);
+    Game__RecallWaypoint(scene);
     Game__UpdateLevel(scene);
 }
 
@@ -401,9 +414,10 @@ void *Game_Create(void) {
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     result->lights    = Lights_Create();
 
-    DataTable *sounds    = GameSound_LoadTable();
-    result->portal_sound = GameSound_Find(sounds, PORTAL_SOUND);
-    result->travel_sound = GameSound_Find(sounds, TRAVEL_SOUND);
+    DataTable *sounds      = GameSound_LoadTable();
+    result->portal_sound   = GameSound_Find(sounds, PORTAL_SOUND);
+    result->travel_sound   = GameSound_Find(sounds, TRAVEL_SOUND);
+    result->waypoint_sound = GameSound_Find(sounds, WAYPOINT_SOUND);
     DataTable_Destroy(&sounds);
 
     Game__UpdateLevel(result);
@@ -551,7 +565,7 @@ static bool Game__IsPortalHere(const SceneGame *scene, int end) {
 }
 
 static void Game__DrawMap(const SceneGame *scene) {
-    MapMark marks[PERSON_COUNT];
+    MapMark marks[PERSON_COUNT + 1];
     int     count = 0;
     for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
         const char *name = Population_GetName(scene->population, i);
@@ -559,6 +573,11 @@ static void Game__DrawMap(const SceneGame *scene) {
             const PathPoint cell = Population_GetSubtile(scene->population, i);
             marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, name};
         }
+    }
+    const int waypoint = Population_FindWaypoint(scene->population);
+    if (waypoint != NOBODY) {
+        const PathPoint cell = Population_GetSubtile(scene->population, waypoint);
+        marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, Population_GetName(scene->population, waypoint)};
     }
     MapPanel_Draw(scene->map_panel, scene->map, GamePanels_GetViewCenter(scene->panels), VIEW_HEIGHT / 2, marks, count);
 }
@@ -937,6 +956,15 @@ static void Game__OpenChest(SceneGame *scene, int index) {
 }
 
 // Opens the stash or a chest or starts to talk as soon as the hero is close to it
+static void Game__UseWaypoint(SceneGame *scene) {
+    const int waypoint = area_infos[scene->area].waypoint;
+    if (!GamePanels_KnowsWaypoint(scene->panels, waypoint)) {
+        Population_LightWaypoint(scene->population, Population_FindWaypoint(scene->population));
+        GameSound_Play(&scene->waypoint_sound);
+    }
+    GamePanels_OpenWaypoints(scene->panels, waypoint);
+}
+
 static void Game__UpdateVisit(SceneGame *scene) {
     if (scene->trader != NOBODY) {
         if (GamePanels_IsTrading(scene->panels) || Dialog_IsOpen(scene->dialog)) {
@@ -966,6 +994,8 @@ static void Game__UpdateVisit(SceneGame *scene) {
             Dialog_PlayVoice(scene->dialog, greeting.sound);
         } else if (Population_IsChest(scene->population, scene->visited)) {
             Game__OpenChest(scene, scene->visited);
+        } else if (scene->visited == Population_FindWaypoint(scene->population)) {
+            Game__UseWaypoint(scene);
         } else {
             GamePanels_OpenStash(scene->panels);
         }
@@ -1124,6 +1154,29 @@ static void Game__UpdateWarp(SceneGame *scene) {
     Game__EnterArea(scene, other, Game__FindArrival(scene->areas[other].map));
 }
 
+// Takes the hero to the waypoint that was chosen in the list
+static void Game__UpdateWaypoint(SceneGame *scene) {
+    const int waypoint = GamePanels_TakeWaypoint(scene->panels);
+    for (enum AreaId id = AREA_ACT_1; waypoint != NO_WAYPOINT && id < AREA_COUNT; id++) {
+        if (area_infos[id].waypoint != waypoint) {
+            continue;
+        }
+        const int place = Game__LoadArea(scene, id) ? Population_FindWaypoint(scene->areas[id].population) : NOBODY;
+        if (place == NOBODY) {
+            GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
+            return;
+        }
+        const PathPoint cell = Population_GetSubtile(scene->areas[id].population, place);
+        Population_LightWaypoint(scene->areas[id].population, place);
+        GameSound_Play(&scene->travel_sound);
+        Game__EnterArea(scene, id, Game__FindFreeSubtile(scene->areas[id].map, cell));
+        return;
+    }
+    if (waypoint != NO_WAYPOINT) {
+        GamePanels_ShowMessage(scene->panels, "This level does not exist yet");
+    }
+}
+
 // Leads the hero to the next wilderness when the edge of the map is reached
 static void Game__UpdatePass(SceneGame *scene) {
     const bool inside  = LevelMap_IsInPass(scene->map, scene->walker.x, scene->walker.y);
@@ -1223,6 +1276,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         } else if (scene->found_warp) {
             Game__GoToWarp(scene);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
+                                                scene->hovered == Population_FindWaypoint(scene->population) ||
                                                 Population_IsChest(scene->population, scene->hovered) ||
                                                 Game__GetPerson(scene, scene->hovered) != NO_PERSON)) {
             Game__Visit(scene, scene->hovered);
@@ -1679,6 +1733,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateQuest(scene);
         Game__UpdateWarp(scene); // These are last, because everything before belongs to the old area
         Game__UpdatePass(scene);
+        Game__UpdateWaypoint(scene);
     }
     Game__UpdateHovered(scene);
     Game__UpdateFoeLabel(scene);

@@ -27,6 +27,7 @@ Working:
 - Monsters with weapons and several looks of each kind
 - Skeletons, clay golems, ravens and spirit wolves that fight for the hero, follow through portals and levels, and are
   attacked by monsters (`Monsters.c` keeps them apart from the monsters)
+- Waypoints in the town and the Cold Plains with the list of the first act, saved with the hero
 - Bodies, loose rocks and hidden stashes with small treasures
 - Shadows of everybody who stands, and a menu on Esc that stops the game
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
@@ -58,12 +59,11 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: the Cold Plains lead no further and have no waypoint, cave or burial
-grounds, and only the first quest exists. Corpsefire has none of his special
+Not implemented: the Cold Plains lead no further and have no cave or burial grounds, and only the first quest exists. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
 cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
 come from the game files. Rogues cannot be talked to. Nobody gambles, and the level at which they offer better items is
-our own choice. The waypoint does nothing and animated tiles stand still. Items can be moved around, equipped, dropped,
+our own choice. Animated tiles stand still. Items can be moved around, equipped, dropped,
 picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is no need for them,
 because what they are for does not exist yet. A town portal is gone when the game is left. Gold can be collected and
 spent, but not put into the stash. Affixes with an effect that does not exist yet are never used, and unique items tell
