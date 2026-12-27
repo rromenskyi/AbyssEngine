@@ -14,8 +14,8 @@
 #include <string.h>
 
 #define MAX_KINDS       8
-#define GROUP_COUNT     26
-#define CAVE_GROUPS     18
+#define DENSITY_UNIT    1000000 // Open subtiles for as many groups as the density in the table says, our own choice
+#define MAX_GROUPS      200
 #define START_DISTANCE  15 // Heroes get some time to look around
 #define MAX_GROUP_SIZE  8
 #define GROUP_RADIUS    4 // Subtiles
@@ -208,11 +208,18 @@ static void Monsters__AddGroup(Monsters *monsters, const MonsterKind *leader, co
     }
 }
 
-static void Monsters__Spawn(Monsters *monsters, PathPoint start, int group_count) {
+// Larger levels have more monsters
+static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
     const PathGrid grid      = LevelMap_GetCollision(monsters->map);
     bool          *reachable = PathFinder_FindReachable(&grid, start);
+    int64_t        open      = 0;
     FAIL_IF_NULL(reachable);
-    int groups = 0;
+    for (int i = 0; i < grid.width * grid.height; i++) {
+        open +=
+            reachable[i] && LevelMap_GetLevelAt(monsters->map, i % grid.width, i / grid.width) != LEVEL_ID_ACT_1_TOWN;
+    }
+    const int group_count = (int)SDL_clamp(open * density / DENSITY_UNIT, 1, MAX_GROUPS);
+    int       groups      = 0;
     for (int i = 0; i < SPAWN_ATTEMPTS && groups < group_count; i++) {
         const PathPoint center = {Monsters__Random(monsters, 0, grid.width - 1),
                                   Monsters__Random(monsters, 0, grid.height - 1)};
@@ -234,7 +241,7 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     FAIL_IF_NULL(result);
     result->map      = map;
     result->random   = seed;
-    result->monsters = calloc((size_t)(GROUP_COUNT + 1) * MAX_GROUP_SIZE, sizeof(Monster));
+    result->monsters = calloc((size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE, sizeof(Monster));
     FAIL_IF_NULL(result->monsters);
 
     DataTable *levels = Monsters__LoadTable(TABLE_LEVELS);
@@ -246,10 +253,11 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
         snprintf(column, sizeof(column), "M%d", i);
         Monsters__LoadKind(result, table, DataTable_GetInt(levels, level, column), palette_name);
     }
+    const int density = DataTable_GetInt(levels, level, "MonDen");
     DataTable_Destroy(&table);
     DataTable_Destroy(&levels);
     if (result->kind_count > 0) {
-        Monsters__Spawn(result, start, level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_GROUPS : GROUP_COUNT);
+        Monsters__Spawn(result, start, density);
     }
     LOG_INFO("%d monsters created", (int)result->count);
     return result;
@@ -273,7 +281,7 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start) {
         source = monsters->kinds[i].id == id ? &monsters->kinds[i] : NULL;
     }
     if (row == DATA_TABLE_NOT_FOUND || source == NULL || monsters->kind_count + 2 > MAX_KINDS ||
-        monsters->count + MAX_GROUP_SIZE > (size_t)(GROUP_COUNT + 1) * MAX_GROUP_SIZE) {
+        monsters->count + MAX_GROUP_SIZE > (size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE) {
         LOG_ERROR("Unique monster '%s' cannot be created", name);
         return;
     }

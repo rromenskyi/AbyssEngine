@@ -1333,7 +1333,15 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         MapPanel_Toggle(scene->map_panel);
     }
     scene->tab_was_down = tab_down;
-    const bool talked   = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
+
+    // Closes everything that hides the game
+    if (InputManager_IsKeyPressed(SDL_SCANCODE_SPACE) && scene->panels != NULL) {
+        while (GamePanels_Close(scene->panels)) {
+        }
+        while (Dialog_IsOpen(scene->dialog) && Dialog_GoBack(scene->dialog)) {
+        }
+    }
+    const bool talked = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
     if (escape_hit && !talked && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         if (scene->dead) {
             Game__ReviveHero(scene);

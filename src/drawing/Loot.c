@@ -12,6 +12,7 @@
 #define FRAME_TIME  40                // Milliseconds
 #define LAND_TIME   (12 * FRAME_TIME) // Most images reach the ground at this frame, the others at most four away
 #define DROP_RADIUS 6                 // Subtiles
+#define GOLD_FRAMES 17                // Of each size of a pile, the image has several
 #define MIN_TARGET  14                // Half the size of the area that can be clicked, small items are hard to hit
 
 #define FALLING_SOUND 0
@@ -204,9 +205,17 @@ void Loot_Remove(Loot *loot, int index) {
     }
 }
 
-static uint8_t Loot__GetFrame(const GroundItem *item) {
-    const uint32_t last = SDL_min(Sprite_GetFrameCount(item->sprite), 256U) - 1;
-    return (uint8_t)SDL_min(item->age / FRAME_TIME, last);
+// The images of gold are those of small and larger piles, one after the other. The limits are our own choice.
+static uint32_t Loot__GetFrame(const GroundItem *item) {
+    static const int limits[] = {20, 100, 500};
+    const uint32_t   count    = Sprite_GetFrameCount(item->sprite);
+    const uint32_t   sizes    = strcmp(item->kind->code, "gld") == 0 ? SDL_max(count / GOLD_FRAMES, 1U) : 1;
+    const uint32_t   frames   = count / sizes;
+    uint32_t         size     = 0;
+    while (size + 1 < sizes && size < SDL_arraysize(limits) && item->quantity >= limits[size]) {
+        size++;
+    }
+    return (size * frames) + SDL_min(item->age / FRAME_TIME, frames - 1);
 }
 
 void Loot_Update(Loot *loot, uint64_t delta) {

@@ -299,21 +299,24 @@ static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, 
     free(pixels);
 }
 
-// The number of directions differs between the animations of a character
-static uint32_t Character__GetDirection(double facing, int count) {
-    // Directions in the files, clockwise on the screen and starting with the one that faces the viewer. Files with
-    // eight directions use every other one.
+// The number of the direction, clockwise on the screen and starting with the one that faces the viewer. The number of
+// directions differs between the animations of a character.
+static uint32_t Character__GetTurn(double facing, int count) {
+    return (uint32_t)(((int)lround(facing / (2 * PI / count)) + (count * 2)) % count);
+}
+
+// Images have their directions in another order
+static uint32_t Character__GetImageDirection(uint32_t turn, uint32_t count) {
+    // Files with eight directions use every other one
     static const uint8_t directions[MAX_DIRECTIONS] = {4, 8, 0, 9, 5, 10, 1, 11, 6, 12, 2, 13, 7, 14, 3, 15};
-    if (count == 1) {
-        return 0;
-    }
-    const int index = ((int)lround(facing / (2 * PI / count)) + (count * 2)) % count;
-    return directions[index * (MAX_DIRECTIONS / count)];
+    return count == 1 ? 0 : directions[turn * (MAX_DIRECTIONS / count)];
 }
 
 static const Frame *Character__GetFrames(Character *character) {
     Animation     *animation = &character->images->animations[character->mode];
-    const uint32_t direction = Character__GetDirection(character->facing, (int)animation->cof->direction_count);
+    const uint32_t count     = animation->cof->direction_count;
+    const uint32_t turn      = count == 1 ? 0 : Character__GetTurn(character->facing, (int)count);
+    const uint32_t direction = Character__GetImageDirection(turn, count);
     Frame        **result    = &animation->directions[direction];
     if (*result != NULL) {
         return *result;
@@ -338,7 +341,7 @@ static const Frame *Character__GetFrames(Character *character) {
     }
 
     for (uint32_t i = 0; i < cof->frame_count; i++) {
-        const uint8_t  *order                 = COF_GetOrder(cof, direction, i);
+        const uint8_t  *order                 = COF_GetOrder(cof, turn, i);
         const DCCFrame *parts[COF_MAX_LAYERS] = {NULL};
         bool            glows[COF_MAX_LAYERS] = {false};
         for (uint32_t layer = 0; layer < cof->layer_count; layer++) {

@@ -75,6 +75,7 @@ After changing the code, repeat `cmake --build build-ninja` and start the game a
 | `Q`                  | Quests                                                        |
 | `R`                  | Walk or run                                                   |
 | `Alt`                | Show the names of all items on the ground while held          |
+| `Space`              | Close all panels                                              |
 | `Esc`                | Stop a speech, close a menu or panel, return to the town after death, or exit        |
 | Left `Alt` + `Enter` | Full screen                                                   |
 

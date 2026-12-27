@@ -22,7 +22,8 @@ typedef struct COF {
         uint8_t effect; // Only used if transparent
         char    weapon_class[4];
     } layers[COF_MAX_LAYERS];
-    uint8_t *order; // Body parts from back to front for each frame of each direction
+    uint8_t *order; // Body parts from back to front for each frame of each direction. The directions go around in a
+                    // circle, unlike those of the images
 } COF;
 
 // Returns NULL if the data is not valid. The data is not referenced after the call.

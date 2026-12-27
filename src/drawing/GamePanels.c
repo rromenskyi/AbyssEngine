@@ -50,7 +50,11 @@
 #define HEALING_SPEED           12 // Life per second
 #define MANA_SPEED              20
 #define MANA_TIME               120.0 // Seconds until all mana comes back by itself
-#define CHOICE_Y                498   // Of the row of skills to choose from
+#define EXPERIENCE_X            256
+#define EXPERIENCE_Y            560
+#define EXPERIENCE_WIDTH        120
+#define EXPERIENCE_HEIGHT       3
+#define CHOICE_Y                498 // Of the row of skills to choose from
 #define CHOICE_COLUMNS          10
 #define PERCENT(value, percent) ((value) * (100 + (percent)) / 100)
 #define GOLD_X                  484
@@ -1346,6 +1350,18 @@ static void GamePanels__DrawChoices(GamePanels *panels) {
     }
 }
 
+// The part of the experience for the next level that the hero already has
+static double GamePanels__GetProgress(const GamePanels *panels) {
+    const HeroSave *hero = &panels->hero;
+    const int64_t   next = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level);
+    const int64_t   first =
+        hero->level > 1 ? HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level - 1) : 0;
+    if (next == INT64_MAX || next <= first) {
+        return 1;
+    }
+    return SDL_clamp((double)(hero->experience - first) / (double)(next - first), 0, 1);
+}
+
 static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton pressed) {
     static const int positions[] = {0, 165, 293, 421, 549, 683};
     for (int i = 0; i < 6; i++) {
@@ -1362,6 +1378,10 @@ static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton p
                           button_infos[BUTTON_LEFT_SKILL].bounds.y);
     GamePanels__DrawSkill(panels, panels->skills.right, button_infos[BUTTON_RIGHT_SKILL].bounds.x,
                           button_infos[BUTTON_RIGHT_SKILL].bounds.y);
+
+    const SDL_Rect experience = {EXPERIENCE_X, EXPERIENCE_Y, (int)(EXPERIENCE_WIDTH * GamePanels__GetProgress(panels)),
+                                 EXPERIENCE_HEIGHT};
+    GamePanels__Fill(&experience, 0xD0, 0xC8, 0xB0, 0xFF);
 
     // TODO: Running outside of a town should cost stamina
     const SDL_Rect stamina = {273, 573, 100, 15};
@@ -1517,11 +1537,12 @@ static void GamePanels__DrawTreeHint(GamePanels *panels, int index) {
 }
 
 static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
-    char                   text[64] = "";
-    const SDL_Rect         life     = {LIFE_X, GLOBE_Y, GLOBE_SIZE, GLOBE_SIZE};
-    const SDL_Rect         mana     = {MANA_X, GLOBE_Y, GLOBE_SIZE, GLOBE_SIZE};
-    const SDL_Rect         stamina  = {273, 571, 101, 18};
-    const enum PanelButton button   = GamePanels__FindButton(panels, x, y);
+    char                   text[64]   = "";
+    const SDL_Rect         life       = {LIFE_X, GLOBE_Y, GLOBE_SIZE, GLOBE_SIZE};
+    const SDL_Rect         mana       = {MANA_X, GLOBE_Y, GLOBE_SIZE, GLOBE_SIZE};
+    const SDL_Rect         stamina    = {273, 571, 101, 18};
+    const SDL_Rect         experience = {EXPERIENCE_X, EXPERIENCE_Y - 2, EXPERIENCE_WIDTH, EXPERIENCE_HEIGHT + 5};
+    const enum PanelButton button     = GamePanels__FindButton(panels, x, y);
     ItemSpot               spot;
     int                    skill;
     SDL_Rect               choice;
@@ -1550,6 +1571,15 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
                      (long long)panels->hero.experience, (long long)next);
         }
         GamePanels__DrawHint(panels, &life, text, second);
+    } else if (GamePanels__Contains(&experience, x, y)) {
+        const int64_t next = HeroTable_GetNextLevel(panels->hero_table, panels->hero.hero_class, panels->hero.level);
+        if (next == INT64_MAX) {
+            snprintf(text, sizeof(text), "Experience: %lld", (long long)panels->hero.experience);
+        } else {
+            snprintf(text, sizeof(text), "Experience: %lld / %lld", (long long)panels->hero.experience,
+                     (long long)next);
+        }
+        GamePanels__DrawHint(panels, &experience, text, "");
     } else if (GamePanels__Contains(&mana, x, y)) {
         snprintf(text, sizeof(text), "Mana: %d / %d", (int)panels->mana, GamePanels__GetMaxMana(panels));
         GamePanels__DrawHint(panels, &mana, text, "");
