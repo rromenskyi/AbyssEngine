@@ -230,6 +230,7 @@ struct GamePanels {
     bool             key_was_down;
     bool             quest_key_was_down;
     QuestPanel      *quests;
+    int              cairn_order[CAIRN_STONES];
     WaypointPanel   *waypoints;
     int              waypoint;        // Where the hero stands
     int              chosen_waypoint; // To go to, or NO_WAYPOINT
@@ -946,6 +947,33 @@ void GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest) {
     hero->den_quest = quest;
     panels->changed = true;
     GamePanels__Save(panels);
+}
+
+CainQuest GamePanels_GetCainQuest(const GamePanels *panels) { return panels->hero.cain_quest; }
+
+void GamePanels_SetCainQuest(GamePanels *panels, CainQuest quest) {
+    if (panels->hero.cain_quest != quest) {
+        panels->hero.cain_quest = quest;
+        panels->changed         = true;
+        GamePanels__Save(panels);
+    }
+}
+
+void GamePanels_SetCairnOrder(GamePanels *panels, const int order[CAIRN_STONES]) {
+    memcpy(panels->cairn_order, order, sizeof(panels->cairn_order));
+}
+
+int GamePanels_IdentifyAll(GamePanels *panels) {
+    int result = 0;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        HeroItem *item = &panels->inventory.items[i].saved;
+        if (item->unidentified && item->place != ITEM_PLACE_STASH) {
+            item->unidentified = false;
+            panels->changed    = true;
+            result++;
+        }
+    }
+    return result;
 }
 
 void GamePanels_SetMonstersLeft(GamePanels *panels, int count) { panels->monsters_left = count; }
@@ -2173,7 +2201,7 @@ static CharacterView GamePanels__GetView(const GamePanels *panels) {
 
 static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton pressed) {
     if (panels->left == LEFT_QUESTS) {
-        QuestPanel_Draw(panels->quests, &panels->hero, panels->monsters_left);
+        QuestPanel_Draw(panels->quests, &panels->hero, panels->monsters_left, panels->cairn_order);
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
     } else if (panels->left == LEFT_WAYPOINTS) {
         int x;

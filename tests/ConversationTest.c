@@ -37,5 +37,27 @@ int main(void) {
     assert(Conversation_AdvanceDen(PERSON_AKARA, DEN_QUEST_ENTERED) == DEN_QUEST_ENTERED);
     assert(Conversation_AdvanceDen(PERSON_AKARA, DEN_QUEST_CLEARED) == DEN_QUEST_REWARDED);
     assert(!Conversation_GetDenLine(PERSON_AKARA, DEN_QUEST_REWARDED, &line));
+
+    // The search for Cain
+    assert(!Conversation_GetCainLine(PERSON_AKARA, DEN_QUEST_CLEARED, CAIN_QUEST_UNKNOWN, &line));
+    assert(!Conversation_GetCainLine(PERSON_GHEED, DEN_QUEST_REWARDED, CAIN_QUEST_UNKNOWN, &line));
+    assert(Conversation_GetCainLine(PERSON_AKARA, DEN_QUEST_REWARDED, CAIN_QUEST_UNKNOWN, &line));
+    check(line, "A1Q4InitAkara", "ESOUND_AKARA_ACT1_Q4_INIT");
+    assert(Conversation_GetCainLine(PERSON_CAIN, DEN_QUEST_REWARDED, CAIN_QUEST_RESCUED, &line));
+    check(line, "A1Q4QuestSuccessfulCain", "ESOUND_CAIN_ACT1_Q4_SUCCESS");
+    assert(Conversation_AdvanceCain(PERSON_AKARA, CAIN_QUEST_SCROLL) == CAIN_QUEST_KEY);
+    assert(Conversation_AdvanceCain(PERSON_AKARA, CAIN_QUEST_KEY) == CAIN_QUEST_KEY);
+    assert(Conversation_AdvanceCain(PERSON_KASHYA, CAIN_QUEST_SCROLL) == CAIN_QUEST_SCROLL);
+    assert(!Conversation_GetCainLine(PERSON_AKARA, DEN_QUEST_REWARDED, CAIN_QUEST_REWARDED, &line));
+    check(Conversation_GetGossip(PERSON_CAIN, HERO_CLASS_DRUID, 4), "CainGossip1", "ESOUND_CAIN_ACT1_GOSSIP_1");
+    for (uint32_t seed = 0; seed < 100; seed++) {
+        int      order[CAIRN_STONES];
+        unsigned seen = 0;
+        Conversation_GetCairnOrder(seed, order);
+        for (int i = 0; i < CAIRN_STONES; i++) {
+            seen |= 1U << order[i];
+        }
+        assert(seen == (1U << CAIRN_STONES) - 1);
+    }
     return 0;
 }

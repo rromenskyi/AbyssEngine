@@ -792,7 +792,7 @@ static bool LevelMap__LoadPlace(LevelMap *map, int level_id, const DataTable *le
                                 const DataTable *presets, const Palette *palette, uint32_t seed) {
     const int level = DataTable_FindRow(levels, "Id", level_id);
     const int row   = DataTable_FindRow(presets, "LevelId", level_id);
-    map->cave       = true;
+    map->cave       = level_id != LEVEL_ID_TRISTRAM;
     LevelMap__LoadWays(map, levels, level);
     DS1 *layout = LevelMap__LoadLayout(presets, row, 1);
     if (layout == NULL ||

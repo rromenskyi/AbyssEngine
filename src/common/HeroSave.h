@@ -94,6 +94,18 @@ typedef enum DenQuest {
     DEN_QUEST_COUNT
 } DenQuest;
 
+// The search for Cain
+typedef enum CainQuest {
+    CAIN_QUEST_UNKNOWN,
+    CAIN_QUEST_GIVEN,
+    CAIN_QUEST_SCROLL, // Was found at the tree of Inifuss
+    CAIN_QUEST_KEY,    // Akara could read it
+    CAIN_QUEST_OPENED, // The portal to Tristram
+    CAIN_QUEST_RESCUED,
+    CAIN_QUEST_REWARDED,
+    CAIN_QUEST_COUNT
+} CainQuest;
+
 typedef struct HeroSkill {
     int id; // In the skill table of the game
     int level;
@@ -106,6 +118,7 @@ typedef struct HeroSave {
     int64_t   experience;
     int       gold;
     DenQuest  den_quest;
+    CainQuest cain_quest;
     unsigned  waypoints; // One bit for each that was found, by their numbers in the table of levels
     int       attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
     int       attribute_points;                 // Not spent yet

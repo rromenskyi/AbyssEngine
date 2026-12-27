@@ -42,11 +42,13 @@ Dialog *Dialog_Create(void) {
         const char *key;
         const char *fallback;
     } names[DIALOG_CHOICE_COUNT] = {
-        [DIALOG_CHOICE_QUEST] = {"qstsa1q1",      "Den of Evil" },
-          [DIALOG_CHOICE_INTRODUCTION] = {"Intro",         "introduction"},
-        [DIALOG_CHOICE_GOSSIP] = {"NPCGossipMenu", "gossip"      },
-          [DIALOG_CHOICE_TRADE] = {"NPCMenuTrade",  "trade"       },
-        [DIALOG_CHOICE_LEAVE] = {"NPCMenuLeave",  "leave"       },
+        [DIALOG_CHOICE_QUEST]        = {"qstsa1q1",        "Den of Evil"        },
+        [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"       },
+        [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"             },
+        [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"              },
+        [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"},
+        [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"     },
+        [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"              },
     };
     Dialog *result = calloc(1, sizeof(Dialog));
     FAIL_IF_NULL(result);

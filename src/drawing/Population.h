@@ -44,4 +44,12 @@ PathPoint Population_GetSubtile(const Population *population, int index);
 
 ContainerKind Population_GetContainer(const Population *population, int index); // Of a chest
 
+// Things of quests. The number tells which stone it is, or the id of the level behind a portal.
+typedef enum ThingUse { THING_USE_NONE, THING_USE_TREE, THING_USE_STONE, THING_USE_GIBBET, THING_USE_PORTAL } ThingUse;
+
+ThingUse Population_GetUse(const Population *population, int index, int *number);
+void     Population_Activate(Population *population, int index); // Plays its animation and goes on with the last images
+void     Population_AddPortal(Population *population, PathPoint cell, int level_id, const char *palette_name);
+void     Population_AddCain(Population *population, PathPoint cell, const char *palette_name);
+
 #endif // ABYSS_POPULATION_H

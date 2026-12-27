@@ -14,6 +14,7 @@
 #define MIN_PAUSE         2000 // Milliseconds
 #define PAUSE_RANGE       5000
 #define STASH_TABLE_ID    267
+#define PORTAL_TABLE_ID   60
 #define TORCH_TABLE_ID    37
 #define WAYPOINT_TABLE_ID 119
 #define FIRE_TABLE_ID     39
@@ -35,6 +36,8 @@ typedef struct ObjectKind {
     int         mode;
     bool        flat;
     const char *name; // Shown to the player, NULL if it cannot be used
+    ThingUse    use;
+    int         number;
 } ObjectKind;
 
 // TODO: Read the names from the string tables of the game
@@ -54,18 +57,23 @@ enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED
 static const char *object_mode_tokens[] = {"nu", "op", "on"};
 
 static const ObjectKind object_kinds[] = {
-    {1, 1,   37,                OBJECT_MODE_OPENED,  false, NULL      }, // Torch
-    {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL      }, // Bonfire
-    {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL      }, // Banners
-    {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 6,   17,                OBJECT_MODE_NEUTRAL, false, NULL      }, // Cairn Stones
-    {1, 7,   18,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 8,   19,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 9,   20,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 10,  21,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 11,  22,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
-    {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint"}, // Waypoint
-    {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash"   }, // Stash
+    {1, 1,   37,                OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // Torch
+    {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // Bonfire
+    {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, // Banners
+    {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, //
+    {1, 6,   17,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  0}, // Cairn Stones
+    {1, 7,   18,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  1}, //
+    {1, 8,   19,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  2}, //
+    {1, 9,   20,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  3}, //
+    {1, 10,  21,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  4}, //
+    {1, 11,  22,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, //
+    {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint",        THING_USE_NONE,   0}, // Waypoint
+    {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",           THING_USE_NONE,   0}, // Stash
+    {1, 12,  30,                OBJECT_MODE_NEUTRAL, false, "Tree of Inifuss", THING_USE_TREE,   0},
+    {1, 26,  26,                OBJECT_MODE_NEUTRAL, false, "Cain's Gibbet",   THING_USE_GIBBET, 0},
+    {1, 43,  160,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // The fires of Tristram
+    {1, 44,  161,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //
+    {1, 45,  162,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //
 };
 
 typedef struct Entity {
@@ -88,6 +96,8 @@ typedef struct Entity {
     bool             chest;
     bool             person; // Or an animal
     ContainerKind    container;
+    ThingUse         use;
+    int              number;
 } Entity;
 
 struct Population {
@@ -201,6 +211,12 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     }
     if (entity->character == NULL) {
         return false;
+    }
+    entity->use    = kind->use;
+    entity->number = kind->number;
+    if (kind->use != THING_USE_NONE) {
+        entity->opening = Population__LoadObject(objects, row, OBJECT_MODE_OPERATING, palette_name);
+        entity->open    = Population__LoadObject(objects, row, OBJECT_MODE_OPENED, palette_name);
     }
     // Only the one in the town works from the beginning
     if (entity->waypoint && LevelMap_GetLevelId(map) != 0) {
@@ -377,7 +393,7 @@ void Population_Update(Population *population, uint64_t delta) {
                               entity->walker.path != NULL ? CHARACTER_MODE_WALK : CHARACTER_MODE_NEUTRAL);
         }
         Character_Update(entity->character, delta);
-        if (entity->chest && entity->open != NULL && Character_IsFinished(entity->character)) {
+        if (entity->open != NULL && Character_IsFinished(entity->character)) {
             Population__ReplaceImages(entity, &entity->open);
         }
     }
@@ -435,15 +451,68 @@ const char *Population_GetName(const Population *population, int index) { return
 
 bool Population_IsChest(const Population *population, int index) { return population->entities[index].chest; }
 
-void Population_OpenChest(Population *population, int index) {
+void Population_Activate(Population *population, int index) {
     Entity *entity = &population->entities[index];
-    entity->name   = NULL; // There is nothing more to do with it
     if (entity->opening != NULL) {
         Population__ReplaceImages(entity, &entity->opening);
         Character_Play(entity->character, CHARACTER_MODE_NEUTRAL);
     } else if (entity->open != NULL) {
         Population__ReplaceImages(entity, &entity->open);
     }
+}
+
+void Population_OpenChest(Population *population, int index) {
+    population->entities[index].name = NULL; // There is nothing more to do with it
+    Population_Activate(population, index);
+}
+
+ThingUse Population_GetUse(const Population *population, int index, int *number) {
+    *number = population->entities[index].number;
+    return population->entities[index].use;
+}
+
+static Entity *Population__AddEntity(Population *population) {
+    Entity *entities = realloc(population->entities, (population->count + 1) * sizeof(Entity));
+    FAIL_IF_NULL(entities);
+    population->entities = entities;
+    entities             = &population->entities[population->count++];
+    memset(entities, 0, sizeof(*entities));
+    return entities;
+}
+
+void Population_AddPortal(Population *population, PathPoint cell, int level_id, const char *palette_name) {
+    DataTable *objects   = Population__LoadTable(TABLE_OBJECTS);
+    const int  row       = DataTable_FindRow(objects, "Id", PORTAL_TABLE_ID);
+    Character *character = Population__LoadObject(objects, row, OBJECT_MODE_OPENED, palette_name);
+    if (character != NULL) {
+        Entity *entity    = Population__AddEntity(population);
+        entity->name      = "Portal";
+        entity->character = character;
+        entity->use       = THING_USE_PORTAL;
+        entity->number    = level_id;
+        entity->light     = true;
+        entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
+        entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
+        Walker_Place(&entity->walker, cell);
+    }
+    DataTable_Destroy(&objects);
+}
+
+void Population_AddCain(Population *population, PathPoint cell, const char *palette_name) {
+    DataTable  *monsters = Population__LoadTable(TABLE_MONSTERS);
+    const char *token =
+        DataTable_GetString(monsters, DataTable_FindRowByText(monsters, "namco", "DeckardCain"), "Code");
+    const HeroLook look      = Character_PickLook(token, CHARACTER_NO_WEAPON, 0);
+    Character     *character = Character_CreateMonster(token, &look, palette_name);
+    if (character != NULL) {
+        Entity *entity    = Population__AddEntity(population);
+        entity->name      = "Deckard Cain";
+        entity->person    = true;
+        entity->character = character;
+        Walker_Place(&entity->walker, cell);
+        entity->home = cell;
+    }
+    DataTable_Destroy(&monsters);
 }
 
 int Population_GetLevel(const Population *population) { return population->level; }

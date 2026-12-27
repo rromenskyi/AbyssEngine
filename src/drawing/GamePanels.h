@@ -2,6 +2,7 @@
 #define ABYSS_GAME_PANELS_H
 
 #include "../common/Combat.h"
+#include "../common/Conversation.h"
 #include "../common/HeroLook.h"
 #include "../common/ItemMagic.h"
 #include "../common/ItemTable.h"
@@ -96,5 +97,10 @@ int  GamePanels_TakeWaypoint(GamePanels *panels); // The one that was chosen jus
 const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit);
 
 const ItemKind *GamePanels_GetWeapon(const GamePanels *panels); // In the hand of the hero, or NULL
+
+CainQuest GamePanels_GetCainQuest(const GamePanels *panels);
+void      GamePanels_SetCainQuest(GamePanels *panels, CainQuest quest);
+void      GamePanels_SetCairnOrder(GamePanels *panels, const int order[CAIRN_STONES]); // For the list of quests
+int       GamePanels_IdentifyAll(GamePanels *panels);                                  // Returns how many there were
 
 #endif // ABYSS_GAME_PANELS_H

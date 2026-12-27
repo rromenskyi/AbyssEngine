@@ -2,6 +2,7 @@
 #define ABYSS_CONVERSATION_H
 
 #include "HeroSave.h"
+#include <stdint.h>
 
 // Those who have something to say
 typedef enum Person {
@@ -10,6 +11,7 @@ typedef enum Person {
     PERSON_CHARSI,
     PERSON_GHEED,
     PERSON_WARRIV,
+    PERSON_CAIN, // After he was rescued
     PERSON_COUNT,
     NO_PERSON
 } Person;
@@ -29,5 +31,14 @@ SpokenLine  Conversation_GetGossip(Person person, HeroClass hero_class, unsigned
 // What somebody says about the Den of Evil. Returns false if there is nothing to say.
 bool     Conversation_GetDenLine(Person person, DenQuest quest, SpokenLine *line);
 DenQuest Conversation_AdvanceDen(Person person, DenQuest quest); // The state of the quest after that was said
+
+// The same for the search for Cain, which begins after the Den of Evil
+bool      Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, SpokenLine *line);
+CainQuest Conversation_AdvanceCain(Person person, CainQuest quest);
+
+#define CAIRN_STONES 5
+
+// The order in which the Cairn Stones have to be touched, by the seed of the hero
+void Conversation_GetCairnOrder(uint32_t seed, int order[CAIRN_STONES]);
 
 #endif // ABYSS_CONVERSATION_H

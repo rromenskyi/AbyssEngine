@@ -16,11 +16,12 @@ typedef struct PersonInfo {
 } PersonInfo;
 
 static const PersonInfo persons[PERSON_COUNT] = {
-    [PERSON_AKARA]  = {"Akara",  "AKARA",  "AkaraIntro",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 11},
-    [PERSON_KASHYA] = {"Kashya", "KASHYA", "KashyaIntro",     HERO_CLASS_AMAZON,      "Ama", "AMA", 10},
-    [PERSON_CHARSI] = {"Charsi", "CHARSI", "CharsiIntro",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 7 },
-    [PERSON_GHEED]  = {"Gheed",  "GHEED",  "GheedIntro",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 7 },
-    [PERSON_WARRIV] = {"Warriv", "WARRIV", "WarrivAct1Intro", HERO_CLASS_PALADIN,     "Pal", "PAL", 9 },
+    [PERSON_AKARA]  = {"Akara",        "AKARA",  "AkaraIntro",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 11},
+    [PERSON_KASHYA] = {"Kashya",       "KASHYA", "KashyaIntro",     HERO_CLASS_AMAZON,      "Ama", "AMA", 10},
+    [PERSON_CHARSI] = {"Charsi",       "CHARSI", "CharsiIntro",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 7 },
+    [PERSON_GHEED]  = {"Gheed",        "GHEED",  "GheedIntro",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 7 },
+    [PERSON_WARRIV] = {"Warriv",       "WARRIV", "WarrivAct1Intro", HERO_CLASS_PALADIN,     "Pal", "PAL", 9 },
+    [PERSON_CAIN]   = {"Deckard Cain", "CAIN",   "",                HERO_CLASS_COUNT,       "",    "",    4 },
 };
 
 Person Conversation_FindPerson(const char *name) {
@@ -41,6 +42,9 @@ SpokenLine Conversation_GetGreeting(Person person) {
 }
 
 SpokenLine Conversation_GetIntroduction(Person person, HeroClass hero_class) {
+    if (person == PERSON_CAIN) {
+        return (SpokenLine){"A1Q4RescuedByHeroCain", "ESOUND_CAIN_ACT1_Q4_RESCUED_HERO"};
+    }
     const PersonInfo *info     = &persons[person];
     const bool        favorite = info->favorite == hero_class;
     SpokenLine        result;
@@ -51,6 +55,13 @@ SpokenLine Conversation_GetIntroduction(Person person, HeroClass hero_class) {
 }
 
 SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned turn) {
+    if (person == PERSON_CAIN) {
+        SpokenLine     line;
+        const unsigned number = 1 + (turn % (unsigned)persons[person].gossip_count);
+        snprintf(line.text, sizeof(line.text), "CainGossip%u", number);
+        snprintf(line.sound, sizeof(line.sound), "ESOUND_CAIN_ACT1_GOSSIP_%u", number);
+        return line;
+    }
     const PersonInfo *info     = &persons[person];
     const bool        favorite = info->favorite == hero_class;
     const unsigned    common   = (unsigned)(info->gossip_count - FIRST_GOSSIP + 1);
@@ -72,7 +83,7 @@ SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned 
 bool Conversation_GetDenLine(Person person, DenQuest quest, SpokenLine *line) {
     static const char *const texts[DEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
     static const char *const sounds[DEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
-    if (texts[quest] == NULL || (quest == DEN_QUEST_UNKNOWN && person != PERSON_AKARA)) {
+    if (texts[quest] == NULL || person == PERSON_CAIN || (quest == DEN_QUEST_UNKNOWN && person != PERSON_AKARA)) {
         return false;
     }
     const char *suffix = person == PERSON_CHARSI && quest == DEN_QUEST_GIVEN ? "Main" : "";
@@ -89,4 +100,62 @@ DenQuest Conversation_AdvanceDen(Person person, DenQuest quest) {
         return DEN_QUEST_REWARDED;
     }
     return quest;
+}
+
+static const char *Conversation__GetShortName(Person person) {
+    return person == PERSON_CAIN ? "Cain" : persons[person].name;
+}
+
+bool Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, SpokenLine *line) {
+    const char *text  = NULL;
+    const char *sound = NULL;
+    switch (quest) {
+    case CAIN_QUEST_UNKNOWN:
+        text  = person == PERSON_AKARA && den == DEN_QUEST_REWARDED ? "Init" : NULL;
+        sound = "INIT";
+        break;
+    case CAIN_QUEST_GIVEN:
+        text  = "AfterInitScroll";
+        sound = person == PERSON_GHEED ? "AFTER" : "AFTER_SCROLL";
+        break;
+    case CAIN_QUEST_SCROLL:
+        text  = person == PERSON_AKARA ? "Instructions" : "SuccessfulScroll";
+        sound = person == PERSON_AKARA ? "INSTRUCTIONS" : "SUCCESS_SCROLL";
+        break;
+    case CAIN_QUEST_KEY:
+    case CAIN_QUEST_OPENED:
+        text  = "EarlyReturn";
+        sound = "EARLY";
+        break;
+    case CAIN_QUEST_RESCUED:
+        text  = "QuestSuccessful";
+        sound = "SUCCESS";
+        break;
+    default:
+        break;
+    }
+    if (text == NULL || (person == PERSON_CAIN && quest != CAIN_QUEST_RESCUED)) {
+        return false;
+    }
+    snprintf(line->text, sizeof(line->text), "A1Q4%s%s", text, Conversation__GetShortName(person));
+    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT1_Q4_%s", persons[person].sound_name, sound);
+    return true;
+}
+
+CainQuest Conversation_AdvanceCain(Person person, CainQuest quest) {
+    const bool goes_on = quest == CAIN_QUEST_UNKNOWN || quest == CAIN_QUEST_SCROLL || quest == CAIN_QUEST_RESCUED;
+    return person == PERSON_AKARA && goes_on ? (CainQuest)(quest + 1) : quest;
+}
+
+void Conversation_GetCairnOrder(uint32_t seed, int order[CAIRN_STONES]) {
+    for (int i = 0; i < CAIRN_STONES; i++) {
+        order[i] = i;
+    }
+    for (int i = CAIRN_STONES - 1; i > 0; i--) {
+        seed           = (seed * 1664525U) + 1013904223U;
+        const int swap = (int)((seed >> 16) % (uint32_t)(i + 1));
+        const int old  = order[i];
+        order[i]       = order[swap];
+        order[swap]    = old;
+    }
 }

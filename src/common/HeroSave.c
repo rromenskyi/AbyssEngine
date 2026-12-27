@@ -53,6 +53,12 @@ static const char *const den_quest_names[DEN_QUEST_COUNT] = {
     [DEN_QUEST_CLEARED] = "cleared", [DEN_QUEST_REWARDED] = "rewarded",
 };
 
+static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
+    [CAIN_QUEST_UNKNOWN] = "unknown",   [CAIN_QUEST_GIVEN] = "given",   [CAIN_QUEST_SCROLL] = "scroll",
+    [CAIN_QUEST_KEY] = "key",           [CAIN_QUEST_OPENED] = "opened", [CAIN_QUEST_RESCUED] = "rescued",
+    [CAIN_QUEST_REWARDED] = "rewarded",
+};
+
 static char save_directory[MAX_DIRECTORY_LEN];
 
 const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
@@ -138,7 +144,7 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
     fprintf(file, "den=%s\nskillpoints=%d\n", den_quest_names[hero->den_quest], hero->skill_points);
-    fprintf(file, "waypoints=%u\n", hero->waypoints);
+    fprintf(file, "cain=%s\nwaypoints=%u\n", cain_quest_names[hero->cain_quest], hero->waypoints);
     fprintf(file, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0], hero->attributes[1],
             hero->attributes[2], hero->attributes[3]);
     fprintf(file, "secondset=%d\n", hero->second_set);
@@ -165,8 +171,9 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
 
 HeroSaveResult HeroSave_Save(const HeroSave *hero) {
     if (!HeroSave_IsNameValid(hero->name) || (int)hero->hero_class < 0 || hero->hero_class >= HERO_CLASS_COUNT ||
-        (int)hero->den_quest < 0 || hero->den_quest >= DEN_QUEST_COUNT || hero->item_count < 0 ||
-        hero->item_count > HERO_ITEMS_MAX || hero->skill_count < 0 || hero->skill_count > HERO_SKILL_COUNT) {
+        (int)hero->den_quest < 0 || hero->den_quest >= DEN_QUEST_COUNT || (int)hero->cain_quest < 0 ||
+        hero->cain_quest >= CAIN_QUEST_COUNT || hero->item_count < 0 || hero->item_count > HERO_ITEMS_MAX ||
+        hero->skill_count < 0 || hero->skill_count > HERO_SKILL_COUNT) {
         return HERO_SAVE_INVALID;
     }
     char file_name[64];
@@ -421,6 +428,12 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             for (int i = 0; i < DEN_QUEST_COUNT; i++) {
                 if (strcmp(value, den_quest_names[i]) == 0) {
                     hero->den_quest = (DenQuest)i;
+                }
+            }
+        } else if (strcmp(line, "cain") == 0) {
+            for (int i = 0; i < CAIN_QUEST_COUNT; i++) {
+                if (strcmp(value, cain_quest_names[i]) == 0) {
+                    hero->cain_quest = (CainQuest)i;
                 }
             }
         } else if (strcmp(line, "items") == 0) {

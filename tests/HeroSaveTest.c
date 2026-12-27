@@ -66,6 +66,7 @@ int main(void) {
     hero.item_count   = 2;
     hero.den_quest    = DEN_QUEST_CLEARED;
     hero.waypoints    = 5;
+    hero.cain_quest   = CAIN_QUEST_OPENED;
     hero.skill_points = 3;
     hero.skill_count  = 2;
     hero.skills[0]    = (HeroSkill){225, 4};
@@ -80,7 +81,7 @@ int main(void) {
     heroes = HeroSave_List(&count);
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
-    assert(heroes[0].waypoints == 5);
+    assert(heroes[0].waypoints == 5 && heroes[0].cain_quest == CAIN_QUEST_OPENED);
     assert(heroes[0].den_quest == DEN_QUEST_CLEARED && heroes[0].skill_points == 3);
     assert(heroes[0].skill_count == 2 && heroes[0].skills[0].id == 225 && heroes[0].skills[0].level == 4);
     assert(heroes[0].skills[1].id == 229 && heroes[0].left_skill == 225 && heroes[0].right_skill == 229);

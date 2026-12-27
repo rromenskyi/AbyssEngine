@@ -7,6 +7,7 @@
 #include "Sprite.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define WIDTH         320
 #define QUEST_COUNT   6
@@ -23,8 +24,9 @@
 #define TEXT_X        14
 #define TEXT_Y        262
 #define TEXT_ROWS     6
-#define TEXT_COLUMNS  38
+#define TEXT_COLUMNS  36
 #define ROW_HEIGHT    18
+#define CAIN_INDEX    3 // Its place in the list
 #define FRAME_ACTIVE  0
 #define FRAME_DONE    24
 #define FRAME_LOCKED  26
@@ -135,7 +137,30 @@ static void QuestPanel__DescribeDen(const HeroSave *hero, int monsters_left, cha
     }
 }
 
-void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left) {
+const char *QuestPanel_GetStoneName(int stone) {
+    static const char *const names[CAIRN_STONES] = {"Alpha", "Beta", "Gamma", "Delta", "Lambda"};
+    return names[stone];
+}
+
+static void QuestPanel__DescribeCain(const HeroSave *hero, const int order[CAIRN_STONES], char *text, size_t size) {
+    static const char *const keys[CAIN_QUEST_COUNT] = {
+        [CAIN_QUEST_GIVEN] = "qstsa1q41",  [CAIN_QUEST_SCROLL] = "qstsa1q42",   [CAIN_QUEST_KEY] = "qstsa1q43",
+        [CAIN_QUEST_OPENED] = "qstsa1q44", [CAIN_QUEST_RESCUED] = "qstsa1q46b", [CAIN_QUEST_REWARDED] = "qstsComplete"};
+    if (keys[hero->cain_quest] == NULL) {
+        snprintf(text, size, "Help Akara with the Den of Evil first.");
+        return;
+    }
+    size_t length = 0;
+    if (hero->cain_quest == CAIN_QUEST_KEY) {
+        for (int i = 0; i < CAIRN_STONES; i++) {
+            length += (size_t)snprintf(text + length, size - length, "%s%s", QuestPanel_GetStoneName(order[i]),
+                                       i + 1 < CAIRN_STONES ? ", " : "\n");
+        }
+    }
+    snprintf(text + length, size - length, "%s", GameText_Get(keys[hero->cain_quest], "Find Deckard Cain."));
+}
+
+void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left, const int cairn_order[CAIRN_STONES]) {
     Sprite_DrawMulti(panel->background, 0, panel->x, panel->y, 2, 2);
     for (int i = 0; i < ACT_COUNT; i++) {
         // Each tab has an image in front and one in the background
@@ -147,6 +172,9 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left)
         int            frame  = FRAME_LOCKED;
         if (i == 0 && hero->den_quest != DEN_QUEST_UNKNOWN) {
             frame = hero->den_quest == DEN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
+        }
+        if (i == CAIN_INDEX && hero->cain_quest != CAIN_QUEST_UNKNOWN) {
+            frame = hero->cain_quest == CAIN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
         }
         Sprite_DrawMulti(panel->socket, panel->selected == i ? 1 : 0, socket.x, socket.y, 1, 1);
         Sprite_DrawMulti(panel->images[i], (uint8_t)frame, socket.x + IMAGE_OFFSET, socket.y + IMAGE_OFFSET, 1, 1);
@@ -160,6 +188,9 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left)
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
     if (panel->selected == 0) {
         QuestPanel__DescribeDen(hero, monsters_left, text, sizeof(text));
+    }
+    if (panel->selected == CAIN_INDEX) {
+        QuestPanel__DescribeCain(hero, cairn_order, text, sizeof(text));
     }
     TextLines_Split(&lines, text, TEXT_COLUMNS);
     for (int i = 0; i < lines.count && i < TEXT_ROWS; i++) {

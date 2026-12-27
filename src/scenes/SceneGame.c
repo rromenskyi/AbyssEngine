@@ -39,6 +39,7 @@
 #define VIEW_HEIGHT     600
 #define WALK_SPEED      7 // Subtiles per second
 #define RUN_SPEED       11
+#define THING_RANGE     4.5
 #define STASH_RANGE     3 // Subtiles
 #define WARP_RANGE      3
 #define WARP_LIMIT      10  // The way may end a bit earlier
@@ -61,6 +62,8 @@
 #define HIDDEN_ROLLS    2 // How often a body or a hiding place may have something
 #define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
 
+#define RING_CODE       "rin"
+#define RING_LEVEL      15
 #define PORTAL_RANGE    2 // Subtiles
 #define PORTAL_DISTANCE 4 // Between a new portal and the hero
 #define PORTAL_TOKEN    "tp"
@@ -92,6 +95,7 @@ enum AreaId {
     AREA_TAMOE,
     AREA_PIT_1,
     AREA_PIT_2,
+    AREA_TRISTRAM,
     AREA_COUNT,
     NO_AREA
 };
@@ -117,13 +121,14 @@ static const AreaInfo area_infos[AREA_COUNT] = {
         {LEVEL_ID_PASSAGE_1,   "Underground Passage Level 1", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
     [AREA_PASSAGE_2] =
         {LEVEL_ID_PASSAGE_2,   "Underground Passage Level 2", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_WOOD]   = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA},    3          },
-    [AREA_MARSH]  = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE},  4          },
-    [AREA_HOLE_1] = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_HOLE_2] = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_TAMOE]  = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA},    NO_WAYPOINT},
-    [AREA_PIT_1]  = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_PIT_2]  = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_WOOD]     = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA},    3          },
+    [AREA_MARSH]    = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE},  4          },
+    [AREA_HOLE_1]   = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_HOLE_2]   = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_TAMOE]    = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA},    NO_WAYPOINT},
+    [AREA_PIT_1]    = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_PIT_2]    = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
 };
 
 static enum AreaId Game__FindArea(int level) {
@@ -179,6 +184,7 @@ typedef struct SceneGame {
     enum PortalEnd wanted_portal; // The hero is walking to
     int            found_warp;    // The way to another area below the mouse, or NO_WARP
     int            wanted_warp;   // The hero is walking to, or NO_WARP
+    int            stones;        // How many of the Cairn Stones were touched in the right order
     bool           in_pass;       // The hero was there at the last update, so it was not entered just now
     GamePanels    *panels;
     Dialog        *dialog;
@@ -268,7 +274,8 @@ static void Game__UpdateLevel(SceneGame *scene) {
     scene->level       = level;
     Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
     GamePanels_SetInTown(scene->panels, in_town);
-    const char *music = LevelMap_IsCave(scene->map) ? MUSIC_ACT1_CAVES : MUSIC_ACT1_WILD;
+    const char *outside = level == LEVEL_ID_TRISTRAM ? MUSIC_ACT1_TRISTRAM : MUSIC_ACT1_WILD;
+    const char *music   = LevelMap_IsCave(scene->map) ? MUSIC_ACT1_CAVES : outside;
     AudioManager_PlayMusic(in_town ? MUSIC_ACT1_TOWN1 : music, true);
 }
 
@@ -311,6 +318,47 @@ static PathPoint Game__FindArrival(const LevelMap *map, PathPoint warp) {
     return result;
 }
 
+// Finds a free place in sight of the center, some steps away if possible
+static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
+    const PathGrid grid   = LevelMap_GetCollision(map);
+    const Walker   origin = {.x = center.x + 0.5, .y = center.y + 0.5};
+    PathPoint      result = center;
+    double         best   = PORTAL_DISTANCE;
+    for (int y = -PORTAL_DISTANCE; y <= PORTAL_DISTANCE; y++) {
+        for (int x = -PORTAL_DISTANCE; x <= PORTAL_DISTANCE; x++) {
+            const PathPoint cell  = {center.x + x, center.y + y};
+            const double    error = fabs(hypot(x, y) - PORTAL_DISTANCE);
+            if (error < best && !PathFinder_IsBlocked(&grid, cell.x, cell.y) &&
+                Walker_IsWayFree(&origin, &grid, cell)) {
+                best   = error;
+                result = cell;
+            }
+        }
+    }
+    return result;
+}
+
+// Puts what the search for Cain changed into an area that is loaded already
+static void Game__PlaceQuestThings(SceneGame *scene, enum AreaId id) {
+    const Area     *area  = &scene->areas[id];
+    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    if (id == AREA_ACT_1 && quest >= CAIN_QUEST_RESCUED) {
+        Population_AddCain(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
+                           PALETTE_ACT_1);
+    } else if (id == AREA_STONY && quest >= CAIN_QUEST_OPENED) {
+        const PathPoint goal = LevelMap_GetGoal(area->map);
+        Population_AddPortal(area->population, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
+    } else if (id == AREA_TRISTRAM) {
+        Population_AddPortal(area->population, LevelMap_GetStart(area->map), LEVEL_ID_STONY_FIELD, PALETTE_ACT_1);
+        for (int i = 0; quest >= CAIN_QUEST_RESCUED && i < (int)Population_GetCount(area->population); i++) {
+            int number;
+            if (Population_GetUse(area->population, i, &number) == THING_USE_GIBBET) {
+                Population_Activate(area->population, i);
+            }
+        }
+    }
+}
+
 static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
     Area           *area = &scene->areas[id];
     const AreaInfo *info = &area_infos[id];
@@ -332,6 +380,9 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
         Monsters_AddUnique(area->monsters, info->unique, start, info->has_home ? &home : NULL);
     }
     area->loot = Loot_Create(area->map, PALETTE_ACT_1);
+    if (scene->panels != NULL) {
+        Game__PlaceQuestThings(scene, id);
+    }
     return true;
 }
 
@@ -443,6 +494,10 @@ void *Game_Create(void) {
     free(data);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     result->help = HelpPanel_Create();
+    int order[CAIRN_STONES];
+    Conversation_GetCairnOrder(Game__GetSeed(), order);
+    GamePanels_SetCairnOrder(result->panels, order);
+    Game__PlaceQuestThings(result, AREA_ACT_1);
     GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
@@ -844,6 +899,11 @@ static Person Game__GetPerson(const SceneGame *scene, int index) {
     return Conversation_FindPerson(Population_GetName(scene->population, index));
 }
 
+static ThingUse Game__GetUse(const SceneGame *scene, int index) {
+    int number;
+    return Population_GetUse(scene->population, index, &number);
+}
+
 static void Game__OpenDialog(SceneGame *scene, int index) {
     const Person person = Game__GetPerson(scene, index);
     unsigned choices = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
@@ -851,11 +911,32 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     if (Conversation_GetDenLine(person, GamePanels_GetDenQuest(scene->panels), &line)) {
         choices |= 1U << DIALOG_CHOICE_QUEST;
     }
+    if (Conversation_GetCainLine(person, GamePanels_GetDenQuest(scene->panels), GamePanels_GetCainQuest(scene->panels),
+                                 &line)) {
+        choices |= 1U << DIALOG_CHOICE_CAIN;
+    }
     if (Game__GetTrader(scene, index) != NO_TRADER) {
         choices |= 1U << DIALOG_CHOICE_TRADE;
     }
+    if (person == PERSON_CAIN) {
+        choices |= 1U << DIALOG_CHOICE_IDENTIFY;
+    }
     scene->trader = index;
     Dialog_Open(scene->dialog, Conversation_GetName(person), choices);
+}
+
+// The reward for the rescue of Cain
+static void Game__GiveRing(SceneGame *scene) {
+    const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), RING_CODE);
+    HeroItem        ring = {.quantity = 0};
+    if (kind == NULL) {
+        return;
+    }
+    ItemMagic_Enchant(GamePanels_GetMagic(scene->panels), kind, RING_LEVEL, ITEM_QUALITY_RARE, &scene->random, &ring);
+    ring.unidentified = false;
+    if (!GamePanels_PickUp(scene->panels, kind, &ring)) {
+        Loot_Drop(scene->loot, kind, &ring, scene->walker.x, scene->walker.y);
+    }
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
@@ -866,10 +947,11 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (choice == NO_DIALOG_CHOICE || scene->trader == NOBODY) {
         return;
     }
-    const int      index  = scene->trader;
-    const Person   person = Game__GetPerson(scene, index);
-    const DenQuest quest  = GamePanels_GetDenQuest(scene->panels);
-    SpokenLine     line;
+    const int       index  = scene->trader;
+    const Person    person = Game__GetPerson(scene, index);
+    const DenQuest  quest  = GamePanels_GetDenQuest(scene->panels);
+    const CainQuest cain   = GamePanels_GetCainQuest(scene->panels);
+    SpokenLine      line;
     switch (choice) {
     case DIALOG_CHOICE_QUEST:
         if (!Conversation_GetDenLine(person, quest, &line)) {
@@ -877,6 +959,23 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
         }
         GamePanels_SetDenQuest(scene->panels, Conversation_AdvanceDen(person, quest));
         break;
+    case DIALOG_CHOICE_CAIN:
+        if (!Conversation_GetCainLine(person, quest, cain, &line)) {
+            return;
+        }
+        GamePanels_SetCainQuest(scene->panels, Conversation_AdvanceCain(person, cain));
+        if (cain == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
+            Game__GiveRing(scene);
+        }
+        break;
+    case DIALOG_CHOICE_IDENTIFY: {
+        char      text[64];
+        const int count = GamePanels_IdentifyAll(scene->panels);
+        snprintf(text, sizeof(text), count == 0 ? "There is nothing to identify" : "%d identified", count);
+        GamePanels_ShowMessage(scene->panels, text);
+        Dialog_Close(scene->dialog);
+        return;
+    }
     case DIALOG_CHOICE_INTRODUCTION:
         line = Conversation_GetIntroduction(person, current_hero.hero_class);
         break;
@@ -896,9 +995,10 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
 }
 
 // Lets the hero say something about the Den of Evil
-static void Game__CommentDen(const SceneGame *scene, const char *event) {
+// The hero says something about the first act
+static void Game__Comment(const SceneGame *scene, const char *event) {
     char sound[64];
-    snprintf(sound, sizeof(sound), "ESOUND_%s_ACT1_%s_DEN", HeroClass_GetName(current_hero.hero_class), event);
+    snprintf(sound, sizeof(sound), "ESOUND_%s_ACT1_%s", HeroClass_GetName(current_hero.hero_class), event);
     for (char *ch = sound; *ch != '\0'; ch++) {
         *ch = (char)toupper((unsigned char)*ch);
     }
@@ -911,7 +1011,7 @@ static void Game__UpdateQuest(SceneGame *scene) {
     }
     if (scene->area == AREA_DEN && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
         GamePanels_SetDenQuest(scene->panels, DEN_QUEST_ENTERED);
-        Game__CommentDen(scene, "FIND");
+        Game__Comment(scene, "FIND_DEN");
     }
 }
 
@@ -929,7 +1029,7 @@ static void Game__CountDenKill(SceneGame *scene) {
     }
     GamePanels_SetDenQuest(scene->panels, DEN_QUEST_CLEARED);
     GamePanels_ShowMessage(scene->panels, "The Den of Evil is cleared. Return to Akara for a reward");
-    Game__CommentDen(scene, "COMPLETE");
+    Game__Comment(scene, "COMPLETE_DEN");
 }
 
 static void Game__Visit(SceneGame *scene, int index) {
@@ -1015,6 +1115,79 @@ static void Game__UseWaypoint(SceneGame *scene) {
     GamePanels_OpenWaypoints(scene->panels, waypoint);
 }
 
+static void Game__TouchStone(SceneGame *scene, int index, int stone) {
+    int  order[CAIRN_STONES];
+    char sound[32];
+    Conversation_GetCairnOrder(Game__GetSeed(), order);
+    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    if (quest != CAIN_QUEST_KEY || order[scene->stones] != stone) {
+        char text[64];
+        snprintf(text, sizeof(text), quest > CAIN_QUEST_KEY ? "Nothing happens" : "Nothing happens at the stone %s",
+                 QuestPanel_GetStoneName(stone));
+        GamePanels_ShowMessage(scene->panels, text);
+        return;
+    }
+    scene->stones++;
+    Population_Activate(scene->population, index);
+    snprintf(sound, sizeof(sound), "ESOUND_CAIRN_STONE_%d", scene->stones);
+    Dialog_PlayVoice(scene->dialog, sound);
+    if (scene->stones < CAIRN_STONES) {
+        return;
+    }
+    scene->stones = 0;
+    Dialog_PlayVoice(scene->dialog, "ESOUND_CAIRN_SUCCESS");
+    GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_OPENED);
+    Game__PlaceQuestThings(scene, AREA_STONY);
+}
+
+// Returns true if the hero left the area
+static bool Game__UseThing(SceneGame *scene, int index) {
+    int             number;
+    const ThingUse  use   = Population_GetUse(scene->population, index, &number);
+    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    switch (use) {
+    case THING_USE_TREE:
+        if (quest <= CAIN_QUEST_GIVEN) {
+            GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_SCROLL);
+            Population_Activate(scene->population, index);
+            GamePanels_ShowMessage(scene->panels, "You found the Scroll of Inifuss. Akara may be able to read it");
+        } else {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+        }
+        return false;
+    case THING_USE_STONE:
+        Game__TouchStone(scene, index, number);
+        return false;
+    case THING_USE_GIBBET:
+        if (quest < CAIN_QUEST_RESCUED) {
+            GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_RESCUED);
+            Population_Activate(scene->population, index);
+            Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_GIBBET_DROP");
+            Game__Comment(scene, "RESCUE_CAIN");
+            GamePanels_ShowMessage(scene->panels, "Cain is free. He waits for you in the Rogue Encampment");
+            Game__PlaceQuestThings(scene, AREA_ACT_1);
+        }
+        return false;
+    case THING_USE_PORTAL: {
+        const enum AreaId other = Game__FindArea(number);
+        if (other == NO_AREA || !Game__LoadArea(scene, other)) {
+            GamePanels_ShowMessage(scene->panels, "The portal leads nowhere");
+            return false;
+        }
+        const LevelMap *map   = scene->areas[other].map;
+        const PathPoint place = other == AREA_STONY ? LevelMap_GetGoal(map) : LevelMap_GetStart(map);
+        GameSound_Play(&scene->travel_sound);
+        Game__EnterArea(scene, other, Game__FindFreeSubtile(map, place));
+        if (other == AREA_TRISTRAM) {
+            Game__Comment(scene, "FIND_TRISTRAM");
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 static void Game__UpdateVisit(SceneGame *scene) {
     if (scene->trader != NOBODY) {
         if (GamePanels_IsTrading(scene->panels) || Dialog_IsOpen(scene->dialog)) {
@@ -1033,7 +1206,8 @@ static void Game__UpdateVisit(SceneGame *scene) {
     const PathPoint stash    = Population_GetSubtile(scene->population, scene->visited);
     const double    x        = stash.x + 0.5 - scene->walker.x;
     const double    y        = stash.y + 0.5 - scene->walker.y;
-    const bool      in_range = (x * x) + (y * y) <= STASH_RANGE * STASH_RANGE;
+    const double    range    = Game__GetUse(scene, scene->visited) == THING_USE_NONE ? STASH_RANGE : THING_RANGE;
+    const bool      in_range = (x * x) + (y * y) <= range * range;
     if (in_range) {
         Walker_Stop(&scene->walker);
         Character_LookAt(scene->hero, x, y);
@@ -1046,6 +1220,10 @@ static void Game__UpdateVisit(SceneGame *scene) {
             Game__OpenChest(scene, scene->visited);
         } else if (scene->visited == Population_FindWaypoint(scene->population)) {
             Game__UseWaypoint(scene);
+        } else if (Game__GetUse(scene, scene->visited) != THING_USE_NONE) {
+            if (Game__UseThing(scene, scene->visited)) {
+                return; // The hero is somewhere else now
+            }
         } else {
             GamePanels_OpenStash(scene->panels);
         }
@@ -1122,26 +1300,6 @@ static void Game__UpdateWanted(SceneGame *scene) {
         scene->wanted = NO_LOOT;
         scene->target = (PathPoint){-1, -1};
     }
-}
-
-// Finds a free place in sight of the center, some steps away if possible
-static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
-    const PathGrid grid   = LevelMap_GetCollision(map);
-    const Walker   origin = {.x = center.x + 0.5, .y = center.y + 0.5};
-    PathPoint      result = center;
-    double         best   = PORTAL_DISTANCE;
-    for (int y = -PORTAL_DISTANCE; y <= PORTAL_DISTANCE; y++) {
-        for (int x = -PORTAL_DISTANCE; x <= PORTAL_DISTANCE; x++) {
-            const PathPoint cell  = {center.x + x, center.y + y};
-            const double    error = fabs(hypot(x, y) - PORTAL_DISTANCE);
-            if (error < best && !PathFinder_IsBlocked(&grid, cell.x, cell.y) &&
-                Walker_IsWayFree(&origin, &grid, cell)) {
-                best   = error;
-                result = cell;
-            }
-        }
-    }
-    return result;
 }
 
 // Connects the place of the hero with the town. An older portal disappears.
@@ -1360,6 +1518,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
             Game__GoToWarp(scene, scene->found_warp);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
                                                 scene->hovered == Population_FindWaypoint(scene->population) ||
+                                                Game__GetUse(scene, scene->hovered) != THING_USE_NONE ||
                                                 Population_IsChest(scene->population, scene->hovered) ||
                                                 Game__GetPerson(scene, scene->hovered) != NO_PERSON)) {
             Game__Visit(scene, scene->hovered);

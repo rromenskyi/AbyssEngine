@@ -24,7 +24,8 @@ enum LevelId {
     LEVEL_ID_CAVE_2      = 13,
     LEVEL_ID_PASSAGE_2   = 14,
     LEVEL_ID_HOLE_2      = 15,
-    LEVEL_ID_PIT_2       = 16
+    LEVEL_ID_PIT_2       = 16,
+    LEVEL_ID_TRISTRAM    = 38
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision
