@@ -14,6 +14,27 @@ Before running the engine, make sure it is [configured](#configuration) properly
 You can hang out with the developers and other community members on `#AbyssEngine` at `irc.libera.chat`.
 We no longer maintain a Discord presence. Any such servers are not affiliated with this project.
 
+## Absolutely no piracy
+
+This is an engine, not a game. There are no graphics, sounds, texts or other game files in this repository, and there
+never will be. Do not ask where to download them, and do not post links to copies.
+
+To play, you need your own copy of Diablo II **and** the expansion Lord of Destruction. If you still have the discs,
+you are all set. If not, Blizzard still offers the classic games:
+
+1. Look for *Diablo II* and *Diablo II: Lord of Destruction* in the [Battle.net shop](https://us.shop.battle.net/). These
+   are the games from 2000 and 2001, not *Diablo II: Resurrected*, whose files do not work here. The expansion can only
+   be bought by those who [own the first game](https://support.blizzard.com/en/article/285447). Old keys from a box can
+   be redeemed on the account.
+2. Log in to your [Battle.net account](https://account.battle.net/games) in a browser and find the classic games there.
+   The keys and the installers are on the same page. The Battle.net app does not list these games.
+3. Install both, and point the engine to the folder with the MPQ files, see [below](#quick-start-on-macos).
+
+What is on sale differs between countries and may change. Please support the people who made this wonderful game.
+
+Diablo and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. This project is not affiliated with or
+endorsed by them.
+
 ## Supported Platforms
 
 * Windows 10+ (x64, Arm64)
