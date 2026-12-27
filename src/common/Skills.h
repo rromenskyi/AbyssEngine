@@ -206,6 +206,7 @@ Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, cons
 typedef struct Summon {
     int         skill;   // The id
     const char *monster; // Its class in the table of monsters
+    const char *sound;   // It makes when it appears
     bool        needs_corpse;
     int         limit; // How many there can be at the same time
     int         level; // Of the hero

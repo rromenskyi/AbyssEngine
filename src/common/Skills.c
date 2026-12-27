@@ -406,6 +406,7 @@ Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
         const int mastery   = Skills__GetLevelOf(skills, SKILL_SKELETON_MASTERY);
         const int row       = Skills_Find(skills, SKILL_SKELETON_MASTERY);
         result.monster      = "NecroSkeleton";
+        result.sound        = "ESOUND_SKELETON_RAISE";
         result.needs_corpse = true;
         result.limit        = level <= SKELETONS_FULL_RATE
                                   ? level
@@ -420,6 +421,7 @@ Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
         const int mastery     = Skills__GetLevelOf(skills, SKILL_GOLEM_MASTERY);
         const int row         = Skills_Find(skills, SKILL_GOLEM_MASTERY);
         result.monster        = "ClayGolem";
+        result.sound          = "ESOUND_GOLEMCLAY_SPAWN";
         result.life_percent   = info->parameters[PARAMETER(1)] * (level - 1);
         result.damage_percent = info->parameters[PARAMETER(2)] * (level - 1);
         if (mastery > 0) {
@@ -427,10 +429,12 @@ Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
         }
     } else if (info->id == SKILL_RAVEN) {
         result.monster = "Druid Hawk";
+        result.sound   = "ESOUND_DRUID_SUMMON";
         result.limit   = info->parameters[PARAMETER(2)];
         result.blows   = Skills_GetValue(info, 5, level);
     } else {
         result.monster  = "Druid Spirit Wolf";
+        result.sound    = "ESOUND_DRUID_SUMMON";
         result.limit    = info->parameters[PARAMETER(3)];
         result.attack  += result.attack * Skills_GetValue(info, 1, level) / 100;
     }

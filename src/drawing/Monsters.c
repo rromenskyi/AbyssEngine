@@ -25,7 +25,7 @@
 #define ACTIVE_DISTANCE 60 // Those further away from the hero do nothing
 #define SIGHT_DISTANCE  18
 #define LOSE_DISTANCE   35
-#define RUN_FACTOR      1.7 // Our own choice
+#define RUN_FACTOR      2 // Our own choice
 #define ATTACK_DISTANCE 2.2
 #define CROWD_DISTANCE  1.0
 #define FLEE_DISTANCE   12
@@ -101,6 +101,7 @@ typedef enum MonsterState {
     MONSTER_STATE_FLEE,
     MONSTER_STATE_ATTACK,
     MONSTER_STATE_HIT,
+    MONSTER_STATE_APPEARING, // Only allies
     MONSTER_STATE_DYING,
     MONSTER_STATE_DEAD
 } MonsterState;
@@ -926,7 +927,25 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
                               .raising   = NOBODY,
                               .target    = NOBODY,
                               .character = Character_Clone(kind->images[Monsters__Random(monsters, 0, MAX_VARIANTS - 1)])};
-    Walker_Place(&ally->walker, Monsters__FindPlace(monsters, x, y));
+    // Skeletons stand up where the corpse is
+    const PathPoint cell = {(int)floor(x), (int)floor(y)};
+    Walker_Place(&ally->walker, summon->needs_corpse && !PathFinder_IsBlocked(&grid, cell.x, cell.y)
+                                    ? cell
+                                    : Monsters__FindPlace(monsters, x, y));
+    Character_LookAt(ally->character, monsters->hero_x - ally->walker.x, monsters->hero_y - ally->walker.y);
+    if (Character_HasMode(ally->character, CHARACTER_MODE_SPAWN)) {
+        Monsters__SetState(ally, MONSTER_STATE_APPEARING);
+        Character_Play(ally->character, CHARACTER_MODE_SPAWN);
+    }
+    if (summon->sound != NULL) {
+        GameSound  variants[MAX_NOISES];
+        DataTable *sounds = GameSound_LoadTable();
+        const int  count  = GameSound_FindAll(sounds, summon->sound, variants, MAX_NOISES);
+        DataTable_Destroy(&sounds);
+        if (count > 0) {
+            GameSound_Play(&variants[Combat_Random(&monsters->noise_random, (uint32_t)count)]);
+        }
+    }
     return true;
 }
 

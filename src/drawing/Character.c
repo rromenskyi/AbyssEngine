@@ -58,10 +58,10 @@ struct Character {
 };
 
 static const char *class_tokens[HERO_CLASS_COUNT]            = {"am", "ai", "ne", "ba", "pa", "so", "dz"};
-static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh",
-                                                                "dt", "dd", "sc", "kk", "th"};
-static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh",
-                                                                "dt", "dd", "sc", "kk", "th"};
+static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh", "dt",
+                                                                "dd", "sc", "kk", "th", "s1"};
+static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh", "dt",
+                                                                "dd", "sc", "kk", "th", "s1"};
 static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
@@ -197,7 +197,7 @@ Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, cons
     }
     Character *result = Character__CreateEmpty(palette_name);
     for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
-        if (i == CHARACTER_MODE_KICK && hero_class != HERO_CLASS_ASSASSIN) {
+        if ((i == CHARACTER_MODE_KICK && hero_class != HERO_CLASS_ASSASSIN) || i == CHARACTER_MODE_SPAWN) {
             continue;
         }
         if (i == CHARACTER_MODE_THROW && Character__FindWeaponClass(CHARACTER_FOLDER_HEROES, class_tokens[hero_class],

@@ -18,6 +18,7 @@ typedef enum CharacterMode {
     CHARACTER_MODE_CAST,
     CHARACTER_MODE_KICK,  // Only assassins have it
     CHARACTER_MODE_THROW, // Depends on the weapon
+    CHARACTER_MODE_SPAWN, // Those who are called appear with it. It is something else for other monsters
     CHARACTER_MODE_COUNT
 } CharacterMode;
 
