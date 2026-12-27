@@ -95,4 +95,6 @@ int  GamePanels_TakeWaypoint(GamePanels *panels); // The one that was chosen jus
 // Fills in what the weapon in the hand does when it is thrown and returns it, or NULL if it stays in the hand
 const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit);
 
+const ItemKind *GamePanels_GetWeapon(const GamePanels *panels); // In the hand of the hero, or NULL
+
 #endif // ABYSS_GAME_PANELS_H

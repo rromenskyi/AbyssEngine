@@ -768,6 +768,8 @@ void GamePanels_OpenStash(GamePanels *panels) {
     panels->right = RIGHT_INVENTORY;
 }
 
+const ItemKind *GamePanels_GetWeapon(const GamePanels *panels) { return GamePanels__GetWeapon(panels); }
+
 bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint) {
     return waypoint >= 0 && (panels->hero.waypoints & (1U << waypoint)) != 0;
 }

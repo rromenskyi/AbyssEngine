@@ -102,3 +102,7 @@ add_test(NAME conversation_test COMMAND $<TARGET_FILE:conversation_test>)
 add_executable(skills_test ./SkillsTest.c ../src/common/Skills.c ../src/common/Combat.c ../src/types/DataTable.c)
 
 add_test(NAME skills_test COMMAND $<TARGET_FILE:skills_test>)
+
+add_executable(weapon_sounds_test ./WeaponSoundsTest.c ../src/common/WeaponSounds.c)
+
+add_test(NAME weapon_sounds_test COMMAND $<TARGET_FILE:weapon_sounds_test>)

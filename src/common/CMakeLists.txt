@@ -28,5 +28,6 @@ target_sources(${PROJECT_NAME}
         TextLines.c TextLines.h
         Treasure.c Treasure.h
         Walker.c Walker.h
+        WeaponSounds.c WeaponSounds.h
         Wilderness.c Wilderness.h
 )

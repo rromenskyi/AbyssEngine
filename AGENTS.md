@@ -80,7 +80,7 @@ open without a sound, and are full again in every new game. The other things tha
 like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
 uniques. Monsters other than shamans only hit from close by. Poison works at once instead of over time. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
-in the tables. Blows of the hero are silent, as is everything but music, speech and falling items. Death costs
+in the tables. Skills, steps and the pain of the hero are silent. Death costs
 nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. About
 half of the skills are missing and cannot be learned, among them most summons, traps, shape shifting and martial arts.
 Skills other than missiles are silent. Buffs and auras are not shown on the hero, and auras only help the hero. The

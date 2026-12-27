@@ -10,6 +10,7 @@
 #include "../common/Shop.h"
 #include "../common/Treasure.h"
 #include "../common/Walker.h"
+#include "../common/WeaponSounds.h"
 #include "../drawing/Character.h"
 #include "../drawing/Dialog.h"
 #include "../drawing/GameMenu.h"
@@ -65,6 +66,8 @@
 #define PORTAL_MODE     "on"
 #define PORTAL_SPEED    200
 #define PORTAL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_CAST"
+#define KICK_SOUND      "ESOUND_WEAPON_KICK"
+#define MAX_NOISES      8
 #define WAYPOINT_SOUND  "ESOUND_OBJECT_WAYPOINT_OPEN"
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
@@ -123,6 +126,7 @@ typedef struct SceneGame {
     size_t         object_capacity;
     Character     *hero;
     HeroLook       look; // What the images of the hero show
+    DataTable     *sounds;
     GameSound      portal_sound;
     GameSound      travel_sound;
     GameSound      waypoint_sound;
@@ -418,11 +422,10 @@ void *Game_Create(void) {
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     result->lights    = Lights_Create();
 
-    DataTable *sounds      = GameSound_LoadTable();
-    result->portal_sound   = GameSound_Find(sounds, PORTAL_SOUND);
-    result->travel_sound   = GameSound_Find(sounds, TRAVEL_SOUND);
-    result->waypoint_sound = GameSound_Find(sounds, WAYPOINT_SOUND);
-    DataTable_Destroy(&sounds);
+    result->sounds         = GameSound_LoadTable();
+    result->portal_sound   = GameSound_Find(result->sounds, PORTAL_SOUND);
+    result->travel_sound   = GameSound_Find(result->sounds, TRAVEL_SOUND);
+    result->waypoint_sound = GameSound_Find(result->sounds, WAYPOINT_SOUND);
 
     Game__UpdateLevel(result);
     return result;
@@ -1406,6 +1409,20 @@ static CharacterMode Game__GetAttackMode(const SceneGame *scene, const SkillInfo
     return Character_HasMode(scene->hero, result) ? result : CHARACTER_MODE_ATTACK;
 }
 
+// Plays one of the variants of a sound
+static void Game__PlayNoise(const SceneGame *scene, const char *handle) {
+    GameSound variants[MAX_NOISES];
+    const int count = GameSound_FindAll(scene->sounds, handle, variants, MAX_NOISES);
+    if (count > 0) {
+        GameSound_Play(&variants[rand() % count]);
+    }
+}
+
+static bool Game__IsKick(const SceneGame *scene) {
+    return scene->skill != NO_SKILL &&
+           GamePanels_GetSkills(scene->panels)->infos[scene->skill].id == SKILL_DRAGON_TALON;
+}
+
 static void Game__StartAttack(SceneGame *scene, bool shooting) {
     const Skills    *skills = GamePanels_GetSkills(scene->panels);
     const SkillInfo *info   = scene->skill == NO_SKILL ? NULL : &skills->infos[scene->skill];
@@ -1439,6 +1456,10 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
                               : Game__GetAttackMode(scene, info));
     scene->attacking = true;
     scene->shooting  = shooting;
+    if (!shooting && (info == NULL || info->kind == SKILL_KIND_STRIKE)) {
+        Game__PlayNoise(scene,
+                        Game__IsKick(scene) ? KICK_SOUND : WeaponSounds_GetSwing(GamePanels_GetWeapon(scene->panels)));
+    }
 }
 
 static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
@@ -1468,6 +1489,9 @@ static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
     }
     GamePanels_Steal(scene->panels, damage);
     if (damage > 0) {
+        // Feet are no weapons
+        const ItemKind *weapon = Game__IsKick(scene) ? NULL : GamePanels_GetWeapon(scene->panels);
+        Game__PlayNoise(scene, WeaponSounds_GetImpact(weapon));
         GamePanels_WearWeapon(scene->panels);
     }
     if (scene->skill != NO_SKILL) {
@@ -1821,6 +1845,7 @@ void Game_Free(void **scene_ref) {
     Walker_Stop(&scene->walker);
     Missiles_Destroy(&scene->missiles);
     DataTable_Destroy(&scene->treasures);
+    DataTable_Destroy(&scene->sounds);
     free(scene->objects);
     Label_Destroy(&scene->loot_label);
     Label_Destroy(&scene->foe_label);
