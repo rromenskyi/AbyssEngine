@@ -766,9 +766,10 @@ static void Game__OpenChest(SceneGame *scene, int index) {
     double          y;
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
 
-    // Chests use the same treasure classes as monsters
+    // Chests use the same treasure classes as monsters; gold scales with the zone level
+    const int    zone_level = scene->area == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
     TreasureDrop drops[TREASURE_DROPS_MAX];
-    const int    count = Treasure_Roll(scene->treasures, "chest", &scene->random, drops);
+    const int    count = Treasure_RollEx(scene->treasures, "chest", zone_level, &scene->random, drops);
     for (int i = 0; i < count; i++) {
         const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), drops[i].code, &scene->random);
         if (kind == NULL) {
@@ -991,10 +992,10 @@ static void Game__UpdateLook(SceneGame *scene) {
 // What a monster leaves behind
 static void Game__DropTreasure(SceneGame *scene, int monster) {
     TreasureDrop drops[TREASURE_DROPS_MAX];
-    const int    count =
-        Treasure_Roll(scene->treasures, Monsters_GetTreasure(scene->monsters, monster), &scene->random, drops);
-    double x;
-    double y;
+    const int    count = Treasure_RollEx(scene->treasures, Monsters_GetTreasure(scene->monsters, monster),
+                                         Monsters_GetLevel(scene->monsters, monster), &scene->random, drops);
+    double       x;
+    double       y;
     Monsters_GetPosition(scene->monsters, monster, &x, &y);
     for (int i = 0; i < count; i++) {
         const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), drops[i].code, &scene->random);

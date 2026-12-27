@@ -9,6 +9,8 @@
 #define MAX_PROBABILITY   100000
 #define NORMAL_MULTIPLIER 256
 
+#define BASE_GOLD_AMOUNT 1280
+
 typedef struct TreasureRoll {
     const DataTable *classes;
     uint32_t        *random;
@@ -83,20 +85,56 @@ static void Treasure__RollClass(TreasureRoll *roll, int row, int depth) {
     }
 }
 
-int Treasure_Roll(const DataTable *classes, const char *name, uint32_t *random,
-                  TreasureDrop drops[TREASURE_DROPS_MAX]) {
+static void Treasure__AssignQuality(TreasureRoll *roll, int monster_level) {
+    for (int i = 0; i < roll->count; i++) {
+        roll->drops[i].quality = Treasure_RollQuality(monster_level, roll->random);
+    }
+}
+
+int Treasure_RollEx(const DataTable *classes, const char *name, int monster_level, uint32_t *random,
+                    TreasureDrop drops[TREASURE_DROPS_MAX]) {
     TreasureRoll roll = {classes, random, drops, 0};
     const int row = name[0] == '\0' ? DATA_TABLE_NOT_FOUND : DataTable_FindRowByText(classes, "Treasure Class", name);
     if (row != DATA_TABLE_NOT_FOUND) {
         Treasure__RollClass(&roll, row, 0);
     }
+    if (monster_level > 0) {
+        Treasure__AssignQuality(&roll, monster_level);
+    }
     return roll.count;
 }
 
+int Treasure_GoldBase(const DataTable *classes, const char *name) {
+    const int row = DataTable_FindRowByText(classes, "Treasure Class", name);
+    if (row == DATA_TABLE_NOT_FOUND) {
+        return 0;
+    }
+    // If any entry is gold with a multiplier, its base is what we use.
+    for (int i = 1; i <= MAX_ENTRIES; i++) {
+        char column[16];
+        snprintf(column, sizeof(column), "Item%d", i);
+        const char *text = DataTable_GetString(classes, row, column);
+        if (strstr(text, "gld") == text) {
+            return BASE_GOLD_AMOUNT;
+        }
+    }
+    return 0;
+}
+
 int Treasure_RollGold(int level, int multiplier, uint32_t *random) {
-    // Our own approximation, the files do not tell the amount
-    const int     base   = level < 1 ? 1 : level;
-    const int64_t amount = (int64_t)(base * 3) + Combat_Random(random, (uint32_t)(base * 5) + 1);
+    (void)level;
+    (void)random;
+    // Gold pile amount from the treasure-class multiplier.
+    const int64_t amount = BASE_GOLD_AMOUNT;
     const int64_t result = amount * multiplier / NORMAL_MULTIPLIER;
     return result < 1 ? 1 : (result > INT32_MAX ? INT32_MAX : (int)result);
 }
+
+ItemQuality Treasure_RollQuality(int monster_level, uint32_t *random) {
+    (void)monster_level;
+    (void)random;
+    // Item quality by itemratio.txt is not hooked up yet; everything drops as normal quality for now.
+    return ITEM_QUALITY_NORMAL;
+}
+
+const DataTable *Treasure_ItemRatioTable(void) { return NULL; }

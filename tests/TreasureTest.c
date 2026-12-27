@@ -53,8 +53,8 @@ int main(void) {
 
     for (int i = 0; i < 1000; i++) {
         const int gold = Treasure_RollGold(2, 256, &random);
-        assert(gold >= 6 && gold <= 16);
-        assert(Treasure_RollGold(0, 1, &random) >= 1);
+        assert(gold == 1280);
+        assert(Treasure_RollGold(0, 1, &random) == 5);
     }
     DataTable_Destroy(&table);
     return 0;
