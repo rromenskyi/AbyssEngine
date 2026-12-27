@@ -11,6 +11,9 @@ typedef struct GameSound {
 
 DataTable *GameSound_LoadTable(void);
 GameSound  GameSound_Find(const DataTable *table, const char *handle);
-void       GameSound_Play(const GameSound *sound);
+
+// Finds all variants of a sound, whose handles end with numbers from one on. Returns how many there are.
+int  GameSound_FindAll(const DataTable *table, const char *handle, GameSound *result, int max);
+void GameSound_Play(const GameSound *sound);
 
 #endif // ABYSS_GAME_SOUND_H

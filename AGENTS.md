@@ -31,6 +31,7 @@ Working:
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
 - A list of the keys on H (`HelpPanel.c`, new keys belong there)
+- Voices of monsters and allies when they attack, are hit and die
 - Shadows of everybody who stands, and a menu on Esc that stops the game
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
@@ -79,7 +80,7 @@ open without a sound, and are full again in every new game. The other things tha
 like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
 uniques. Monsters other than shamans only hit from close by. Poison works at once instead of over time. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
-in the tables. Fights are silent except for shots, as is everything but music, speech and falling items. Death costs
+in the tables. Blows of the hero are silent, as is everything but music, speech and falling items. Death costs
 nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. About
 half of the skills are missing and cannot be learned, among them most summons, traps, shape shifting and martial arts.
 Skills other than missiles are silent. Buffs and auras are not shown on the hero, and auras only help the hero. The

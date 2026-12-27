@@ -4,6 +4,9 @@
 #include "../common/ResourcePaths.h"
 #include "../managers/AudioManager.h"
 #include <stdlib.h>
+#include <string.h>
+
+#define SILENCE "none.wav" // The table is full of these
 
 DataTable *GameSound_LoadTable(void) {
     size_t     size;
@@ -30,6 +33,25 @@ GameSound GameSound_Find(const DataTable *table, const char *handle) {
     }
     result.volume = (float)SDL_clamp(DataTable_GetInt(table, row, "Volume"), 0, 255) / 255.0F;
     return result;
+}
+
+int GameSound_FindAll(const DataTable *table, const char *handle, GameSound *result, int max) {
+    int count = 0;
+    for (int i = 1; i <= max; i++) {
+        char variant[96];
+        snprintf(variant, sizeof(variant), "%s_%d", handle, i);
+        const int row = DataTable_FindRowByText(table, "Handle", variant);
+        if (row == DATA_TABLE_NOT_FOUND) {
+            break;
+        }
+        if (strcmp(DataTable_GetString(table, row, "FileName"), SILENCE) != 0) {
+            result[count++] = GameSound_Find(table, variant);
+        }
+    }
+    if (count == 0 && DataTable_FindRowByText(table, "Handle", handle) != DATA_TABLE_NOT_FOUND) {
+        result[count++] = GameSound_Find(table, handle);
+    }
+    return count;
 }
 
 void GameSound_Play(const GameSound *sound) {

@@ -37,7 +37,9 @@
 #define HOME_RADIUS     12
 #define PUSH_STEP       0.25
 #define MAX_SHOTS       16
-#define MAX_VARIANTS    4 // Looks of the same kind
+#define MAX_NOISES      7  // Variants of the same sound
+#define HEAR_DISTANCE   25 // Everything further away from the hero is silent
+#define MAX_VARIANTS    4  // Looks of the same kind
 
 // What shamans do, our own approximation
 #define MIN_FOLLOWERS  4
@@ -66,6 +68,8 @@
 #define MINION_LIFE       2
 #define MINION_EXPERIENCE 2
 
+typedef enum MonsterNoise { NOISE_ATTACK, NOISE_HIT, NOISE_DEATH, NOISE_COUNT } MonsterNoise;
+
 // What all monsters with the same name have in common
 typedef struct MonsterKind {
     char       name[48];
@@ -84,6 +88,8 @@ typedef struct MonsterKind {
     bool       unique;
     bool       undead;
     int        light; // Around it, or zero
+    GameSound  noises[NOISE_COUNT][MAX_NOISES];
+    int        noise_counts[NOISE_COUNT];
     int        resistances[ELEMENT_COUNT];
     double     reach; // How far away they can hit the hero
     int        id;    // Row in the table of monsters
@@ -133,7 +139,8 @@ struct Monsters {
     Monster        *monsters;
     size_t          count;
     uint32_t        random;
-    double          hero_x; // At the last update
+    uint32_t        noise_random; // Sounds must not change what happens
+    double          hero_x;       // At the last update
     double          hero_y;
     MonsterShot     shots[MAX_SHOTS];
     int             shot_count;
@@ -173,6 +180,50 @@ static void Monsters__SetName(MonsterKind *kind, const char *name) {
 static const char *const resistance_columns[ELEMENT_COUNT] = {
     [ELEMENT_PHYSICAL] = "DamageResist", [ELEMENT_FIRE] = "FireResist",   [ELEMENT_COLD] = "ColdResist",
     [ELEMENT_LIGHTNING] = "LightResist", [ELEMENT_MAGIC] = "MagicResist", [ELEMENT_POISON] = "PoisonResist"};
+
+// The voices of most monsters have the name of their type, these are the others
+static const struct {
+    const char *type;
+    const char *voice;
+} voices[] = {
+    {"Wendigo",           "YETI"      },
+    {"CorruptRogue",      "CORRUPT"   },
+    {"QuillRat",          "SPIKEFIEND"},
+    {"Goatmen",           "GOATMAN"   },
+    {"BloodHawk",         "HAWK"      },
+    {"Hawk",              "DRUIDRAVEN"},
+    {"Druid Spirit Wolf", "DRUIDWOLF" },
+    {"Golem",             "GOLEMCLAY" }
+};
+
+static void Monsters__LoadNoises(MonsterKind *kind, const char *type) {
+    static const char *const names[NOISE_COUNT] = {"ATTACK", "HIT", "DEATH"};
+    DataTable               *sounds             = GameSound_LoadTable();
+    const char              *voice              = type;
+    for (size_t i = 0; i < sizeof(voices) / sizeof(voices[0]); i++) {
+        voice = strcmp(voices[i].type, type) == 0 ? voices[i].voice : voice;
+    }
+    for (int i = 0; i < NOISE_COUNT; i++) {
+        char handle[80];
+        snprintf(handle, sizeof(handle), "ESOUND_%s_%s", voice, names[i]);
+        for (char *ch = handle; *ch != '\0'; ch++) {
+            *ch = (char)toupper((unsigned char)*ch);
+        }
+        kind->noise_counts[i] = GameSound_FindAll(sounds, handle, kind->noises[i], MAX_NOISES);
+    }
+    DataTable_Destroy(&sounds);
+}
+
+static void Monsters__MakeNoise(Monsters *monsters, const Monster *monster, MonsterNoise noise) {
+    const int    count    = monster->kind->noise_counts[noise];
+    const double distance = hypot(monster->walker.x - monsters->hero_x, monster->walker.y - monsters->hero_y);
+    if (count == 0 || distance >= HEAR_DISTANCE) {
+        return;
+    }
+    GameSound sound  = monster->kind->noises[noise][Combat_Random(&monsters->noise_random, (uint32_t)count)];
+    sound.volume    *= (float)(1 - (distance / HEAR_DISTANCE));
+    GameSound_Play(&sound);
+}
 
 static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int row, const char *palette_name) {
     const char *token = DataTable_GetString(table, row, "Code");
@@ -225,6 +276,7 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
     for (int i = 0; i < ELEMENT_COUNT; i++) {
         kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
     }
+    Monsters__LoadNoises(kind, DataTable_GetString(table, row, "Type"));
     return true;
 }
 
@@ -721,6 +773,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
             Character_LookAt(monster->character, hero_x - monster->walker.x, hero_y - monster->walker.y);
             if (monster->state == MONSTER_STATE_ATTACK) {
                 Character_Play(monster->character, CHARACTER_MODE_ATTACK);
+                Monsters__MakeNoise(monsters, monster, NOISE_ATTACK);
             } else {
                 Character_SetMode(monster->character, CHARACTER_MODE_NEUTRAL);
             }
@@ -878,6 +931,7 @@ static void Monsters__HurtAlly(Monsters *monsters, Monster *ally, int damage) {
                Character_HasMode(ally->character, CHARACTER_MODE_GET_HIT)) {
         Monsters__SetState(ally, MONSTER_STATE_HIT);
         Character_Play(ally->character, CHARACTER_MODE_GET_HIT);
+        Monsters__MakeNoise(monsters, ally, NOISE_HIT);
     }
 }
 
@@ -934,6 +988,7 @@ static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGri
         if (ally->attack_time == 0) {
             Monsters__SetState(ally, MONSTER_STATE_ATTACK);
             Character_Play(ally->character, CHARACTER_MODE_ATTACK);
+            Monsters__MakeNoise(monsters, ally, NOISE_ATTACK);
         }
         return;
     }
@@ -1047,6 +1102,7 @@ static void Monsters__Kill(Monsters *monsters, Monster *monster) {
     monster->casting = false;
     Monsters__SetState(monster, MONSTER_STATE_DYING);
     Character_Play(monster->character, CHARACTER_MODE_DEATH);
+    Monsters__MakeNoise(monsters, monster, NOISE_DEATH);
     for (size_t i = 0; monster->kind->coward && i < monsters->count; i++) {
         Monster *friend = &monsters->monsters[i];
         if (friend->kind == monster->kind && friend->state <= MONSTER_STATE_CHASE &&
@@ -1096,6 +1152,7 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         monster->casting = false;
         Monsters__SetState(monster, MONSTER_STATE_HIT);
         Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
+        Monsters__MakeNoise(monsters, monster, NOISE_HIT);
     } else if (monster->state == MONSTER_STATE_IDLE) {
         Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
     }
