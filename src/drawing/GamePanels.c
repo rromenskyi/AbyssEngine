@@ -48,6 +48,7 @@
 #define MINI_WIDTH              152
 #define MINI_HEIGHT             26
 #define MESSAGE_TIME            3000
+#define MESSAGE_STEP            100
 #define FRAME_ATTACK            2
 #define FRAME_CLOSE             10
 #define HEALING_SPEED           12 // Life per second
@@ -1844,7 +1845,8 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     bool mouse_down;
     InputManager_GetMousePosition(&x, &y);
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
-    panels->message_time -= SDL_min(panels->message_time, delta);
+    // Nobody can read while the game loads something
+    panels->message_time -= SDL_min(panels->message_time, SDL_min(delta, MESSAGE_STEP));
 
     GamePanels__UpdateStats(panels);
     Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));

@@ -14,6 +14,7 @@
 #include "../drawing/Dialog.h"
 #include "../drawing/GameMenu.h"
 #include "../drawing/GamePanels.h"
+#include "../drawing/HelpPanel.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
 #include "../drawing/Lights.h"
@@ -67,7 +68,7 @@
 #define WAYPOINT_SOUND  "ESOUND_OBJECT_WAYPOINT_OPEN"
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
-#define HELP_TEXT       "I: items. C: hero. S: skills. W: weapons. Q: quests. Tab: map. Esc: menu"
+#define HELP_HINT       "H: help"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
@@ -129,6 +130,7 @@ typedef struct SceneGame {
     PathPoint      portal_cells[PORTAL_END_COUNT];
     MapPanel      *map_panel;
     GameMenu      *menu;
+    HelpPanel     *help;
     Lights        *lights;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
@@ -410,7 +412,8 @@ void *Game_Create(void) {
     FAIL_IF_NULL(result->treasures);
     free(data);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
-    Label_SetText(result->help_label, HELP_TEXT);
+    result->help = HelpPanel_Create();
+    GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     result->lights    = Lights_Create();
@@ -677,6 +680,7 @@ void Game_Render(void *scene_ref) {
     if (scene->panels != NULL) {
         GamePanels_Draw(scene->panels);
     }
+    HelpPanel_Draw(scene->help);
     GameMenu_Draw(scene->menu);
     if (scene->dialog != NULL) {
         Dialog_Draw(scene->dialog);
@@ -1641,7 +1645,7 @@ static void Game__ReviveHero(SceneGame *scene) {
     Monsters_DismissAllies(scene->monsters);
     Game__UseArea(scene, AREA_ACT_1);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
-    Label_SetText(scene->help_label, HELP_TEXT);
+    Label_SetText(scene->help_label, "");
 }
 
 // How much faster the current animation of the hero is, in percent
@@ -1672,14 +1676,16 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 
     // Closes everything that hides the game
     if (InputManager_IsKeyPressed(SDL_SCANCODE_SPACE) && scene->panels != NULL) {
+        HelpPanel_Close(scene->help);
         while (GamePanels_Close(scene->panels)) {
         }
         while (Dialog_IsOpen(scene->dialog) && Dialog_GoBack(scene->dialog)) {
         }
     }
+    const bool helped = escape_hit && !GameMenu_IsOpen(scene->menu) && HelpPanel_Close(scene->help);
     const bool talked =
-        escape_hit && scene->dialog != NULL && !GameMenu_IsOpen(scene->menu) && Dialog_GoBack(scene->dialog);
-    if (escape_hit && !talked &&
+        escape_hit && !helped && scene->dialog != NULL && !GameMenu_IsOpen(scene->menu) && Dialog_GoBack(scene->dialog);
+    if (escape_hit && !helped && !talked &&
         (GameMenu_IsOpen(scene->menu) || scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         if (scene->dead) {
             Game__ReviveHero(scene);
@@ -1710,6 +1716,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         scene->right_was_down = right;
         return;
     }
+    HelpPanel_Update(scene->help);
     MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
 
     const bool run_down = InputManager_IsKeyPressed(SDL_SCANCODE_R);
@@ -1817,6 +1824,7 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->help_label);
     MapPanel_Destroy(&scene->map_panel);
     GameMenu_Destroy(&scene->menu);
+    HelpPanel_Destroy(&scene->help);
     Lights_Destroy(&scene->lights);
 
     free(*scene_ref);

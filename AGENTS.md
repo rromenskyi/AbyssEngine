@@ -30,6 +30,7 @@ Working:
 - Waypoints in the town and the Cold Plains with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
+- A list of the keys on H (`HelpPanel.c`, new keys belong there)
 - Shadows of everybody who stands, and a menu on Esc that stops the game
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
