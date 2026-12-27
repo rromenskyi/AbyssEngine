@@ -164,10 +164,47 @@ int main(void) {
     Skills_ClearStored(&skills);
     assert(skills.powers[0] == 0);
 
+    // Who can be called, how many, and for how long
+    hero = (HeroSave){
+        .hero_class = HERO_CLASS_NECROMANCER, .skill_count = 3, .skills = {{70, 6}, {69, 2}, {75, 3}}
+    };
+    Skills_Load(&skills, table, &hero);
+    const Summon skeleton = Skills_GetSummon(&skills, Skills_Find(&skills, 70), 5);
+    const Summon stone    = Skills_GetSummon(&skills, Skills_Find(&skills, 75), 5);
+    assert(skeleton.needs_corpse && skeleton.limit == 4 && skeleton.life == 12 && skeleton.min_damage == 6);
+    assert(stone.limit == 1 && stone.pack == 1 && stone.life_percent == 60 && stone.damage_percent == 40);
+    const SkillInfo wall = {
+        .id = SKILL_BONE_PRISON, .kind = SKILL_KIND_SUMMON, .parameters = {25, 100}
+    };
+    skills.infos[0]     = wall;
+    skills.levels[0]    = 1;
+    const Summon prison = Skills_GetSummon(&skills, 0, 5);
+    assert(prison.ring && prison.idle && prison.rooted && prison.pack > 1 && prison.limit >= prison.pack);
+    assert(prison.milliseconds == 4000);
+
+    // Blows for several targets, curses, and poison that is given for each tick
+    const SkillInfo fend = {.id = SKILL_FEND, .kind = SKILL_KIND_STRIKE, .parameters = {1}};
+    assert(Skills_GetTargetCount(&fend, 3) == 4 && Skills_GetTargetCount(&wall, 3) == 1);
+    const SkillInfo curse = {
+        .id = SKILL_LOWER_RESIST, .kind = SKILL_KIND_CURSE, .parameters = {4, 1, 50, 25, 20, 60}
+    };
+    const SkillReach reach = Skills_GetReach(&curse, 2);
+    assert(reach.radius == 5 && reach.milliseconds == 3000 && reach.percent < -20 && reach.percent > -60);
+    const SkillInfo venom = {.kind         = SKILL_KIND_MISSILE,
+                             .element      = ELEMENT_POISON,
+                             .min_element  = 128,
+                             .max_element  = 256,
+                             .element_time = 50,
+                             .ticks        = 1};
+    bonuses               = (SkillBonuses){0};
+    hit                   = Skills_GetHit(&venom, 1, &fighter, &bonuses);
+    assert(is_near(hit.min[ELEMENT_POISON], 25) && is_near(hit.max[ELEMENT_POISON], 50) && hit.poison_time == 2000);
+
     // Auras work while they are selected
     hero = (HeroSave){.hero_class = HERO_CLASS_PALADIN, .skill_count = 1, .skills = {{98, 2}}};
     Skills_Load(&skills, table, &hero);
     assert(Skills_GetBonuses(&skills, NULL).damage == 0);
+    assert(Skills_GetPulse(&skills, 0, &fighter, &bonuses).radius <= 0);
     skills.right = 0;
     assert(Skills_GetBonuses(&skills, NULL).damage == 50);
 

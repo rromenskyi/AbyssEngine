@@ -2798,7 +2798,10 @@ static void GamePanels__DrawAllies(GamePanels *panels) {
         }
         const SkillInfo *info  = &panels->skills.infos[i];
         const Sprite    *icons = GamePanels__GetIcons(panels, info->hero_class);
-        char             text[16];
+        if (info->id == SKILL_BONE_WALL || info->id == SKILL_BONE_PRISON) {
+            continue;
+        }
+        char text[16];
         GamePanels__DrawFrame(icons, info->icon, x, ALLIES_Y);
         snprintf(text, sizeof(text), "x%d", panels->skills.allies[i]);
         Label_SetText(panels->hint_labels[0], text);

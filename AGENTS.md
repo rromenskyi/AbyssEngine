@@ -81,14 +81,15 @@ how many of their properties do not work, like open wounds,
 crushing blows, poison and skills that start by themselves;
 the ones that work are in `src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have
 sockets is our own choice, and so are the wear of items, the cost of repairs and the size of lights. Items with charges
-cannot be recharged. Low and superior quality do not exist. Shops neither sell magic items nor take them back into
-stock. What lies on the ground is gone when the game is left. The amount of gold in a pile is our own approximation. The
+cannot be recharged. Low and superior quality do not exist. Shops neither sell magic
+items, except for gambling, nor take them back into stock. What lies on the ground is gone when the game is left. The amount of gold in a pile is our own approximation. The
 number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
 open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,
 like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
 uniques. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
-in the tables. Skills, steps and the pain of the hero are silent. Death costs
+in the tables. Steps and the pain of the
+hero are silent. Death costs
 nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. All
 skills can be learned, but some are simpler than the original: Cleansing has nothing to do, Telekinesis does not pick
 anything up, an Iron Golem is not made of an item, Cold Mastery adds damage instead of lowering resistances, the walls

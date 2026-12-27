@@ -972,11 +972,16 @@ void Monsters_DismissAllies(Monsters *monsters) {
     }
 }
 
+// Things that only stand in the way are not shown on the map
+static bool Monsters__IsWall(const Monster *ally) {
+    return ally->own_kind->summon.rooted && ally->own_kind->summon.idle;
+}
+
 bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y) {
     const Monster *ally = &monsters->allies[index];
     *x                  = ally->walker.x;
     *y                  = ally->walker.y;
-    return ally->state < MONSTER_STATE_DYING;
+    return ally->state < MONSTER_STATE_DYING && !Monsters__IsWall(ally);
 }
 
 int Monsters_GetAllyCount(const Monsters *monsters) { return monsters->ally_count; }
@@ -1054,18 +1059,20 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
     return result;
 }
 
-static void Monsters__MakeRoom(Monsters *monsters, const Summon *summon) {
+// Returns false if there are too many allies already. Nobody has to leave for those of another group.
+static bool Monsters__MakeRoom(Monsters *monsters, const Summon *summon) {
     int same   = 0;
-    int oldest = 0;
+    int oldest = NOBODY;
     for (int i = monsters->ally_count - 1; i >= 0; i--) {
         if (monsters->allies[i].own_kind->summon.group == summon->group) {
             same++;
             oldest = i;
         }
     }
-    if (same >= summon->limit || monsters->ally_count == MONSTERS_MAX_ALLIES) {
+    if (oldest != NOBODY && (same >= summon->limit || monsters->ally_count == MONSTERS_MAX_ALLIES)) {
         Monsters__RemoveAlly(monsters, oldest);
     }
+    return monsters->ally_count < MONSTERS_MAX_ALLIES;
 }
 
 // Where the members of a pack stand
@@ -1087,11 +1094,13 @@ static void Monsters__FindPackPlace(const Monsters *monsters, const Summon *summ
 static bool Monsters__AddAlly(Monsters *monsters, const Summon *summon, double x, double y, int corpse,
                               const Character *hero) {
     const PathGrid grid = LevelMap_GetCollision(monsters->map);
-    MonsterKind   *kind = Monsters__CreateAllyKind(monsters, summon, corpse, hero);
+    if (!Monsters__MakeRoom(monsters, summon)) {
+        return false;
+    }
+    MonsterKind *kind = Monsters__CreateAllyKind(monsters, summon, corpse, hero);
     if (kind == NULL) {
         return false;
     }
-    Monsters__MakeRoom(monsters, summon);
     Monster *ally = &monsters->allies[monsters->ally_count++];
     *ally         = (Monster){.kind      = kind,
                               .own_kind  = kind,
