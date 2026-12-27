@@ -141,8 +141,12 @@ MpqStream *FileManager_OpenFile(const char *file_path) {
 
 uint8_t *FileManager_ReadFile(const char *file_path, size_t *size) {
     MpqStream *stream = FileManager_OpenFile(file_path);
-    *size             = MpqStream_GetSize(stream);
-    uint8_t *result   = malloc(*size + 1);
+    if (stream == NULL) {
+        *size = 0;
+        return NULL;
+    }
+    *size           = MpqStream_GetSize(stream);
+    uint8_t *result = malloc(*size + 1);
     FAIL_IF_NULL(result);
     if (*size > 0) {
         *size = MpqStream_Read(stream, result, 0, (uint32_t)*size);

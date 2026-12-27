@@ -93,6 +93,16 @@ static bool HeroSave__CreateDirectory(void) {
 #ifdef _WIN32
     return _mkdir(save_directory) == 0 || errno == EEXIST;
 #else
+    // The saves live inside the configuration folder, which may not exist yet
+    char parent[MAX_PATH_LEN];
+    snprintf(parent, sizeof(parent), "%s", save_directory);
+    char *slash = strrchr(parent, '/');
+    if (slash != NULL) {
+        *slash = '\0';
+        if (*parent != '\0') {
+            mkdir(parent, 0755);
+        }
+    }
     return mkdir(save_directory, 0755) == 0 || errno == EEXIST;
 #endif
 }

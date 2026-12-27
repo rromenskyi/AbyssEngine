@@ -10,6 +10,7 @@
 #include "managers/InputManager.h"
 #include "managers/VideoManager.h"
 #include "scenes/Scene.h"
+#include "scenes/SceneGame.h"
 #include "scenes/SceneIntroVideos.h"
 #include "scenes/SceneMainMenu.h"
 #include "types/Palette.h"
@@ -37,8 +38,12 @@ int main(int argc, char **argv) {
     LOG_INFO("Abyss Engine");
 
     bool skip_intro = false;
+    bool test_mode  = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--nointro") == 0) {
+            skip_intro = true;
+        } else if (strcmp(argv[i], "--testmode") == 0) {
+            test_mode  = true;
             skip_intro = true;
         } else {
             LOG_WARN("Unknown argument '%s'", argv[i]);
@@ -103,7 +108,20 @@ int main(int argc, char **argv) {
     Cursor_CreateSingleton();
     Scene_InitializeManager();
     Cursor_SetType(CURSOR_STANDARD);
-    Scene_Set(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
+    if (test_mode) {
+        size_t    count = 0;
+        HeroSave *list  = HeroSave_List(&count);
+        if (count == 0) {
+            HeroSave_Create("Test", HERO_CLASS_SORCERESS);
+        }
+        // The first hero of the list, the same one the hero list would pick
+        const HeroSave *hero = count > 0 ? &list[0] : &(HeroSave){.name = "Test", .hero_class = HERO_CLASS_SORCERESS};
+        Game_SetHero(hero);
+        free(list);
+        Scene_Set(SCENE_REF(Game));
+    } else {
+        Scene_Set(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
+    }
     Label_InitializeCaches();
     InputManager_InitializeSingleton();
     VideoManager_InitializeSingleton();

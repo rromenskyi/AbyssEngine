@@ -33,8 +33,6 @@ struct MapPanel {
     uint64_t  last_blink;
 };
 
-static uint32_t MapPanel__LastTicks = 0;
-
 static bool MapPanel__TileSeen(const MapPanel *panel, int tx, int ty) {
     return tx >= 0 && ty >= 0 && tx < panel->map_width && ty < panel->map_height &&
            (panel->seen[(ty * panel->map_width) + tx] & 1U) != 0;
@@ -56,13 +54,12 @@ static void MapPanel__RevealAround(MapPanel *panel, int center_tx, int center_ty
 }
 
 MapPanel *MapPanel_Create(const char *palette_name) {
-    (void)palette_name;
     MapPanel *result = calloc(1, sizeof(MapPanel));
     FAIL_IF_NULL(result);
     result->width  = MAP_WIDTH;
     result->height = MAP_HEIGHT;
     result->open   = false;
-    result->title  = Label_Create(FONTS_FONT16, "default");
+    result->title  = Label_Create(FONTS_FONT16, palette_name);
     Label_SetAlignment(result->title, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
     Label_SetColor(result->title, 0xC8, 0xB0, 0x70, 0xFF);
     Label_SetText(result->title, "Automap");
@@ -100,13 +97,13 @@ void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double
             return;
         }
     }
-    int tx, ty;
-    LevelMap_WorldToSubtile(hero_x, hero_y, (double *)&tx, (double *)&ty);
-    tx = (int)floor(tx / SUBTILES_PER_TILE);
-    ty = (int)floor(ty / SUBTILES_PER_TILE);
-    MapPanel__RevealAround(panel, tx, ty);
-    panel->start_x = tx;
-    panel->start_y = ty;
+    double tx, ty;
+    LevelMap_WorldToSubtile(hero_x, hero_y, &tx, &ty);
+    tx = floor(tx / SUBTILES_PER_TILE);
+    ty = floor(ty / SUBTILES_PER_TILE);
+    MapPanel__RevealAround(panel, (int)tx, (int)ty);
+    panel->start_x = (int)tx;
+    panel->start_y = (int)ty;
 
     panel->have_warp = false;
     if (LevelMap_GetLevelId(map) == LEVEL_ID_DEN_OF_EVIL) {
@@ -135,7 +132,6 @@ bool MapPanel_Draw(MapPanel *panel, const LevelMap *map) {
     }
 
     const int cx = MAP_X + panel->width / 2;
-    const int cy = MAP_Y + panel->height / 2;
 
     // Panel background
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
@@ -147,12 +143,10 @@ bool MapPanel_Draw(MapPanel *panel, const LevelMap *map) {
 
     Label_Draw(panel->title, cx, MAP_Y + 6);
 
-    const int map_tile_w = LevelMap_GetWidth(map);
-    const int map_tile_h = LevelMap_GetHeight(map);
-    const int visible_w  = panel->width / CELL_SIZE;
-    const int visible_h  = panel->height / CELL_SIZE;
-    const int start_tx   = panel->start_x - visible_w / 2;
-    const int start_ty   = panel->start_y - visible_h / 2;
+    const int visible_w = panel->width / CELL_SIZE;
+    const int visible_h = panel->height / CELL_SIZE;
+    const int start_tx  = panel->start_x - visible_w / 2;
+    const int start_ty  = panel->start_y - visible_h / 2;
 
     for (int ty = 0; ty < visible_h; ty++) {
         const int map_ty = start_ty + ty;

@@ -42,17 +42,23 @@ const Palette *Palette_Get(const char *palette_name) {
 
     MpqStream *stream = FileManager_OpenFile(path_buff);
 
-    if (MpqStream_GetSize(stream) != 256 * 3) {
-        LOG_ERROR("Invalid Palette file size. Expected %d but %d was returned.", 256 * 3, MpqStream_GetSize(stream));
+    // The game has no palette of every name. Without one the colors come out wrong, but the game keeps running.
+    if (stream == NULL || MpqStream_GetSize(stream) != 256 * 3) {
+        LOG_ERROR("Invalid Palette file size. Expected %d but %d was returned.", 256 * 3,
+                  stream == NULL ? 0 : MpqStream_GetSize(stream));
     }
 
     for (int i = 0; i < 256; i++) {
-        uint8_t record[3];
-        MpqStream_Read(stream, record, 0, 3);
+        uint8_t record[3] = {0xFF, 0xFF, 0xFF};
+        if (stream != NULL) {
+            MpqStream_Read(stream, record, 0, 3);
+        }
         result->entries[i] = (uint32_t)record[2] << 24 | (uint32_t)record[1] << 16 | (uint32_t)record[0] << 8 | 0xFF;
     }
 
-    MpqStream_Destroy(&stream);
+    if (stream != NULL) {
+        MpqStream_Destroy(&stream);
+    }
 
     result->entries[0]          &= 0xFFFFFF00;
     palettes                     = realloc(palettes, sizeof(Palette *) * ++palette_count);
