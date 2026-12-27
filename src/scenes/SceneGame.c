@@ -569,7 +569,7 @@ static bool Game__IsPortalHere(const SceneGame *scene, int end) {
 }
 
 static void Game__DrawMap(const SceneGame *scene) {
-    MapMark marks[PERSON_COUNT + 1];
+    MapMark marks[PERSON_COUNT + 1 + MONSTERS_MAX_ALLIES];
     int     count = 0;
     for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
         const char *name = Population_GetName(scene->population, i);
@@ -582,6 +582,13 @@ static void Game__DrawMap(const SceneGame *scene) {
     if (waypoint != NOBODY) {
         const PathPoint cell = Population_GetSubtile(scene->population, waypoint);
         marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, Population_GetName(scene->population, waypoint)};
+    }
+    for (int i = 0; i < Monsters_GetAllyCount(scene->monsters); i++) {
+        double x;
+        double y;
+        if (Monsters_GetAllyPosition(scene->monsters, i, &x, &y)) {
+            marks[count++] = (MapMark){x, y, NULL};
+        }
     }
     MapPanel_Draw(scene->map_panel, scene->map, GamePanels_GetViewCenter(scene->panels), VIEW_HEIGHT / 2, marks, count);
 }

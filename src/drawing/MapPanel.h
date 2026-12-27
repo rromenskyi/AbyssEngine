@@ -11,7 +11,7 @@ typedef struct MapPanel MapPanel;
 typedef struct MapMark {
     double      x;
     double      y;
-    const char *name;
+    const char *name; // NULL for those who fight for the hero
 } MapMark;
 
 MapPanel *MapPanel_Create(const char *palette_name);

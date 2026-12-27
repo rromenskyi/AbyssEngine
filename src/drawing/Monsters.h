@@ -5,6 +5,8 @@
 #include "../common/Skills.h"
 #include "LevelMap.h"
 
+#define MONSTERS_MAX_ALLIES 24
+
 // The monsters of a level. They are referred to by index, or by NOBODY.
 typedef struct Monsters Monsters;
 
@@ -86,7 +88,8 @@ bool   Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
 void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
 void   Monsters_DismissAllies(Monsters *monsters);
 int    Monsters_GetAllyCount(const Monsters *monsters);
-size_t Monsters_GetObjectCount(const Monsters *monsters); // Of everybody
+bool   Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
+size_t Monsters_GetObjectCount(const Monsters *monsters);                                   // Of everybody
 
 // How much light somebody gives, in the units of the table. The index goes up to the number of objects.
 int Monsters_GetLight(const Monsters *monsters, int index, double *x, double *y);

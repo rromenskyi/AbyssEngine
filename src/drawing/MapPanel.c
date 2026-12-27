@@ -216,6 +216,10 @@ void MapPanel_Draw(const MapPanel *panel, const LevelMap *map, int center_x, int
             continue;
         }
         const SDL_Point position = MapPanel__GetPosition(panel, marks[i].x, marks[i].y, center_x, center_y);
+        if (marks[i].name == NULL) {
+            MapPanel__DrawCross(position, (SDL_Color){0x40, 0xE0, 0x40, 0xFF});
+            continue;
+        }
         MapPanel__DrawCross(position, (SDL_Color){0xFF, 0xFF, 0xFF, 0xFF});
         Label_SetText(panel->label, marks[i].name);
         Label_Draw(panel->label, position.x, position.y - MARK_Y - 2);

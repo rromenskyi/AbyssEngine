@@ -51,7 +51,6 @@
 #define SPELL_DAMAGE   2    // As often as with the staff
 
 // Those who fight for the hero, our own approximation
-#define MAX_ALLIES     24
 #define ALLY_SIGHT     14
 #define ALLY_LEASH     22 // They leave monsters alone that are further away from the hero
 #define ALLY_FOLLOW    5
@@ -144,7 +143,7 @@ struct Monsters {
     double          hero_y;
     MonsterShot     shots[MAX_SHOTS];
     int             shot_count;
-    Monster         allies[MAX_ALLIES]; // From the oldest to the newest
+    Monster         allies[MONSTERS_MAX_ALLIES]; // From the oldest to the newest
     int             ally_count;
     const char     *palette_name;
     int             pierced[MAX_SHOTS]; // Those that did not die from a blow of the hero
@@ -822,10 +821,17 @@ void Monsters_DismissAllies(Monsters *monsters) {
     }
 }
 
+bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y) {
+    const Monster *ally = &monsters->allies[index];
+    *x                  = ally->walker.x;
+    *y                  = ally->walker.y;
+    return ally->state < MONSTER_STATE_DYING;
+}
+
 int Monsters_GetAllyCount(const Monsters *monsters) { return monsters->ally_count; }
 
 void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place) {
-    for (int i = 0; from != to && i < from->ally_count && to->ally_count < MAX_ALLIES; i++) {
+    for (int i = 0; from != to && i < from->ally_count && to->ally_count < MONSTERS_MAX_ALLIES; i++) {
         Monster *ally = &to->allies[to->ally_count++];
         Walker_Stop(&from->allies[i].walker);
         *ally        = from->allies[i];
@@ -903,7 +909,7 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
             oldest = i;
         }
     }
-    if (same >= summon->limit || monsters->ally_count == MAX_ALLIES) {
+    if (same >= summon->limit || monsters->ally_count == MONSTERS_MAX_ALLIES) {
         Monsters__RemoveAlly(monsters, oldest);
     }
     Monster *ally = &monsters->allies[monsters->ally_count++];
