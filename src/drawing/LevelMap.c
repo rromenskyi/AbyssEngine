@@ -812,9 +812,10 @@ static bool LevelMap__LoadPlace(LevelMap *map, int level_id, const DataTable *le
     LevelMap__PlaceLayout(map, &source, layout, 0, 0, map->width, map->height, seed);
     DS1_Destroy(&layout);
     LevelMap__FillRock(map);
-    map->start = map->warp_count > 0
-                     ? map->warps[0].cell
-                     : (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
+    map->goal = (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
+    if (map->start.x == 0) { // Otherwise the layout tells it
+        map->start = map->warp_count > 0 ? map->warps[0].cell : map->goal;
+    }
     return true;
 }
 

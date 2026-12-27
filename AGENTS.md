@@ -30,6 +30,8 @@ Working:
 - All of the wilderness from the Cold Plains to the Tamoe Highland with its caves, their second levels and the
   Underground Passage. Special tiles and the table of levels tell where entrances and stairs lead
 - Archers and quill rats that shoot at the hero and the allies
+- The search for Cain: the tree of Inifuss, the Cairn Stones, Tristram with Griswold, and Cain in the town, who
+  identifies items
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
@@ -65,8 +67,8 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: the Tamoe Highland leads no further, the Cairn Stones do nothing, there is
-neither a tower nor a graveyard, and only the first quest exists. Corpsefire has none of his special
+Not implemented: the Tamoe Highland leads no further, there is
+neither a tower nor a graveyard, and only two quests exist. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
 cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
 come from the game files. Rogues cannot be talked to. Nobody gambles, and the level at which they offer better items is

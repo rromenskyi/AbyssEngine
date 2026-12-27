@@ -128,7 +128,7 @@ static const AreaInfo area_infos[AREA_COUNT] = {
     [AREA_TAMOE]    = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA},    NO_WAYPOINT},
     [AREA_PIT_1]    = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
     [AREA_PIT_2]    = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
-    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          true,  {NO_AREA, NO_AREA},       NO_WAYPOINT},
 };
 
 static enum AreaId Game__FindArea(int level) {
