@@ -1,6 +1,9 @@
 #ifndef ABYSS_RESOURCEPATHS_H
 #define ABYSS_RESOURCEPATHS_H
 
+#define MENU_EXIT      "/data/local/ui/eng/exit.dc6"
+#define MENU_RETURN    "/data/local/ui/eng/returntogame.dc6"
+#define MENU_MARK      "/data/global/ui/CURSOR/pentspin.DC6"
 #define CURSOR_DEFAULT "/data/global/ui/CURSOR/ohand.DC6"
 
 // -- Main Menu

@@ -242,7 +242,7 @@ size_t Loot_GetCount(const Loot *loot) { return loot->count; }
 void Loot_GetMapObjects(Loot *loot, MapObject *result) {
     for (size_t i = 0; i < loot->count; i++) {
         GroundItem *item = &loot->items[i];
-        result[i]        = (MapObject){item->cell.x + 0.5, item->cell.y + 0.5, Loot__Draw, item, false};
+        result[i]        = (MapObject){item->cell.x + 0.5, item->cell.y + 0.5, Loot__Draw, item, false, NULL};
     }
 }
 

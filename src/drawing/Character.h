@@ -42,7 +42,8 @@ bool       Character_TakeAction(Character *character);               // True onc
 void       Character_LookAt(Character *character, double move_x, double move_y); // Direction on the map, not the screen
 void       Character_Update(Character *character, uint64_t delta);
 void       Character_SetColor(Character *character, uint8_t r, uint8_t g, uint8_t b); // The images are tinted with it
-SDL_Rect   Character_GetBounds(Character *character);          // Of the current image, relative to the feet
-void       Character_Draw(Character *character, int x, int y); // Position of the feet
+SDL_Rect   Character_GetBounds(Character *character);                // Of the current image, relative to the feet
+void       Character_Draw(Character *character, int x, int y);       // Position of the feet
+void       Character_DrawShadow(Character *character, int x, int y); // On the ground, for the same position
 
 #endif // ABYSS_CHARACTER_H

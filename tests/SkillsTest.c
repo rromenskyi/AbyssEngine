@@ -18,6 +18,9 @@ static const char text[] =
     "Hydra\t62\tsor\t1\t6\t3\t1\t\t1\n"
     "Ice\t39\tsor\t3\t1\t2\t1\t\t0\t8\t3\t0\t0\t0\t0\t8\tcold\t3\t5\t1\t1\t1\t50\n"
     "Shield\t68\tnec\t2\t1\t3\t1\t\t1\t8\t11\t1\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t20\t10\n"
+    "Skeletons\t70\tnec\t3\t1\t3\t1\t\t1\t8\t6\t1\n"
+    "Bones\t69\tnec\t3\t1\t1\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t6\t3\n"
+    "Golem\t75\tnec\t3\t2\t2\t6\t\t1\t8\t15\t3\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t30\t20\n"
     "Bash\t126\tbar\t1\t1\t2\t1\t\t0\t8\t2\t0\t8\t20\t5\t8\t\t0\t0\t0\t0\t0\t0\t50\t5\t1\t1\n"
     "Swords\t127\tbar\t2\t1\t1\t1\t\t1\n"
     "Might\t98\tpal\t2\t1\t1\t1\t\t1\t8\t0\t0\t0\t0\t0\t8\t\t0\t0\t0\t0\t0\t0\t11\t2\t40\t10\n";
@@ -76,7 +79,8 @@ int main(void) {
     assert(is_near(hit.min[ELEMENT_FIRE], 4.2));
     hit = Skills_GetHit(&skills.infos[Skills_Find(&skills, 39)], 1, &fighter, &bonuses);
     assert(hit.chill == 2000 && hit.stun == 0);
-    assert(is_near(Skills_GetMana(&skills.infos[bolt], 1), 2.5) && is_near(Skills_GetMana(&skills.infos[bolt], 3), 3.5));
+    assert(is_near(Skills_GetMana(&skills.infos[bolt], 1), 2.5) &&
+           is_near(Skills_GetMana(&skills.infos[bolt], 3), 3.5));
 
     // Buffs end
     assert(!Skills_IsActive(&skills, armor));
@@ -97,7 +101,9 @@ int main(void) {
     // Weapons
     const ItemKind sword = {.type = "swor", .weapon = true};
     const ItemKind bow   = {.type = "bow", .weapon = true, .ammunition = "bowq"};
-    hero                 = (HeroSave){.hero_class = HERO_CLASS_BARBARIAN, .skill_count = 2, .skills = {{126, 1}, {127, 1}}};
+    hero                 = (HeroSave){
+        .hero_class = HERO_CLASS_BARBARIAN, .skill_count = 2, .skills = {{126, 1}, {127, 1}}
+    };
     Skills_Load(&skills, table, &hero);
     assert(Skills_GetBonuses(&skills, &sword).damage > 0 && Skills_GetBonuses(&skills, &bow).damage == 0);
     assert(Skills_GetWeaponObstacle(&skills.infos[0], &bow) != NULL);
@@ -116,14 +122,36 @@ int main(void) {
     assert(Skills_GetBonuses(&skills, NULL).damage == 50);
 
     // Resistances
-    const int zero[ELEMENT_COUNT]     = {0};
-    const int immune[ELEMENT_COUNT]   = {[ELEMENT_FIRE] = 100};
-    const int doubled[ELEMENT_COUNT]  = {[ELEMENT_FIRE] = -100};
-    Hit       fire                    = {.min = {[ELEMENT_FIRE] = 5}, .max = {[ELEMENT_FIRE] = 5}};
-    uint32_t  random                  = 1;
+    const int zero[ELEMENT_COUNT]    = {0};
+    const int immune[ELEMENT_COUNT]  = {[ELEMENT_FIRE] = 100};
+    const int doubled[ELEMENT_COUNT] = {[ELEMENT_FIRE] = -100};
+    Hit       fire                   = {.min = {[ELEMENT_FIRE] = 5}, .max = {[ELEMENT_FIRE] = 5}};
+    uint32_t  random                 = 1;
     assert(is_near(Combat_Hit(&fire, &fighter, zero, &random), 5));
     assert(is_near(Combat_Hit(&fire, &fighter, immune, &random), 0));
     assert(is_near(Combat_Hit(&fire, &fighter, doubled, &random), 10));
+
+    // Those who are called to help
+    HeroSave caller = {.hero_class = HERO_CLASS_NECROMANCER, .level = 5};
+    Skills_Load(&skills, table, &caller);
+    const int raise = Skills_Find(&skills, SKILL_RAISE_SKELETON);
+    const int bones = Skills_Find(&skills, SKILL_SKELETON_MASTERY);
+    const int golem = Skills_Find(&skills, SKILL_CLAY_GOLEM);
+    int       last  = 0;
+    for (int level = 1; level <= HERO_SKILL_LEVEL_MAX; level++) {
+        skills.levels[raise] = level;
+        const Summon summon  = Skills_GetSummon(&skills, raise, 5);
+        assert(summon.needs_corpse && summon.limit >= last && summon.limit <= level &&
+               (level > 3 || summon.limit == level));
+        last = summon.limit;
+    }
+    assert(last > 3 && last < HERO_SKILL_LEVEL_MAX);
+    skills.levels[bones] = 2;
+    assert(Skills_GetSummon(&skills, raise, 5).life == 12 && Skills_GetSummon(&skills, raise, 5).min_damage == 6);
+    skills.levels[golem] = 4;
+    const Summon clay    = Skills_GetSummon(&skills, golem, 5);
+    assert(clay.limit == 1 && !clay.needs_corpse && clay.life_percent == 90 && clay.damage_percent == 60);
+    assert(clay.life == 0 && clay.blows == 0 && clay.level == 5);
     DataTable_Destroy(&table);
     return 0;
 }

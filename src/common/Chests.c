@@ -4,12 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SLOTS          8     // Groups of a level, and objects of a group
-#define MAX_CHANCE     100   // Percent
-#define CLEAR_RADIUS   3     // Cells around a chest that have to be free, so that it never closes a way
-#define MIN_DISTANCE   25    // Between two chests
-#define RANDOM_HALF    32768 // Single random numbers are too small for the sum of all chances
-#define PLACE_ATTEMPTS 20000
+#define HIDDEN_FUNCTION 14    // What the table of objects calls places with a small treasure
+#define SLOTS           8     // Groups of a level, and objects of a group
+#define MAX_CHANCE      100   // Percent
+#define CLEAR_RADIUS    3     // Cells around a chest that have to be free, so that it never closes a way
+#define MIN_DISTANCE    25    // Between two chests
+#define RANDOM_HALF     32768 // Single random numbers are too small for the sum of all chances
+#define PLACE_ATTEMPTS  20000
 
 static int Chests__GetSlot(const DataTable *table, int row, const char *column, int slot) {
     char name[16];
@@ -22,9 +23,11 @@ static uint32_t Chests__GetChance(const DataTable *table, int row, const char *c
     return chance < 0 ? 0 : (uint32_t)(chance > MAX_CHANCE ? MAX_CHANCE : chance);
 }
 
+// Bodies, rocks and other places where something may be hidden have a function in common
 static bool Chests__IsChest(const DataTable *objects, int table_id) {
     const int row = DataTable_FindRow(objects, "Id", table_id);
-    return row != DATA_TABLE_NOT_FOUND && strcmp(DataTable_GetString(objects, row, "Name"), "chest") == 0;
+    return row != DATA_TABLE_NOT_FOUND && (strcmp(DataTable_GetString(objects, row, "Name"), "chest") == 0 ||
+                                           DataTable_GetInt(objects, row, "OperateFn") == HIDDEN_FUNCTION);
 }
 
 // Picks one of the chests of all groups of the level. The random state is only used if there are any.

@@ -16,6 +16,8 @@
 #define MAX_DIRECTIONS   16
 #define TICKS_PER_SECOND 25
 #define PI               3.14159265358979323846
+#define SHADOW_ALPHA     0x80
+#define SHADOW_SLANT     0.5F // Light comes from the lower right, as in the images of the map
 
 #define MONSTER_SPELL_MODE "a2" // The second attack, for monsters without images of a spell
 
@@ -396,7 +398,13 @@ static const Frame *Character__GetFrames(Character *character) {
             continue;
         }
         part_glows[part] = cof->layers[i].transparent && cof->layers[i].effect == COF_EFFECT_GLOW;
-        images[part]     = DCC_DecodeDirection(animation->parts[i].data, animation->parts[i].size, direction);
+        // The images of some parts have less directions than the animation
+        const Part    *data       = &animation->parts[i];
+        const uint32_t available  = DCC_GetDirectionCount(data->data, data->size);
+        const bool     fewer      = direction >= available && available > 0 && count % available == 0;
+        const uint32_t image_turn = fewer ? turn / (count / available) : turn;
+        images[part]              = DCC_DecodeDirection(data->data, data->size,
+                                           fewer ? Character__GetImageDirection(image_turn, available) : direction);
         if (images[part] == NULL) {
             LOG_ERROR("Invalid animation of body part '%s'", part_tokens[part]);
         }
@@ -489,4 +497,26 @@ void Character_Draw(Character *character, int x, int y) {
         SDL_SetTextureColorMod(frame->texture, character->color.r, character->color.g, character->color.b);
         SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
     }
+}
+
+void Character_DrawShadow(Character *character, int x, int y) {
+    const Frame *frame = &Character__GetFrames(character)[(uint32_t)character->frame];
+    if (frame->texture == NULL) {
+        return;
+    }
+    static const int order[] = {0, 1, 2, 2, 1, 3};
+    const SDL_Color  color   = {0, 0, 0, SHADOW_ALPHA};
+    SDL_Vertex       corners[4];
+    for (int i = 0; i < 4; i++) {
+        const float right  = (float)(i % 2);
+        const float bottom = (float)(i / 2);
+        const float from_x = (float)frame->bounds.x + (right * (float)frame->bounds.w);
+        const float from_y = (float)frame->bounds.y + (bottom * (float)frame->bounds.h);
+        corners[i]         = (SDL_Vertex){
+            {(float)x + from_x + (from_y * SHADOW_SLANT), (float)y + (from_y * SHADOW_SLANT)},
+            color, {right,                                       bottom                            }
+        };
+    }
+    SDL_SetTextureColorMod(frame->texture, 0xFF, 0xFF, 0xFF);
+    SDL_RenderGeometry(sdl_renderer, frame->texture, corners, 4, order, 6);
 }

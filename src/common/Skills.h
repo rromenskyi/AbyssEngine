@@ -42,8 +42,12 @@ enum SkillId {
     SKILL_AMPLIFY_DAMAGE    = 66,
     SKILL_TEETH             = 67,
     SKILL_BONE_ARMOR        = 68,
+    SKILL_SKELETON_MASTERY  = 69,
+    SKILL_RAISE_SKELETON    = 70,
     SKILL_WEAKEN            = 72,
     SKILL_CORPSE_EXPLOSION  = 74,
+    SKILL_CLAY_GOLEM        = 75,
+    SKILL_GOLEM_MASTERY     = 79,
     SKILL_BONE_SPEAR        = 84,
     SKILL_SACRIFICE         = 96,
     SKILL_MIGHT             = 98,
@@ -66,7 +70,9 @@ enum SkillId {
     SKILL_IRON_SKIN         = 145,
     SKILL_BATTLE_ORDERS     = 149,
     SKILL_BERSERK           = 152,
+    SKILL_RAVEN             = 221,
     SKILL_FIRESTORM         = 225,
+    SKILL_SPIRIT_WOLF       = 227,
     SKILL_MOLTEN_BOULDER    = 229,
     SKILL_ARCTIC_BLAST      = 230,
     SKILL_CYCLONE_ARMOR     = 235,
@@ -90,6 +96,7 @@ typedef enum SkillKind {
     SKILL_KIND_AREA,    // Works around the hero
     SKILL_KIND_CURSE,   // Works on the monsters around a place
     SKILL_KIND_CORPSE,  // Needs a dead monster
+    SKILL_KIND_SUMMON,  // Calls somebody who fights for the hero
     SKILL_KIND_AURA,    // Works as long as it is selected
     SKILL_KIND_BUFF     // Works on the hero for some time
 } SkillKind;
@@ -194,6 +201,24 @@ int    Skills_GetMissileCount(const SkillInfo *info, int level);
 
 // What the skill does when it hits. The fighter is the hero with everything but the skill itself.
 Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, const SkillBonuses *bonuses);
+
+// Somebody who fights for the hero. Everything but the name is added to what the table of monsters says.
+typedef struct Summon {
+    int         skill;   // The id
+    const char *monster; // Its class in the table of monsters
+    bool        needs_corpse;
+    int         limit; // How many there can be at the same time
+    int         level; // Of the hero
+    int         life;  // In points
+    int         life_percent;
+    int         min_damage;
+    int         max_damage;
+    int         damage_percent;
+    int         attack;
+    int         blows; // It leaves after that many, or never if this is zero
+} Summon;
+
+Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind
 
 // Returns what the weapon in the hand lacks for the skill, or NULL
 const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weapon);

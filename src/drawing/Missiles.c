@@ -450,6 +450,6 @@ size_t Missiles_GetCount(const Missiles *missiles) { return missiles->count; }
 void Missiles_GetMapObjects(Missiles *missiles, MapObject *result) {
     for (size_t i = 0; i < missiles->count; i++) {
         Missile *missile = &missiles->missiles[i];
-        result[i]        = (MapObject){missile->flight.x, missile->flight.y, Missiles__Draw, missile, false};
+        result[i]        = (MapObject){missile->flight.x, missile->flight.y, Missiles__Draw, missile, false, NULL};
     }
 }

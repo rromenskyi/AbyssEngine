@@ -11,6 +11,11 @@
 #define PUSH_DISTANCE   2 // Subtiles
 #define SKILL_ID_ATTACK 0
 
+// How summoned creatures grow is our own choice where the table has no numbers
+#define SUMMON_ATTACK       10 // For each level of the hero
+#define SKELETON_LIFE       10 // Percent for each level of the skill
+#define SKELETONS_FULL_RATE 3  // Up to this level each one gives another skeleton, later only every third one
+
 // The implemented skills. Everything these require has to be implemented, too.
 static const struct {
     int       id;
@@ -42,8 +47,12 @@ static const struct {
     {SKILL_AMPLIFY_DAMAGE,    SKILL_KIND_CURSE  },
     {SKILL_TEETH,             SKILL_KIND_MISSILE},
     {SKILL_BONE_ARMOR,        SKILL_KIND_BUFF   },
+    {SKILL_SKELETON_MASTERY,  SKILL_KIND_PASSIVE},
+    {SKILL_RAISE_SKELETON,    SKILL_KIND_SUMMON },
     {SKILL_WEAKEN,            SKILL_KIND_CURSE  },
     {SKILL_CORPSE_EXPLOSION,  SKILL_KIND_CORPSE },
+    {SKILL_CLAY_GOLEM,        SKILL_KIND_SUMMON },
+    {SKILL_GOLEM_MASTERY,     SKILL_KIND_PASSIVE},
     {SKILL_BONE_SPEAR,        SKILL_KIND_MISSILE},
     {SKILL_SACRIFICE,         SKILL_KIND_STRIKE },
     {SKILL_MIGHT,             SKILL_KIND_AURA   },
@@ -66,7 +75,9 @@ static const struct {
     {SKILL_IRON_SKIN,         SKILL_KIND_PASSIVE},
     {SKILL_BATTLE_ORDERS,     SKILL_KIND_BUFF   },
     {SKILL_BERSERK,           SKILL_KIND_STRIKE },
+    {SKILL_RAVEN,             SKILL_KIND_SUMMON },
     {SKILL_FIRESTORM,         SKILL_KIND_MISSILE},
+    {SKILL_SPIRIT_WOLF,       SKILL_KIND_SUMMON },
     {SKILL_MOLTEN_BOULDER,    SKILL_KIND_MISSILE},
     {SKILL_ARCTIC_BLAST,      SKILL_KIND_MISSILE},
     {SKILL_CYCLONE_ARMOR,     SKILL_KIND_BUFF   },
@@ -374,6 +385,59 @@ static int Skills__GetGain(const int *gains, int level) {
 static void Skills__AddDamage(Hit *hit, Element element, double min, double max) {
     hit->min[element] += min;
     hit->max[element] += max;
+}
+
+static int Skills__GetLevelOf(const Skills *skills, int id) {
+    const int index = Skills_Find(skills, id);
+    return index == NO_SKILL ? 0 : Skills_GetLevel(skills, index);
+}
+
+Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
+    const SkillInfo *info   = &skills->infos[index];
+    const int        level  = Skills_GetLevel(skills, index);
+    const int        gain   = Skills__GetGain(info->damage_gains, level);
+    Summon           result = {.skill      = info->id,
+                               .limit      = 1,
+                               .level      = hero_level,
+                               .min_damage = info->min_damage + gain,
+                               .max_damage = info->max_damage + gain,
+                               .attack     = hero_level * SUMMON_ATTACK};
+    if (info->id == SKILL_RAISE_SKELETON) {
+        const int mastery   = Skills__GetLevelOf(skills, SKILL_SKELETON_MASTERY);
+        const int row       = Skills_Find(skills, SKILL_SKELETON_MASTERY);
+        result.monster      = "NecroSkeleton";
+        result.needs_corpse = true;
+        result.limit        = level <= SKELETONS_FULL_RATE
+                                  ? level
+                                  : SKELETONS_FULL_RATE + ((level - SKELETONS_FULL_RATE + 2) / SKELETONS_FULL_RATE);
+        result.life_percent = (level - 1) * SKELETON_LIFE;
+        if (mastery > 0) {
+            result.life        = skills->infos[row].parameters[PARAMETER(1)] * mastery;
+            result.min_damage += skills->infos[row].parameters[PARAMETER(2)] * mastery;
+            result.max_damage += skills->infos[row].parameters[PARAMETER(2)] * mastery;
+        }
+    } else if (info->id == SKILL_CLAY_GOLEM) {
+        const int mastery     = Skills__GetLevelOf(skills, SKILL_GOLEM_MASTERY);
+        const int row         = Skills_Find(skills, SKILL_GOLEM_MASTERY);
+        result.monster        = "ClayGolem";
+        result.life_percent   = info->parameters[PARAMETER(1)] * (level - 1);
+        result.damage_percent = info->parameters[PARAMETER(2)] * (level - 1);
+        if (mastery > 0) {
+            result.life_percent += skills->infos[row].parameters[PARAMETER(1)] * mastery;
+        }
+    } else if (info->id == SKILL_RAVEN) {
+        result.monster = "Druid Hawk";
+        result.limit   = info->parameters[PARAMETER(2)];
+        result.blows   = Skills_GetValue(info, 5, level);
+    } else {
+        result.monster  = "Druid Spirit Wolf";
+        result.limit    = info->parameters[PARAMETER(3)];
+        result.attack  += result.attack * Skills_GetValue(info, 1, level) / 100;
+    }
+    if (result.limit > level && info->id != SKILL_CLAY_GOLEM) {
+        result.limit = level;
+    }
+    return result;
 }
 
 Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, const SkillBonuses *bonuses) {

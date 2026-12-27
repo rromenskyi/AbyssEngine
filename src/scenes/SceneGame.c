@@ -12,6 +12,7 @@
 #include "../common/Walker.h"
 #include "../drawing/Character.h"
 #include "../drawing/Dialog.h"
+#include "../drawing/GameMenu.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
@@ -53,6 +54,7 @@
 #define PLATE_HEIGHT    17
 #define GOLD_CODE       "gld"
 #define HIT_RANGE       2.6
+#define HIDDEN_ROLLS    2 // How often a body or a hiding place may have something
 #define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
 
 #define PORTAL_RANGE    2 // Subtiles
@@ -63,7 +65,7 @@
 #define PORTAL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_CAST"
 #define TRAVEL_SOUND    "ESOUND_PLAYER_TOWNPORTAL_ENTER"
 #define SACRIFICE_PART  2 // The parameter with the percent of the damage it costs
-#define HELP_TEXT       "I: inventory. C: character. S: skills. W: weapons. Q: quests. Tab: map"
+#define HELP_TEXT       "I: items. C: hero. S: skills. W: weapons. Q: quests. Tab: map. Esc: menu"
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
@@ -121,6 +123,7 @@ typedef struct SceneGame {
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
     MapPanel      *map_panel;
+    GameMenu      *menu;
     Lights        *lights;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
@@ -327,6 +330,15 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
     Missiles_Clear(scene->missiles);
 }
 
+// Those who fight for the hero come along
+static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
+    Monsters *old = scene->monsters;
+    Game__UseArea(scene, id);
+    Game__SetHeroPosition(scene, place);
+    Monsters_MoveAllies(old, scene->monsters, place);
+    Game__UpdateLevel(scene);
+}
+
 void *Game_Create(void) {
     SceneGame *result = calloc(1, sizeof(SceneGame));
     FAIL_IF_NULL(result);
@@ -375,6 +387,7 @@ void *Game_Create(void) {
 
     result->dialog   = Dialog_Create();
     result->missiles = Missiles_Create(PALETTE_ACT_1);
+    result->menu     = GameMenu_Create(PALETTE_ACT_1);
     Game__UseArea(result, AREA_ACT_1);
     result->random = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
     size_t   size;
@@ -407,6 +420,10 @@ static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
 }
 
 static void Game__DrawHero(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
+
+static void Game__DrawHeroShadow(void *context, int screen_x, int screen_y) {
+    Character_DrawShadow(context, screen_x, screen_y);
+}
 
 static void Game__DrawPortal(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
 
@@ -567,6 +584,14 @@ static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
             Game__AddLight(scene, cell.x + 0.5, cell.y + 0.5, camera_x, camera_y, TORCH_LIGHT, 0.7F);
         }
     }
+    for (int i = 0; i < (int)Monsters_GetObjectCount(scene->monsters); i++) {
+        double    x;
+        double    y;
+        const int units = Monsters_GetLight(scene->monsters, i, &x, &y);
+        if (units > 0) {
+            Game__AddLight(scene, x, y, camera_x, camera_y, units * LIGHT_UNIT, 0.6F);
+        }
+    }
     if (Missiles_GetCount(scene->missiles) <= MAX_LIGHTS) {
         Missiles_GetMapObjects(scene->missiles, missiles);
         for (size_t i = 0; i < Missiles_GetCount(scene->missiles); i++) {
@@ -587,7 +612,7 @@ void Game_Render(void *scene_ref) {
 
     if (scene->map != NULL) {
         const size_t people = Population_GetCount(scene->population);
-        const size_t alive  = people + Monsters_GetCount(scene->monsters);
+        const size_t alive  = people + Monsters_GetObjectCount(scene->monsters);
         const size_t items  = alive + Loot_GetCount(scene->loot);
         size_t       count  = items + Missiles_GetCount(scene->missiles);
         if (count + PORTAL_END_COUNT + 1 > scene->object_capacity) {
@@ -606,10 +631,12 @@ void Game_Render(void *scene_ref) {
             if (!Game__IsPortalHere(scene, i)) {
                 continue;
             }
-            const PathPoint cell    = scene->portal_cells[i];
-            scene->objects[count++] = (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal, false};
+            const PathPoint cell = scene->portal_cells[i];
+            scene->objects[count++] =
+                (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal, false, NULL};
         }
-        scene->objects[count++] = (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false};
+        scene->objects[count++] =
+            (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false, Game__DrawHeroShadow};
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
@@ -630,6 +657,7 @@ void Game_Render(void *scene_ref) {
     if (scene->panels != NULL) {
         GamePanels_Draw(scene->panels);
     }
+    GameMenu_Draw(scene->menu);
     if (scene->dialog != NULL) {
         Dialog_Draw(scene->dialog);
     }
@@ -885,6 +913,20 @@ static void Game__OpenChest(SceneGame *scene, int index) {
     const int level = Population_GetLevel(scene->population);
     char      name[CHEST_CLASS_MAX_LENGTH + 1];
     Population_OpenChest(scene->population, index);
+    const ContainerKind container = Population_GetContainer(scene->population, index);
+    if (container != CONTAINER_CHEST) {
+        // Bodies have what a warrior has, hiding places the things of somebody who casts spells. Our own choice.
+        int dropped = 0;
+        snprintf(name, sizeof(name), "Act %d %s A", LevelMap_GetAct(scene->map),
+                 container == CONTAINER_BODY ? "H2H" : "Cast");
+        for (int i = 0; i < HIDDEN_ROLLS; i++) {
+            dropped += Game__DropTreasure(scene, name, level, scene->walker.x, scene->walker.y);
+        }
+        if (dropped == 0) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+        }
+        return;
+    }
     if (!Chests_FindTreasure(scene->treasures, LevelMap_GetAct(scene->map), level, name)) {
         LOG_WARN("There is no treasure for chests of level %d", level);
         return;
@@ -1043,11 +1085,9 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
         const enum PortalEnd other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
         GameSound_Play(&scene->travel_sound);
-        Game__UseArea(scene, scene->portal_areas[other]);
-        Game__SetHeroPosition(scene, scene->portal_cells[other]);
+        Game__EnterArea(scene, scene->portal_areas[other], scene->portal_cells[other]);
         scene->portal_open   = end != PORTAL_IN_TOWN;
         scene->wanted_portal = NO_PORTAL;
-        Game__UpdateLevel(scene);
     } else if (scene->walker.path == NULL) {
         scene->wanted_portal = NO_PORTAL;
         scene->target        = (PathPoint){-1, -1};
@@ -1081,9 +1121,7 @@ static void Game__UpdateWarp(SceneGame *scene) {
         GamePanels_ShowMessage(scene->panels, "The cave could not be loaded");
         return;
     }
-    Game__UseArea(scene, other);
-    Game__SetHeroPosition(scene, Game__FindArrival(scene->map));
-    Game__UpdateLevel(scene);
+    Game__EnterArea(scene, other, Game__FindArrival(scene->areas[other].map));
 }
 
 // Leads the hero to the next wilderness when the edge of the map is reached
@@ -1099,9 +1137,8 @@ static void Game__UpdatePass(SceneGame *scene) {
         GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
         return;
     }
-    Game__UseArea(scene, other);
-    Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetArrival(scene->map)));
-    Game__UpdateLevel(scene);
+    const LevelMap *map = scene->areas[other].map;
+    Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map)));
 }
 
 // Loads other images after the equipment was changed
@@ -1367,6 +1404,11 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
         }
         cast.bolt = shot == SHOT_BOLT;
     }
+    Summon summon = {0};
+    if (info->kind == SKILL_KIND_SUMMON) {
+        summon      = Skills_GetSummon(skills, scene->skill, hero->level);
+        cast.summon = &summon;
+    }
     double x;
     double y;
     Game__GetAim(scene, &x, &y);
@@ -1377,8 +1419,9 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     } else if (info->kind == SKILL_KIND_BUFF) {
         GamePanels_StartBuff(scene->panels, scene->skill);
     } else if (!SkillEffects_Cast(&cast)) {
-        GamePanels_ShowMessage(scene->panels,
-                               info->kind == SKILL_KIND_CORPSE ? "There is no corpse" : "There is nobody to hit");
+        GamePanels_ShowMessage(scene->panels, info->kind == SKILL_KIND_CORPSE || info->kind == SKILL_KIND_SUMMON
+                                                  ? "There is no corpse"
+                                                  : "There is nobody to hit");
         return; // That was for free
     }
     GamePanels_PayForSkill(scene->panels, scene->skill);
@@ -1495,6 +1538,7 @@ static void Game__ReviveHero(SceneGame *scene) {
     scene->busy = false;
     GamePanels_Revive(scene->panels);
     Character_SetMode(scene->hero, CHARACTER_MODE_NEUTRAL);
+    Monsters_DismissAllies(scene->monsters);
     Game__UseArea(scene, AREA_ACT_1);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
     Label_SetText(scene->help_label, HELP_TEXT);
@@ -1533,16 +1577,37 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         while (Dialog_IsOpen(scene->dialog) && Dialog_GoBack(scene->dialog)) {
         }
     }
-    const bool talked = escape_hit && scene->dialog != NULL && Dialog_GoBack(scene->dialog);
-    if (escape_hit && !talked && (scene->panels == NULL || !GamePanels_Close(scene->panels))) {
+    const bool talked =
+        escape_hit && scene->dialog != NULL && !GameMenu_IsOpen(scene->menu) && Dialog_GoBack(scene->dialog);
+    if (escape_hit && !talked &&
+        (GameMenu_IsOpen(scene->menu) || scene->panels == NULL || !GamePanels_Close(scene->panels))) {
         if (scene->dead) {
             Game__ReviveHero(scene);
         } else {
-            Scene_Set(SCENE_REF(HeroList));
-            return;
+            GameMenu_SetOpen(scene->menu, !GameMenu_IsOpen(scene->menu));
         }
     }
-    if (scene->map == NULL) {
+    if (scene->map == NULL || scene->panels == NULL) {
+        if (escape_hit) {
+            Scene_Set(SCENE_REF(HeroList));
+        }
+        return;
+    }
+    // The game waits while the menu is open
+    if (GameMenu_IsOpen(scene->menu)) {
+        switch (GameMenu_Update(scene->menu, delta)) {
+        case GAME_MENU_EXIT:
+            Scene_Set(SCENE_REF(HeroList)); // The hero is saved there
+            break;
+        case GAME_MENU_RETURN:
+            GameMenu_SetOpen(scene->menu, false);
+            break;
+        default:
+            break;
+        }
+        bool right;
+        InputManager_GetMouseButtons(&scene->mouse_was_down, NULL, &right);
+        scene->right_was_down = right;
         return;
     }
     MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
@@ -1650,6 +1715,7 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
     MapPanel_Destroy(&scene->map_panel);
+    GameMenu_Destroy(&scene->menu);
     Lights_Destroy(&scene->lights);
 
     free(*scene_ref);

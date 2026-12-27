@@ -358,6 +358,10 @@ static bool DCC__DecodeFrames(Decoder *decoder, DCCDirection *direction) {
            !decoder->raw_pixels.failed && !decoder->pixel_codes.failed;
 }
 
+uint32_t DCC_GetDirectionCount(const uint8_t *data, size_t size) {
+    return size < HEADER_SIZE || data[0] != SIGNATURE ? 0 : data[2];
+}
+
 DCCDirection *DCC_DecodeDirection(const uint8_t *data, size_t size, uint32_t direction) {
     if (size < HEADER_SIZE || data[0] != SIGNATURE) {
         return NULL;

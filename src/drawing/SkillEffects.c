@@ -141,6 +141,10 @@ bool SkillEffects_Cast(const SkillCast *cast) {
         return SkillEffects__Curse(cast);
     case SKILL_KIND_CORPSE:
         return SkillEffects__ExplodeCorpse(cast);
+    case SKILL_KIND_SUMMON:
+        return Monsters_Summon(
+            cast->monsters, cast->summon,
+            (Circle){cast->target_x, cast->target_y, cast->summon->needs_corpse ? CORPSE_RADIUS : 0});
     default:
         return false;
     }

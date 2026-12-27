@@ -9,8 +9,9 @@ typedef struct SkillCast {
     const SkillInfo    *info;
     int                 level;
     Hit                 hit;
-    bool                bolt; // The weapon is a crossbow
-    double              x;    // The hero
+    const Summon       *summon; // Only for skills of that kind
+    bool                bolt;   // The weapon is a crossbow
+    double              x;      // The hero
     double              y;
     double              target_x;
     double              target_y;

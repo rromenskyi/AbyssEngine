@@ -20,6 +20,7 @@ typedef struct DCCDirection {
 
 // Decodes a single direction of an animation. Returns NULL if the data is not valid or has no such direction.
 // The data is not referenced after the call.
+uint32_t      DCC_GetDirectionCount(const uint8_t *data, size_t size); // Zero if the data is invalid
 DCCDirection *DCC_DecodeDirection(const uint8_t *data, size_t size, uint32_t direction);
 void          DCC_DestroyDirection(DCCDirection **direction);
 

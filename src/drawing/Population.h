@@ -8,6 +8,13 @@
 // The people, animals and objects that belong to a level
 typedef struct Population Population;
 
+// What can be opened like a chest
+typedef enum ContainerKind {
+    CONTAINER_CHEST,
+    CONTAINER_BODY, // Somebody who died there
+    CONTAINER_STASH // Something hidden, for example below a rock
+} ContainerKind;
+
 // Also blocks the subtiles below solid objects
 Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t seed);
 // Puts closed chests on a level, the same ones for the same seed. They are out of the way of heroes who come from the
@@ -32,5 +39,7 @@ int         Population_GetLevel(const Population *population);       // Of the a
 // Lets somebody stand still for a moment and look at a position, in subtiles
 void      Population_Hold(Population *population, int index, double x, double y);
 PathPoint Population_GetSubtile(const Population *population, int index);
+
+ContainerKind Population_GetContainer(const Population *population, int index); // Of a chest
 
 #endif // ABYSS_POPULATION_H

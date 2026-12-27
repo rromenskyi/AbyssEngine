@@ -31,6 +31,7 @@ typedef struct MapObject {
     void (*draw)(void *context, int screen_x, int screen_y);
     void *context;
     bool  flat; // Lies on the ground, everything else is in front of it
+    void (*draw_shadow)(void *context, int screen_x, int screen_y); // NULL if there is none
 } MapObject;
 
 // Loads the first town together with the Blood Moor around it. The seed picks the layout and the tile variations.

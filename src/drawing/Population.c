@@ -1,6 +1,7 @@
 #include "Population.h"
 #include "../common/Chests.h"
 #include "../common/FileManager.h"
+#include "../common/GameText.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Walker.h"
@@ -8,6 +9,7 @@
 #include "Character.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MIN_PAUSE      2000 // Milliseconds
 #define PAUSE_RANGE    5000
@@ -76,6 +78,8 @@ typedef struct Entity {
     bool             stash;
     bool             light;
     bool             chest;
+    bool             person; // Or an animal
+    ContainerKind    container;
 } Entity;
 
 struct Population {
@@ -124,6 +128,7 @@ static bool Population__CreateCharacter(Population *population, Entity *entity, 
     }
 
     entity->kind      = kind;
+    entity->person    = true;
     entity->name      = kind->name;
     entity->character = Population__FindImages(population, kind);
     if (entity->character == NULL) {
@@ -235,8 +240,14 @@ Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t 
 
 static bool Population__CreateChest(Population *population, const ChestPlace *place, const DataTable *objects,
                                     LevelMap *map, const char *palette_name) {
-    const int row    = DataTable_FindRow(objects, "Id", place->table_id);
-    Entity    entity = {.name = "Chest", .home = place->cell, .chest = true};
+    const int   row    = DataTable_FindRow(objects, "Id", place->table_id);
+    Entity      entity = {.name = "Chest", .home = place->cell, .chest = true};
+    const char *name   = DataTable_GetString(objects, row, "Name");
+    if (strcmp(name, "chest") != 0) {
+        entity.name      = GameText_Get(name, "Hiding Place");
+        entity.container = strstr(name, "Corpse") != NULL ? CONTAINER_BODY : CONTAINER_STASH;
+        entity.flat      = entity.container == CONTAINER_BODY;
+    }
     entity.character = Population__LoadObject(objects, row, OBJECT_MODE_NEUTRAL, palette_name);
     if (entity.character == NULL) {
         LOG_WARN("Chest %d has no images", place->table_id);
@@ -358,10 +369,18 @@ static void Population__Draw(void *context, int screen_x, int screen_y) {
 
 size_t Population_GetCount(const Population *population) { return population->count; }
 
+static void Population__DrawShadow(void *context, int screen_x, int screen_y) {
+    const Entity *entity = context;
+    Character_DrawShadow(entity->character, screen_x + entity->offset_x, screen_y + entity->offset_y);
+}
+
 void Population_GetMapObjects(Population *population, MapObject *result) {
     for (size_t i = 0; i < population->count; i++) {
         Entity *entity = &population->entities[i];
-        result[i]      = (MapObject){entity->walker.x, entity->walker.y, Population__Draw, entity, entity->flat};
+        result[i]      = (MapObject){entity->walker.x, entity->walker.y, Population__Draw, entity, entity->flat, NULL};
+        if (entity->person) {
+            result[i].draw_shadow = Population__DrawShadow;
+        }
     }
 }
 
@@ -422,4 +441,8 @@ void Population_Hold(Population *population, int index, double x, double y) {
     Walker_Stop(&entity->walker);
     entity->pause = MIN_PAUSE;
     Character_LookAt(entity->character, x - entity->walker.x, y - entity->walker.y);
+}
+
+ContainerKind Population_GetContainer(const Population *population, int index) {
+    return population->entities[index].container;
 }

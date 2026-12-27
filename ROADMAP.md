@@ -99,6 +99,9 @@ To be picked up when a milestone touches them.
 - [ ] Sounds of hits, monsters, potions, portals and buttons
 - [ ] Animated tiles
 - [x] Darkness and light in caves
+- [x] Shadows
+- [x] Menu with "Save and exit" and "Return to game"
+- [x] Skeletons, the clay golem, ravens and spirit wolves
 - [ ] Rogues that look around instead of facing the same way
 - [ ] Split `src/scenes/SceneGame.c` and `src/drawing/GamePanels.c`, best before M1 adds dialogs and panels
 - [ ] Fix the undefined shift in `src/util/Crypto.c`

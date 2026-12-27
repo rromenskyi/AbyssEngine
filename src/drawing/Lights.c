@@ -8,6 +8,7 @@
 #define MAP_WIDTH  400 // Light is soft, so half of the size is enough
 #define MAP_HEIGHT 300
 #define SPOT_SIZE  128
+#define SPOT_CORE  0.3 // This part of the radius is fully lit
 
 struct Lights {
     SDL_Texture *map;  // NULL if the renderer cannot do it
@@ -21,7 +22,8 @@ static SDL_Texture *Lights__CreateSpot(void) {
         for (int x = 0; x < SPOT_SIZE; x++) {
             const double   center       = (SPOT_SIZE - 1) / 2.0;
             const double   distance     = hypot(x - center, y - center) / center;
-            const double   light        = distance >= 1 ? 0 : (1 + cos(distance * 3.14159265358979323846)) / 2;
+            const double   fading       = distance <= SPOT_CORE ? 0 : (distance - SPOT_CORE) / (1 - SPOT_CORE);
+            const double   light        = distance >= 1 ? 0 : (1 + cos(fading * 3.14159265358979323846)) / 2;
             const uint32_t opacity      = (uint32_t)lround(light * 0xFF);
             pixels[(y * SPOT_SIZE) + x] = 0xFFFFFF00U | opacity;
         }

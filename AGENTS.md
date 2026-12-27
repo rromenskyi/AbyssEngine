@@ -25,6 +25,10 @@ Working:
 - The Blood Moor around the town, generated from the seed of the hero, with a road to the Den of Evil
 - The Cold Plains behind a pass in the border of the Blood Moor, with their own monsters and the camp of Bishibosh
 - Monsters with weapons and several looks of each kind
+- Skeletons, clay golems, ravens and spirit wolves that fight for the hero, follow through portals and levels, and are
+  attacked by monsters (`Monsters.c` keeps them apart from the monsters)
+- Bodies, loose rocks and hidden stashes with small treasures
+- Shadows of everybody who stands, and a menu on Esc that stops the game
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
 - The Den of Evil, a cave of seven rooms generated from the seed of the hero; levels keep their state until the game is left
@@ -70,12 +74,12 @@ cannot be recharged. Low and superior quality do not exist. Shops neither sell m
 stock. What lies on the ground is gone when the game is left. The amount of gold in a pile is our own approximation. The
 number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
 open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,
-like rocks, corpses and wells, are missing. Monsters come back with every new game and are never champions or random
+like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
 uniques. Monsters other than shamans, and thrown weapons, only hit from close by. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
 in the tables. Fights are silent except for shots, as is everything but music, speech and falling items. Death costs
 nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. About
-half of the skills are missing and cannot be learned, among them all summons, traps, shape shifting and martial arts.
+half of the skills are missing and cannot be learned, among them most summons, traps, shape shifting and martial arts.
 Skills other than missiles are silent. Buffs and auras are not shown on the hero, and auras only help the hero. The
 angles between missiles, the radius of rings, the speed at which mana comes back and what mana potions give are our own
 choice. What the automap has shown is forgotten when the game is left. The behavior of monsters, their numbers and the

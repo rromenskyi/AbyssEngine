@@ -923,13 +923,13 @@ static bool LevelMap__IsBehindTile(const LevelMap *map, const MapObject *object,
     return count > 0 && object_depth < depth / count;
 }
 
-static void LevelMap__DrawObject(const MapObject *object, int world_x, int world_y, int view_width) {
+static void LevelMap__DrawObject(const MapObject *object, bool shadow, int world_x, int world_y, int view_width) {
     double x;
     double y;
     LevelMap_SubtileToWorld(object->x, object->y, &x, &y);
     const int screen_x = (int)floor(x) - world_x;
     if (screen_x >= -OBJECT_MARGIN && screen_x < view_width + OBJECT_MARGIN) {
-        object->draw(object->context, screen_x, (int)floor(y) - world_y);
+        (shadow ? object->draw_shadow : object->draw)(object->context, screen_x, (int)floor(y) - world_y);
     }
 }
 
@@ -943,7 +943,7 @@ static void LevelMap__DrawObjects(const LevelMap *map, const MapObject *objects,
             LevelMap__IsBehindTile(map, &objects[i], tile_x, tile_y) != behind) {
             continue;
         }
-        LevelMap__DrawObject(&objects[i], world_x, world_y, view_width);
+        LevelMap__DrawObject(&objects[i], false, world_x, world_y, view_width);
     }
 }
 
@@ -959,8 +959,13 @@ void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width
     const int last_row  = SDL_min(map->width + map->height - 2, LevelMap__FloorDivide(bottom, TILE_HALF_HEIGHT) + 1);
     for (enum DrawPass pass = PASS_LOWER_WALLS; pass < PASS_COUNT; pass++) {
         for (size_t i = 0; pass == PASS_WALLS && i < object_count; i++) {
+            if (objects[i].draw_shadow != NULL) {
+                LevelMap__DrawObject(&objects[i], true, world_x, world_y, view_width);
+            }
+        }
+        for (size_t i = 0; pass == PASS_WALLS && i < object_count; i++) {
             if (objects[i].flat) {
-                LevelMap__DrawObject(&objects[i], world_x, world_y, view_width);
+                LevelMap__DrawObject(&objects[i], false, world_x, world_y, view_width);
             }
         }
         for (int row = first_row; row <= last_row; row++) {

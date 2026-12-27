@@ -2,6 +2,7 @@
 #define ABYSS_MONSTERS_H
 
 #include "../common/Combat.h"
+#include "../common/Skills.h"
 #include "LevelMap.h"
 
 // The monsters of a level. They are referred to by index, or by NOBODY.
@@ -18,7 +19,8 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
 // its home, or far away from the start if that is NULL.
 void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
-int         Monsters_CountAlive(const Monsters *monsters);
+int Monsters_CountAlive(const Monsters *monsters);
+
 size_t      Monsters_GetCount(const Monsters *monsters);
 void        Monsters_GetMapObjects(Monsters *monsters, MapObject *result);                  // Has room for all of them
 int         Monsters_FindAt(Monsters *monsters, int world_x, int world_y);                  // Only finds those alive
@@ -43,7 +45,7 @@ typedef struct MonsterShot {
 
 bool Monsters_TakeShot(Monsters    *monsters,
                        MonsterShot *shot);     // Returns false if there are no more since the last update
-int  Monsters_TakePierced(Monsters *monsters); // Killed by thorns since the last update, or NOBODY
+int  Monsters_TakePierced(Monsters *monsters); // Killed by thorns or allies since the last update, or NOBODY
 bool Monsters_WasRaised(const Monsters *monsters, int index); // It was dead before, so there is nothing to gain
 
 // Called for each monster that dies
@@ -77,5 +79,16 @@ void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent,
 // Uses up the closest dead monster in the circle. Returns NOBODY if there is none.
 int Monsters_TakeCorpse(Monsters *monsters, Circle circle);
 int Monsters_GetMaxLife(const Monsters *monsters, int index);
+
+// Those who fight for the hero are not counted by the other functions. The place has a radius if a corpse is needed.
+// Returns false if there is none. When there are too many, the oldest one leaves.
+bool   Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
+void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
+void   Monsters_DismissAllies(Monsters *monsters);
+int    Monsters_GetAllyCount(const Monsters *monsters);
+size_t Monsters_GetObjectCount(const Monsters *monsters); // Of everybody
+
+// How much light somebody gives, in the units of the table. The index goes up to the number of objects.
+int Monsters_GetLight(const Monsters *monsters, int index, double *x, double *y);
 
 #endif // ABYSS_MONSTERS_H
