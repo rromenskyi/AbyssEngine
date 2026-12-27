@@ -10,8 +10,9 @@
 #define WILDERNESS_MAX_ROAD    24
 #define WILDERNESS_OPEN        0  // Piece without a layout: open ground
 #define WILDERNESS_DEN         52 // Layout with the entrance to the Den of Evil
+#define WILDERNESS_CAMP        44 // Layout of the camp of Bishibosh
 
-// The side of the town with the exit, in the order of the town layouts
+// Sides of a map. For the Blood Moor it is the side of the town with the exit, in the order of the town layouts.
 typedef enum WildernessSide {
     WILDERNESS_NORTH,
     WILDERNESS_EAST,
@@ -30,12 +31,24 @@ typedef struct WildernessPiece {
     bool closed; // Nobody can walk here, whatever the layout says
 } WildernessPiece;
 
-// The Blood Moor around the Act I town. The town is at 0, 0, so positions may be negative.
+// A gap in the woods that leads to the next wilderness
+typedef struct WildernessPass {
+    WildernessSide side;
+    int            x; // The chunk with the gap, in tiles
+    int            y;
+    PathPoint      arrival; // Where those who come from the other side start, in tiles
+} WildernessPass;
+
+// The Blood Moor around the Act I town, or the Cold Plains. The town is at 0, 0, so positions may be negative.
 typedef struct Wilderness {
     WildernessPiece pieces[WILDERNESS_MAX_PIECES]; // Later ones replace earlier ones where they overlap
     int             piece_count;
     PathPoint       road[WILDERNESS_MAX_ROAD]; // Corners of the road, in corners of tiles
     int             road_length;
+    PathPoint       branch[WILDERNESS_MAX_ROAD]; // Another road, it connects the pass with the first one
+    int             branch_length;
+    WildernessPass  pass;
+    PathPoint       goal; // The center of what the road leads to, in tiles
     int             left; // Bounds of everything, with a margin for the woods around it
     int             top;
     int             right;
@@ -43,6 +56,12 @@ typedef struct Wilderness {
 } Wilderness;
 
 void Wilderness_Generate(Wilderness *wilderness, WildernessSide side, uint32_t seed);
+
+// Creates the Cold Plains behind the pass of the Blood Moor. The side is the one of the town there.
+void Wilderness_GeneratePlains(Wilderness *wilderness, WildernessSide side, uint32_t seed);
+
+bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y); // Whether somebody leaves there, in tiles
+bool Wilderness_IsRoad(const Wilderness *wilderness, int x, int y);       // Whether a corner of tiles is on a road
 
 // Returns the sub index of the floor tile for a road that covers the given corners of the tile
 int Wilderness_GetRoadTile(bool top_left, bool top_right, bool bottom_left, bool bottom_right);

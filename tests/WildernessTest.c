@@ -9,15 +9,26 @@
 // The piece on each tile, zero if there is none
 static int map[MAP_SIZE][MAP_SIZE];
 
-static void check(WildernessSide side, uint32_t seed) {
+// Whether the corners of the tiles are on a road
+static bool road[MAP_SIZE + 1][MAP_SIZE + 1];
+
+static const PathPoint steps[WILDERNESS_SIDE_COUNT] = {
+    {0,  -1},
+    {1,  0 },
+    {0,  1 },
+    {-1, 0 }
+};
+
+static void check(WildernessSide side, uint32_t seed, bool plains) {
     Wilderness w;
     Wilderness again;
-    Wilderness_Generate(&w, side, seed);
-    Wilderness_Generate(&again, side, seed);
+    (plains ? Wilderness_GeneratePlains : Wilderness_Generate)(&w, side, seed);
+    (plains ? Wilderness_GeneratePlains : Wilderness_Generate)(&again, side, seed);
     assert(memcmp(&w, &again, sizeof(w)) == 0);
     assert(w.piece_count > 0 && w.piece_count < WILDERNESS_MAX_PIECES);
     assert(w.right - w.left <= MAP_SIZE && w.bottom - w.top <= MAP_SIZE);
-    assert(w.left < 0 && w.top < 0 && w.right > WILDERNESS_TOWN_WIDTH && w.bottom > WILDERNESS_TOWN_HEIGHT);
+    assert(w.left < 0 && w.top < 0);
+    assert(plains || (w.right > WILDERNESS_TOWN_WIDTH && w.bottom > WILDERNESS_TOWN_HEIGHT));
 
     memset(map, 0, sizeof(map));
     int dens  = 0;
@@ -26,7 +37,7 @@ static void check(WildernessSide side, uint32_t seed) {
     for (int i = 0; i < w.piece_count; i++) {
         const WildernessPiece *piece = &w.pieces[i];
         assert(piece->file >= 1 && piece->file <= 6);
-        if (piece->preset == WILDERNESS_DEN) {
+        if (piece->preset == (plains ? WILDERNESS_CAMP : WILDERNESS_DEN)) {
             dens++;
             den_x = piece->x + (WILDERNESS_CHUNK_SIZE / 2);
             den_y = piece->y + (WILDERNESS_CHUNK_SIZE / 2);
@@ -43,7 +54,7 @@ static void check(WildernessSide side, uint32_t seed) {
             }
         }
     }
-    assert(dens == 1);
+    assert(dens == 1 && w.goal.x == den_x && w.goal.y == den_y);
 
     // The road is straight between its corners, stays on open ground and ends next to the den
     assert(w.road_length > 1);
@@ -56,12 +67,52 @@ static void check(WildernessSide side, uint32_t seed) {
     }
     const PathPoint end = w.road[w.road_length - 1];
     assert(abs(end.x - den_x) + abs(end.y - den_y) == WILDERNESS_CHUNK_SIZE);
+
+    // The pass is on the side away from the town, or back to it, in an open border
+    const WildernessPass *pass = &w.pass;
+    const PathPoint       out  = steps[pass->side];
+    const int             gap  = map[pass->y - w.top][pass->x - w.left];
+    assert(pass->side == (plains ? (side + 2) % WILDERNESS_SIDE_COUNT : side));
+    assert(w.pieces[gap - 1].file == 4 && w.pieces[gap - 1].preset >= 4 && w.pieces[gap - 1].preset <= 7);
+    const int behind =
+        map[pass->y + (out.y * WILDERNESS_CHUNK_SIZE) - w.top][pass->x + (out.x * WILDERNESS_CHUNK_SIZE) - w.left];
+    assert(behind != 0 && w.pieces[behind - 1].closed);
+    const double middle_x = pass->x + (WILDERNESS_CHUNK_SIZE / 2.0);
+    const double middle_y = pass->y + (WILDERNESS_CHUNK_SIZE / 2.0);
+    assert(Wilderness_IsInPass(pass, middle_x + (out.x * 3.5), middle_y + (out.y * 3.5)));
+    assert(!Wilderness_IsInPass(pass, middle_x, middle_y));
+    assert(!Wilderness_IsInPass(pass, middle_x + (out.x * 4.5), middle_y + (out.y * 4.5)));
+    assert(!Wilderness_IsInPass(pass, pass->arrival.x + 0.5, pass->arrival.y + 0.5));
+    assert(Wilderness_IsRoad(&w, pass->arrival.x, pass->arrival.y));
+
+    // The branch begins at the first road and leaves the map
+    assert(plains ? w.branch_length == 0 : w.branch_length > 1);
+    for (int i = 1; i < w.branch_length; i++) {
+        const PathPoint a = w.branch[i - 1];
+        const PathPoint b = w.branch[i];
+        assert(a.x == b.x || a.y == b.y);
+        const int tile = map[a.y - w.top][a.x - w.left];
+        assert(tile != 0 && w.pieces[tile - 1].preset == WILDERNESS_OPEN);
+    }
+    // There are no tiles for two roads that only touch at a corner
+    for (int y = w.top; y <= w.bottom; y++) {
+        for (int x = w.left; x <= w.right; x++) {
+            road[y - w.top][x - w.left] = Wilderness_IsRoad(&w, x, y);
+        }
+    }
+    for (int y = 0; y < w.bottom - w.top; y++) {
+        for (int x = 0; x < w.right - w.left; x++) {
+            assert(road[y][x] != road[y + 1][x + 1] || road[y][x + 1] != road[y + 1][x] ||
+                   road[y][x] == road[y][x + 1]);
+        }
+    }
 }
 
 int main(void) {
     for (int side = 0; side < WILDERNESS_SIDE_COUNT; side++) {
-        for (uint32_t seed = 0; seed < 2000; seed++) {
-            check((WildernessSide)side, seed * 7919U);
+        for (uint32_t seed = 0; seed < 1000; seed++) {
+            check((WildernessSide)side, seed * 7919U, false);
+            check((WildernessSide)side, seed * 7919U, true);
         }
     }
 

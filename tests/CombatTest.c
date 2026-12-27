@@ -30,5 +30,12 @@ int main(void) {
     assert(Combat_ScaleExperience(33, 1, 1) == 33 && Combat_ScaleExperience(33, 1, 50) == 33);
     assert(Combat_ScaleExperience(100, 7, 1) == 81 && Combat_ScaleExperience(100, 99, 1) == 5);
     assert(Combat_ScaleExperience(3, 99, 1) == 1 && Combat_ScaleExperience(0, 1, 1) == 0);
+
+    // Strength is worth something with every weapon, even if a percentage of its damage is less than one
+    const AttributeDamage weak   = Combat_GetAttributeDamage(15, 75, 20, 75);
+    const AttributeDamage strong = Combat_GetAttributeDamage(30, 75, 20, 75);
+    assert(weak.percent == 26 && weak.min == 1 && weak.max == 2);
+    assert(strong.percent == 37 && strong.min == 1 && strong.max == 3);
+    assert(Combat_GetAttributeDamage(30, 0, 30, 0).max == 0);
     return 0;
 }

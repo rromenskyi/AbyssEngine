@@ -34,8 +34,10 @@
 #define IDLE_PAUSE      2000
 #define WANDER_RADIUS   4
 #define UNIQUE_ATTEMPTS 200
+#define HOME_RADIUS     12
 #define PUSH_STEP       0.25
 #define MAX_SHOTS       16
+#define MAX_VARIANTS    4 // Looks of the same kind
 
 // What shamans do, our own approximation
 #define MIN_FOLLOWERS  4
@@ -58,7 +60,7 @@
 typedef struct MonsterKind {
     char       name[48];
     char       treasure[32];
-    Character *images;
+    Character *images[MAX_VARIANTS];
     Fighter    fighter;
     int        min_life;
     int        max_life;
@@ -72,7 +74,8 @@ typedef struct MonsterKind {
     bool       unique;
     bool       undead;
     int        resistances[ELEMENT_COUNT];
-    int        id; // Row in the table of monsters
+    double     reach; // How far away they can hit the hero
+    int        id;    // Row in the table of monsters
 } MonsterKind;
 
 typedef enum MonsterState {
@@ -160,9 +163,15 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
         return;
     }
     MonsterKind *kind = &monsters->kinds[monsters->kind_count];
-    kind->images      = Character_CreateMonster(DataTable_GetString(table, row, "Code"), palette_name);
-    if (kind->images == NULL) {
-        return;
+    for (uint32_t i = 0; i < MAX_VARIANTS; i++) {
+        kind->images[i] = Character_CreateMonster(DataTable_GetString(table, row, "Code"),
+                                                  DataTable_GetString(table, row, "BaseW"), i, palette_name);
+        if (kind->images[i] == NULL) {
+            while (i > 0) {
+                Character_Destroy(&kind->images[--i]);
+            }
+            return;
+        }
     }
     Monsters__SetName(kind, DataTable_GetString(table, row, "Class"));
     const char *name = GameText_Get(DataTable_GetString(table, row, "namco"), "");
@@ -182,6 +191,7 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
     kind->min_group  = SDL_clamp(DataTable_GetInt(table, row, "MinGrp"), 1, MAX_GROUP_SIZE);
     kind->max_group  = SDL_clamp(DataTable_GetInt(table, row, "MaxGrp"), kind->min_group, MAX_GROUP_SIZE);
     kind->experience = DataTable_GetInt(table, row, "Exp");
+    kind->reach      = ATTACK_DISTANCE + SDL_max(DataTable_GetInt(table, row, "MeleeRng") - 1, 0);
     kind->walk_speed = SDL_max(DataTable_GetInt(table, row, "Velocity"), 1);
     kind->run_speed  = SDL_max(DataTable_GetInt(table, row, "Run"), 1);
     kind->coward     = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
@@ -210,7 +220,7 @@ static void Monsters__Add(Monsters *monsters, const MonsterKind *kind, PathPoint
     Walker_Place(&monster->walker, cell);
     monster->max_life   = Monsters__Random(monsters, kind->min_life, kind->max_life);
     monster->life       = monster->max_life;
-    monster->character  = Character_Clone(kind->images);
+    monster->character  = Character_Clone(kind->images[Monsters__Random(monsters, 0, MAX_VARIANTS - 1)]);
     monster->think_time = (uint32_t)Monsters__Random(monsters, 0, IDLE_PAUSE);
     Character_LookAt(monster->character, Monsters__Random(monsters, -5, 5), Monsters__Random(monsters, -5, 5));
     Character_Update(monster->character, (uint64_t)Monsters__Random(monsters, 0, 1000)); // Do not move in step
@@ -311,11 +321,13 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
 static MonsterKind *Monsters__CopyKind(Monsters *monsters, const MonsterKind *source) {
     MonsterKind *result = &monsters->kinds[monsters->kind_count++];
     *result             = *source;
-    result->images      = Character_Clone(source->images);
+    for (int i = 0; i < MAX_VARIANTS; i++) {
+        result->images[i] = Character_Clone(source->images[i]);
+    }
     return result;
 }
 
-void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start) {
+void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home) {
     DataTable         *uniques = Monsters__LoadTable(TABLE_UNIQUE_MONSTERS);
     const int          row     = DataTable_FindRowByText(uniques, "Name", name);
     const int          id      = DataTable_GetInt(uniques, row, "Class");
@@ -331,7 +343,12 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start) {
         return;
     }
 
-    MonsterKind *minion  = Monsters__CopyKind(monsters, source);
+    // Shamans have others around them
+    const MonsterKind *friends = source;
+    for (int i = 0; source->shaman && i < monsters->kind_count; i++) {
+        friends = monsters->kinds[i].coward ? &monsters->kinds[i] : friends;
+    }
+    MonsterKind *minion  = Monsters__CopyKind(monsters, friends);
     minion->min_life    *= MINION_LIFE;
     minion->max_life    *= MINION_LIFE;
     minion->experience  *= MINION_EXPERIENCE;
@@ -354,10 +371,15 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start) {
     PathPoint place    = start;
     double    distance = 0;
     for (int i = 0; i < UNIQUE_ATTEMPTS; i++) {
-        const PathPoint cell = {Monsters__Random(monsters, 0, grid.width - 1),
-                                Monsters__Random(monsters, 0, grid.height - 1)};
-        const double    far  = hypot(cell.x - start.x, cell.y - start.y);
-        if (far > distance && reachable[(cell.y * grid.width) + cell.x]) {
+        PathPoint cell = {Monsters__Random(monsters, 0, grid.width - 1),
+                          Monsters__Random(monsters, 0, grid.height - 1)};
+        if (home != NULL) {
+            cell = (PathPoint){home->x + Monsters__Random(monsters, -HOME_RADIUS, HOME_RADIUS),
+                               home->y + Monsters__Random(monsters, -HOME_RADIUS, HOME_RADIUS)};
+        }
+        const double far = hypot(cell.x - start.x, cell.y - start.y);
+        if (far > distance && !PathFinder_IsBlocked(&grid, cell.x, cell.y) &&
+            reachable[(cell.y * grid.width) + cell.x]) {
             place    = cell;
             distance = far;
         }
@@ -383,7 +405,9 @@ void Monsters_Destroy(Monsters **monsters) {
         Character_Destroy(&(*monsters)->monsters[i].character);
     }
     for (int i = 0; i < (*monsters)->kind_count; i++) {
-        Character_Destroy(&(*monsters)->kinds[i].images);
+        for (int variant = 0; variant < MAX_VARIANTS; variant++) {
+            Character_Destroy(&(*monsters)->kinds[i].images[variant]);
+        }
     }
     free((*monsters)->monsters);
     free(*monsters);
@@ -518,7 +542,7 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
             return;
         }
         // Do not all go to the same place
-        Monsters__GoNear(monsters, monster, grid, hero_x, hero_y, distance > ATTACK_DISTANCE ? 1 : 0);
+        Monsters__GoNear(monsters, monster, grid, hero_x, hero_y, distance > monster->kind->reach ? 1 : 0);
         monster->think_time = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
         return;
     }
@@ -628,7 +652,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
             break;
         }
         // The hero may have stepped back in the meantime
-        if (Character_TakeAction(monster->character) && hero != NULL && distance <= ATTACK_DISTANCE + 1) {
+        if (Character_TakeAction(monster->character) && hero != NULL && distance <= monster->kind->reach + 1) {
             result = Combat_Strike(&monster->kind->fighter, hero, &monsters->random);
             if (result > 0 && hero->thorns > 0) {
                 monster->life -= hero->thorns;
@@ -654,7 +678,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         if (monster->state == MONSTER_STATE_CHASE && hero != NULL && Monsters__StartSpell(monsters, monster)) {
             break;
         }
-        if (monster->state != MONSTER_STATE_FLEE && hero != NULL && distance <= ATTACK_DISTANCE &&
+        if (monster->state != MONSTER_STATE_FLEE && hero != NULL && distance <= monster->kind->reach &&
             Walker_IsWayFree(&monster->walker, grid, (PathPoint){(int)floor(hero_x), (int)floor(hero_y)})) {
             Monsters__SetState(monster, monster->attack_time == 0 ? MONSTER_STATE_ATTACK : MONSTER_STATE_CHASE);
             Walker_Stop(&monster->walker);

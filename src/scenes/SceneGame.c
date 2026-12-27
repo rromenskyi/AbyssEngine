@@ -54,7 +54,6 @@
 #define GOLD_CODE       "gld"
 #define HIT_RANGE       2.6
 #define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
-#define DEN_UNIQUE      "Corpsefire"
 
 #define PORTAL_RANGE    2 // Subtiles
 #define PORTAL_DISTANCE 4 // Between a new portal and the hero
@@ -68,7 +67,26 @@
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
-enum AreaId { AREA_ACT_1, AREA_DEN, AREA_COUNT };
+enum AreaId { AREA_ACT_1, AREA_DEN, AREA_PLAINS, AREA_COUNT };
+
+typedef struct AreaInfo {
+    int         level; // Id of the level with the monsters
+    const char *name;
+    LevelMap *(*create)(const char *palette_name, uint32_t seed);
+    const char *unique;   // A monster everybody finds there, or NULL
+    bool        has_home; // It lives where the road ends
+    bool        dark;
+    enum AreaId warp; // The area behind the entrance that can be clicked
+    enum AreaId pass; // The area behind the edge of the map
+} AreaInfo;
+
+static const AreaInfo area_infos[AREA_COUNT] = {
+    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",  LevelMap_CreateAct1,   NULL,         false, false, AREA_DEN,    AREA_PLAINS},
+    [AREA_DEN]    = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil", LevelMap_CreateDen,    "Corpsefire", false, true,  AREA_ACT_1,
+                     AREA_DEN                                                                                                        },
+    [AREA_PLAINS] = {LEVEL_ID_COLD_PLAINS, "Cold Plains", LevelMap_CreatePlains, "Bishibosh",  true,  false, AREA_PLAINS,
+                     AREA_ACT_1                                                                                                      }
+};
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
 typedef struct Area {
@@ -110,6 +128,7 @@ typedef struct SceneGame {
     enum PortalEnd wanted_portal; // The hero is walking to
     bool           found_warp;    // The way to the other area is below the mouse
     bool           wanted_warp;
+    bool           in_pass; // The hero was there at the last update, so it was not entered just now
     GamePanels    *panels;
     Dialog        *dialog;
     unsigned       gossip[PERSON_COUNT]; // How often they were asked
@@ -196,6 +215,7 @@ static void Game__UpdateLevel(SceneGame *scene) {
     } music[] = {
         {LEVEL_ID_ACT_1_TOWN,  MUSIC_ACT1_TOWN1},
         {LEVEL_ID_BLOOD_MOOR,  MUSIC_ACT1_WILD },
+        {LEVEL_ID_COLD_PLAINS, MUSIC_ACT1_WILD },
         {LEVEL_ID_DEN_OF_EVIL, MUSIC_ACT1_CAVES}
     };
     const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
@@ -252,23 +272,24 @@ static PathPoint Game__FindArrival(const LevelMap *map) {
 }
 
 static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
-    Area          *area = &scene->areas[id];
-    const uint32_t seed = Game__GetSeed();
+    Area           *area = &scene->areas[id];
+    const AreaInfo *info = &area_infos[id];
+    const uint32_t  seed = Game__GetSeed();
     if (area->map != NULL) {
         return true;
     }
-    area->map = id == AREA_DEN ? LevelMap_CreateDen(PALETTE_ACT_1, seed) : LevelMap_CreateAct1(PALETTE_ACT_1, seed);
+    area->map = info->create(PALETTE_ACT_1, seed);
     if (area->map == NULL) {
         return false;
     }
     area->population = Population_Create(area->map, PALETTE_ACT_1, seed);
     const PathPoint start =
         id == AREA_DEN ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
-    const int level = id == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
-    Population_AddChests(area->population, area->map, level, start, PALETTE_ACT_1, seed);
-    area->monsters = Monsters_Create(area->map, level, start, PALETTE_ACT_1, seed);
-    if (id == AREA_DEN) {
-        Monsters_AddUnique(area->monsters, DEN_UNIQUE, start);
+    Population_AddChests(area->population, area->map, info->level, start, PALETTE_ACT_1, seed);
+    area->monsters = Monsters_Create(area->map, info->level, start, PALETTE_ACT_1, seed);
+    if (info->unique != NULL) {
+        const PathPoint home = LevelMap_GetGoal(area->map);
+        Monsters_AddUnique(area->monsters, info->unique, start, info->has_home ? &home : NULL);
     }
     area->loot = Loot_Create(area->map, PALETTE_ACT_1);
     return true;
@@ -291,6 +312,7 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
     scene->population = area->population;
     scene->monsters   = area->monsters;
     scene->loot       = area->loot;
+    scene->in_pass    = true;
     Game__ForgetGoals(scene);
     scene->hovered      = NOBODY;
     scene->named        = NOBODY;
@@ -494,7 +516,7 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
     double          x;
     double          y;
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
-    const char *outside = scene->portal_areas[PORTAL_OUTSIDE] == AREA_DEN ? "Den of Evil" : "Blood Moor";
+    const char *outside = area_infos[scene->portal_areas[PORTAL_OUTSIDE]].name;
     Label_SetText(scene->loot_label, scene->found_portal == PORTAL_IN_TOWN ? outside : "Rogue Encampment");
     Label_Draw(scene->loot_label, (int)x - camera_x, (int)y - camera_y + Character_GetBounds(scene->portal).y - 5);
 }
@@ -502,7 +524,7 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
 static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_y) {
     if (scene->found_warp) {
         const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map);
-        Label_SetText(scene->loot_label, scene->area == AREA_DEN ? "Blood Moor" : "Den of Evil");
+        Label_SetText(scene->loot_label, area_infos[area_infos[scene->area].warp].name);
         Label_Draw(scene->loot_label, bounds.x + (bounds.w / 2) - camera_x, SDL_max(bounds.y - camera_y, 30));
     }
 }
@@ -591,7 +613,7 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
-        if (scene->area == AREA_DEN) {
+        if (area_infos[scene->area].dark) {
             Game__DrawDarkness(scene, x, y);
         }
         if (scene->hovered != NOBODY) {
@@ -1054,13 +1076,31 @@ static void Game__UpdateWarp(SceneGame *scene) {
     if (distance > WARP_LIMIT) {
         return;
     }
-    const enum AreaId other = scene->area == AREA_DEN ? AREA_ACT_1 : AREA_DEN;
+    const enum AreaId other = area_infos[scene->area].warp;
     if (!Game__LoadArea(scene, other)) {
         GamePanels_ShowMessage(scene->panels, "The cave could not be loaded");
         return;
     }
     Game__UseArea(scene, other);
     Game__SetHeroPosition(scene, Game__FindArrival(scene->map));
+    Game__UpdateLevel(scene);
+}
+
+// Leads the hero to the next wilderness when the edge of the map is reached
+static void Game__UpdatePass(SceneGame *scene) {
+    const bool inside  = LevelMap_IsInPass(scene->map, scene->walker.x, scene->walker.y);
+    const bool entered = inside && !scene->in_pass;
+    scene->in_pass     = inside;
+    if (!entered) {
+        return;
+    }
+    const enum AreaId other = area_infos[scene->area].pass;
+    if (!Game__LoadArea(scene, other)) {
+        GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
+        return;
+    }
+    Game__UseArea(scene, other);
+    Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetArrival(scene->map)));
     Game__UpdateLevel(scene);
 }
 
@@ -1572,7 +1612,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdatePortal(scene, step);
         Game__HurtHero(scene, damage);
         Game__UpdateQuest(scene);
-        Game__UpdateWarp(scene); // Last, because everything before belongs to the old area
+        Game__UpdateWarp(scene); // These are last, because everything before belongs to the old area
+        Game__UpdatePass(scene);
     }
     Game__UpdateHovered(scene);
     Game__UpdateFoeLabel(scene);

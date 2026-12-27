@@ -53,4 +53,14 @@ bool Combat_IsStaggering(int damage, int max_life); // Whether a hit interrupts 
 // Heroes learn less from monsters far below their level
 int Combat_ScaleExperience(int experience, int hero_level, int monster_level);
 
+// How much the attributes of a hero add to the damage of a weapon. The bonuses say how useful each attribute is for the
+// weapon, in percent.
+typedef struct AttributeDamage {
+    int percent;
+    int min; // Added after the percentage, so that weak weapons get better, too
+    int max;
+} AttributeDamage;
+
+AttributeDamage Combat_GetAttributeDamage(int strength, int strength_bonus, int dexterity, int dexterity_bonus);
+
 #endif // ABYSS_COMBAT_H

@@ -5,6 +5,8 @@
 #include <SDL2/SDL.h>
 #include <stdint.h>
 
+#define CHARACTER_NO_WEAPON "hth" // The weapon class of those with bare hands
+
 typedef enum CharacterMode {
     CHARACTER_MODE_NEUTRAL,
     CHARACTER_MODE_WALK,
@@ -22,9 +24,11 @@ typedef enum CharacterMode {
 typedef struct Character Character;
 
 // These return NULL if the images cannot be loaded. Tokens are the short names used by the files. Objects have a single
-// animation; a frame count of zero stands for all frames.
+// animation; a frame count of zero stands for all frames. The variants of a monster wear different things, the first
+// one is zero. Those without a weapon have a class, too.
 Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, const char *palette_name);
-Character *Character_CreateMonster(const char *token, const char *palette_name);
+Character *Character_CreateMonster(const char *token, const char *weapon_class, uint32_t variant,
+                                   const char *palette_name);
 Character *Character_CreateObject(const char *token, const char *mode, uint32_t frame_count, uint32_t speed,
                                   const char *palette_name);
 Character *Character_Clone(const Character *character); // Shares the images with the original

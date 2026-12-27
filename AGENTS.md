@@ -23,6 +23,8 @@ Working:
 - An animated hero (COF/DCC) that walks and runs around the town, with collision and pathfinding
 - The people, animals and objects of the Act I town; they walk around and show their names, nothing more
 - The Blood Moor around the town, generated from the seed of the hero, with a road to the Den of Evil
+- The Cold Plains behind a pass in the border of the Blood Moor, with their own monsters and the camp of Bishibosh
+- Monsters with weapons and several looks of each kind
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
 - Monsters in the Blood Moor, melee combat, experience, levels, healing potions, death and return to the town
 - The Den of Evil, a cave of seven rooms generated from the seed of the hero; levels keep their state until the game is left
@@ -31,7 +33,7 @@ Working:
 - Sounds of shots and of items that fall and land on the ground, as named and set in the game files
 - Talking to Akara, Kashya, Charsi, Gheed and Warriv, with the texts and voices of the game files
 - The Den of Evil quest from Akara to its reward, with Corpsefire, the list of quests and saved progress
-- Chests in the Blood Moor, chosen by the tables of the game files and placed by the seed of the hero, with loot by
+- Chests in the wilderness, chosen by the tables of the game files and placed by the seed of the hero, with loot by
   their treasure classes
 - Skills of all seven classes: the skill tree, a skill point for each level, a skill for each mouse button, function keys
   and mana. The table in `src/common/Skills.c` lists the skills that work
@@ -52,7 +54,8 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: there is no way to the Cold Plains, and only the first quest exists. Corpsefire has none of his special
+Not implemented: the Cold Plains lead no further and have no waypoint, cave or burial
+grounds, and only the first quest exists. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
 cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
 come from the game files. Rogues cannot be talked to. Nobody gambles, and the level at which they offer better items is

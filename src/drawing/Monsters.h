@@ -14,9 +14,9 @@ void      Monsters_Destroy(Monsters **monsters);
 // The monsters go for the hero, who is NULL if there is nobody to attack. Returns the damage done to the hero.
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y);
 
-// Adds a monster with its own name, as listed in the table of unique monsters, and its companions. It waits far away
-// from the start.
-void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start);
+// Adds a monster with its own name, as listed in the table of unique monsters, and its companions. It waits around
+// its home, or far away from the start if that is NULL.
+void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
 int         Monsters_CountAlive(const Monsters *monsters);
 size_t      Monsters_GetCount(const Monsters *monsters);

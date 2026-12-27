@@ -17,8 +17,7 @@
 #define TICKS_PER_SECOND 25
 #define PI               3.14159265358979323846
 
-#define DEFAULT_WEAPON_CLASS "hth"
-#define MONSTER_SPELL_MODE   "a2" // The second attack, for monsters without images of a spell
+#define MONSTER_SPELL_MODE "a2" // The second attack, for monsters without images of a spell
 
 typedef struct Frame {
     SDL_Texture *texture; // NULL if the frame is empty
@@ -62,20 +61,32 @@ static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn"
 static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
+// What the body parts of monsters look like. They have some of these, the usual ones come first.
+static const char *const monster_parts[] = {"lit", "lbw", "axe", "buc", "med", "hvy", "sbw", "spr", "pik",
+                                            "tri", "hax", "ssd", "lsd", "flc", "clb", "mac", "lrg", "kit"};
+#define MONSTER_PART_COUNT (sizeof(monster_parts) / sizeof(monster_parts[0]))
+
 static bool Character__IsDirectionCountSupported(uint32_t count) { return count == 1 || count == 8 || count == 16; }
 
-// Images are named after the equipment. Heroes show what they wear, everybody else has a fixed set.
+static void Character__GetPartPath(char *path, size_t size, const char *folder, const char *token, const char *mode,
+                                   const char *weapon_class, uint8_t part, const char *name) {
+    snprintf(path, size, CHARACTER_PART_PATH, folder, token, part_tokens[part], token, part_tokens[part], name, mode,
+             weapon_class);
+}
+
+// Images are named after the equipment. Objects have no look.
 static void Character__LoadPart(Part *result, const char *folder, const char *token, const char *mode,
                                 const char *weapon_class, uint8_t part, const HeroLook *look) {
-    static const char *const fixed[] = {"lit", "lbw", "axe", "buc"};
     // Some heroes have no images for some items, they look as if they wore nothing then
-    const char *const        worn[] = {look == NULL ? "" : look->parts[part], "lit"};
-    const char *const *const names  = look == NULL ? fixed : worn;
-    const size_t             count  = look != NULL ? 2 : (strcmp(folder, CHARACTER_FOLDER_MONSTERS) == 0 ? 4 : 1);
-    for (size_t i = 0; i < count; i++) {
+    const char *names[2 + MONSTER_PART_COUNT] = {look == NULL ? "" : look->parts[part], "lit"};
+    size_t      count                         = 2;
+    if (strcmp(folder, CHARACTER_FOLDER_MONSTERS) == 0) {
+        memcpy(&names[count], monster_parts, sizeof(monster_parts));
+        count += MONSTER_PART_COUNT;
+    }
+    for (size_t i = names[0][0] == '\0' ? 1 : 0; i < count; i++) {
         char path[256];
-        snprintf(path, sizeof(path), CHARACTER_PART_PATH, folder, token, part_tokens[part], token, part_tokens[part],
-                 names[i], mode, weapon_class);
+        Character__GetPartPath(path, sizeof(path), folder, token, mode, weapon_class, part, names[i]);
         if (FileManager_FileExists(path)) {
             result->data = FileManager_ReadFile(path, &result->size);
             return;
@@ -87,10 +98,10 @@ static bool Character__LoadAnimation(Animation *animation, const char *folder, c
                                      const HeroLook *look) {
     char path[256];
     snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode,
-             look == NULL ? DEFAULT_WEAPON_CLASS : look->weapon_class);
+             look == NULL ? CHARACTER_NO_WEAPON : look->weapon_class);
     if (look != NULL && !FileManager_FileExists(path)) {
         // Weapons do not matter to the dead, and some are not made for everybody
-        snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode, DEFAULT_WEAPON_CLASS);
+        snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode, CHARACTER_NO_WEAPON);
     }
     if (!FileManager_FileExists(path)) {
         LOG_ERROR("Missing animation '%s'", path);
@@ -120,6 +131,37 @@ static bool Character__LoadAnimation(Animation *animation, const char *folder, c
         Character__LoadPart(&animation->parts[i], folder, token, mode, weapon_class, part, look);
     }
     return true;
+}
+
+// Picks one of the images for each body part. The parts of the first variant are the usual ones.
+static void Character__PickParts(HeroLook *look, const char *token, uint32_t variant) {
+    const char *mode = monster_mode_tokens[CHARACTER_MODE_NEUTRAL];
+    char        path[256];
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode, look->weapon_class);
+    size_t   size;
+    uint8_t *data = FileManager_FileExists(path) ? FileManager_ReadFile(path, &size) : NULL;
+    COF     *cof  = data == NULL ? NULL : COF_Parse(data, size);
+    free(data);
+    for (uint32_t i = 0; cof != NULL && i < cof->layer_count; i++) {
+        const uint8_t part = cof->layers[i].part;
+        const char   *found[MONSTER_PART_COUNT];
+        uint32_t      count = 0;
+        char          weapon_class[4];
+        for (int ch = 0; ch < 4; ch++) {
+            weapon_class[ch] = (char)tolower((unsigned char)cof->layers[i].weapon_class[ch]);
+        }
+        for (size_t name = 0; part < COF_MAX_LAYERS && name < MONSTER_PART_COUNT; name++) {
+            Character__GetPartPath(path, sizeof(path), CHARACTER_FOLDER_MONSTERS, token, mode, weapon_class, part,
+                                   monster_parts[name]);
+            if (FileManager_FileExists(path)) {
+                found[count++] = monster_parts[name];
+            }
+        }
+        if (count > 0) {
+            snprintf(look->parts[part], sizeof(look->parts[part]), "%s", found[variant * (part + 1U) % count]);
+        }
+    }
+    COF_Destroy(&cof);
 }
 
 static Character *Character__CreateEmpty(const char *palette_name) {
@@ -152,22 +194,36 @@ Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, cons
     return result;
 }
 
-Character *Character_CreateMonster(const char *token, const char *palette_name) {
+// Not all animations depend on the weapon
+static const char *Character__FindWeaponClass(const char *token, const char *mode, const char *weapon_class) {
+    char path[256];
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode, weapon_class);
+    if (FileManager_FileExists(path)) {
+        return weapon_class;
+    }
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode,
+             CHARACTER_NO_WEAPON);
+    return FileManager_FileExists(path) ? CHARACTER_NO_WEAPON : NULL;
+}
+
+Character *Character_CreateMonster(const char *token, const char *weapon_class, uint32_t variant,
+                                   const char *palette_name) {
     Character *result = Character__CreateEmpty(palette_name);
+    HeroLook   look   = {0};
+    snprintf(look.weapon_class, sizeof(look.weapon_class), "%s", weapon_class);
+    if (variant > 0) {
+        Character__PickParts(&look, token, variant);
+    }
     for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
-        char path[256];
-        snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token,
-                 monster_mode_tokens[i], DEFAULT_WEAPON_CLASS);
         const char *mode = monster_mode_tokens[i];
-        if (i == CHARACTER_MODE_CAST && !FileManager_FileExists(path)) {
+        if (i == CHARACTER_MODE_CAST && Character__FindWeaponClass(token, mode, weapon_class) == NULL) {
             mode = MONSTER_SPELL_MODE;
-            snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode,
-                     DEFAULT_WEAPON_CLASS);
         }
-        if (i > CHARACTER_MODE_WALK && !FileManager_FileExists(path)) {
+        if (i > CHARACTER_MODE_WALK && Character__FindWeaponClass(token, mode, weapon_class) == NULL) {
             continue; // Not every monster can do everything
         }
-        if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_MONSTERS, token, mode, NULL)) {
+        Animation *animation = &result->images->animations[i];
+        if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_MONSTERS, token, mode, &look)) {
             Character_Destroy(&result);
             return NULL;
         }

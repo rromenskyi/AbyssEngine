@@ -918,14 +918,17 @@ void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->r
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
 Fighter GamePanels_GetFighter(const GamePanels *panels) {
-    const HeroStats *stats  = &panels->stats;
-    Fighter          result = {.level = panels->hero.level,
-                               .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
-                               .defense    = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4,
-                               .min_damage = 1, // With bare hands
-                               .max_damage = 2};
-    bool             armed  = false;
-    bool             shield = false;
+    const HeroStats *stats     = &panels->stats;
+    Fighter          result    = {.level = panels->hero.level,
+                                  .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
+                                  .defense = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4};
+    const int        strength  = stats->attributes[HERO_ATTRIBUTE_STRENGTH];
+    const int        dexterity = stats->attributes[HERO_ATTRIBUTE_DEXTERITY];
+    AttributeDamage  added     = Combat_GetAttributeDamage(strength, 100, dexterity, 0);
+    result.min_damage          = 1 + added.min; // With bare hands
+    result.max_damage          = 2 + added.max;
+    bool armed                 = false;
+    bool shield                = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
@@ -942,11 +945,11 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
         // A bow without arrows is no better than bare hands
         if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
             // TODO: Thrown weapons should hit from a distance
-            const int percent = 100 + (stats->attributes[HERO_ATTRIBUTE_STRENGTH] * item->kind->strength_bonus / 100) +
-                                (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * item->kind->dexterity_bonus / 100) +
-                                GamePanels__GetProperty(&item->saved, ITEM_STAT_DAMAGE_PERCENT);
-            result.min_damage = item->kind->min_damage * percent / 100;
-            result.max_damage = item->kind->max_damage * percent / 100;
+            added =
+                Combat_GetAttributeDamage(strength, item->kind->strength_bonus, dexterity, item->kind->dexterity_bonus);
+            const int percent = 100 + added.percent + GamePanels__GetProperty(&item->saved, ITEM_STAT_DAMAGE_PERCENT);
+            result.min_damage = (item->kind->min_damage * percent / 100) + added.min;
+            result.max_damage = (item->kind->max_damage * percent / 100) + added.max;
         }
     }
     // Without a shield nothing is blocked

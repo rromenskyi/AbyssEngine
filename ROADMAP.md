@@ -60,7 +60,8 @@ Levels start to matter, and classes start to play differently.
 
 ## M4: All of Act I
 
-- [ ] Cold Plains, Stony Field, Dark Wood, Black Marsh and Tamoe Highland
+- [x] Cold Plains with Bishibosh
+- [ ] Stony Field, Dark Wood, Black Marsh and Tamoe Highland
 - [ ] Caves, crypts, the Tower, the Monastery, the Jail, the Cathedral and the Catacombs
 - [x] The automap
 - [ ] Waypoints

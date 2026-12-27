@@ -1,8 +1,10 @@
 #include "Combat.h"
 
-#define MIN_HIT_CHANCE 5
-#define MAX_HIT_CHANCE 95
-#define STAGGER_PART   12 // Hits that take at least this fraction of the life interrupt
+#define POINTS_PER_MIN_DAMAGE 20 // Points of an attribute, our own choice
+#define POINTS_PER_MAX_DAMAGE 10
+#define MIN_HIT_CHANCE        5
+#define MAX_HIT_CHANCE        95
+#define STAGGER_PART          12 // Hits that take at least this fraction of the life interrupt
 
 uint32_t Combat_Random(uint32_t *state, uint32_t limit) {
     *state = (*state * 1664525U) + 1013904223U;
@@ -59,4 +61,9 @@ int Combat_ScaleExperience(int experience, int hero_level, int monster_level) {
     const int        index      = difference < 0 ? 0 : (difference > last ? last : difference);
     const int64_t    result     = (int64_t)experience * percents[index] / 100;
     return result < 1 && experience > 0 ? 1 : (int)result;
+}
+
+AttributeDamage Combat_GetAttributeDamage(int strength, int strength_bonus, int dexterity, int dexterity_bonus) {
+    const int percent = ((strength * strength_bonus) + (dexterity * dexterity_bonus)) / 100;
+    return (AttributeDamage){percent, percent / POINTS_PER_MIN_DAMAGE, percent / POINTS_PER_MAX_DAMAGE};
 }
