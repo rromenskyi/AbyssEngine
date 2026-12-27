@@ -1,0 +1,98 @@
+#include "Lights.h"
+#include "../common/AbyssConfiguration.h"
+#include "../common/Globals.h"
+#include "../common/Logging.h"
+#include <math.h>
+#include <stdlib.h>
+
+#define MAP_WIDTH  400 // Light is soft, so half of the size is enough
+#define MAP_HEIGHT 300
+#define SPOT_SIZE  128
+
+struct Lights {
+    SDL_Texture *map;  // NULL if the renderer cannot do it
+    SDL_Texture *spot; // White in the middle
+    SDL_Texture *old_target;
+};
+
+static SDL_Texture *Lights__CreateSpot(void) {
+    static uint32_t pixels[SPOT_SIZE * SPOT_SIZE];
+    for (int y = 0; y < SPOT_SIZE; y++) {
+        for (int x = 0; x < SPOT_SIZE; x++) {
+            const double   center       = (SPOT_SIZE - 1) / 2.0;
+            const double   distance     = hypot(x - center, y - center) / center;
+            const double   light        = distance >= 1 ? 0 : (1 + cos(distance * 3.14159265358979323846)) / 2;
+            const uint32_t opacity      = (uint32_t)lround(light * 0xFF);
+            pixels[(y * SPOT_SIZE) + x] = 0xFFFFFF00U | opacity;
+        }
+    }
+    SDL_Texture *result =
+        SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, SPOT_SIZE, SPOT_SIZE);
+    if (result != NULL) {
+        SDL_UpdateTexture(result, NULL, pixels, SPOT_SIZE * (int)sizeof(uint32_t));
+        SDL_SetTextureBlendMode(result, SDL_BLENDMODE_ADD);
+    }
+    return result;
+}
+
+Lights *Lights_Create(void) {
+    Lights *result = calloc(1, sizeof(Lights));
+    FAIL_IF_NULL(result);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    result->spot = Lights__CreateSpot();
+    result->map =
+        SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MAP_WIDTH, MAP_HEIGHT);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
+    if (result->map == NULL || result->spot == NULL || SDL_SetTextureBlendMode(result->map, SDL_BLENDMODE_MOD) != 0) {
+        LOG_WARN("There is no darkness: %s", SDL_GetError());
+        if (result->map != NULL) {
+            SDL_DestroyTexture(result->map);
+        }
+        result->map = NULL;
+    }
+    return result;
+}
+
+void Lights_Destroy(Lights **lights) {
+    if (*lights == NULL) {
+        return;
+    }
+    if ((*lights)->map != NULL) {
+        SDL_DestroyTexture((*lights)->map);
+    }
+    if ((*lights)->spot != NULL) {
+        SDL_DestroyTexture((*lights)->spot);
+    }
+    free(*lights);
+    *lights = NULL;
+}
+
+void Lights_Begin(Lights *lights, float brightness) {
+    if (lights->map == NULL) {
+        return;
+    }
+    const uint8_t gray = (uint8_t)lroundf(brightness * 0xFF);
+    lights->old_target = SDL_GetRenderTarget(sdl_renderer);
+    SDL_SetRenderTarget(sdl_renderer, lights->map);
+    SDL_SetRenderDrawColor(sdl_renderer, gray, gray, gray, 0xFF);
+    SDL_RenderClear(sdl_renderer);
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+}
+
+void Lights_Add(Lights *lights, int x, int y, int radius, float strength) {
+    if (lights->map == NULL) {
+        return;
+    }
+    // The ground is seen from the side, so circles on it are only half as high
+    const SDL_Rect area = {(x - radius) / 2, (y - (radius / 2)) / 2, radius, radius / 2};
+    SDL_SetTextureAlphaMod(lights->spot, (uint8_t)lroundf(strength * 0xFF));
+    SDL_RenderCopy(sdl_renderer, lights->spot, NULL, &area);
+}
+
+void Lights_End(Lights *lights) {
+    if (lights->map == NULL) {
+        return;
+    }
+    SDL_SetRenderTarget(sdl_renderer, lights->old_target);
+    SDL_RenderCopy(sdl_renderer, lights->map, NULL, NULL);
+}

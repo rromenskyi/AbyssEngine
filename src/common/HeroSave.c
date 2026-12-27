@@ -41,7 +41,7 @@ static const char *const hero_class_names[HERO_CLASS_COUNT] = {
     [HERO_CLASS_DRUID] = "Druid",
 };
 
-static const char *const item_quality_names[ITEM_QUALITY_COUNT] = {"normal", "magic", "rare"};
+static const char *const item_quality_names[ITEM_QUALITY_COUNT] = {"normal", "magic", "rare", "set", "unique"};
 
 static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = "hand", [ITEM_PLACE_BACKPACK] = "backpack",   [ITEM_PLACE_STASH] = "stash",
@@ -110,13 +110,27 @@ static bool HeroSave__CreateDirectory(void) {
 #endif
 }
 
+// Plain items only have the line for the item itself
 static void HeroSave__WriteMagic(FILE *file, const HeroItem *item) {
-    if (item->quality == ITEM_QUALITY_NORMAL) {
-        return;
+    if (item->quality != ITEM_QUALITY_NORMAL || item->property_count > 0 || item->title[0] != '\0') {
+        fprintf(file, "magic=%s %d %s\n", item_quality_names[item->quality], !item->unidentified, item->title);
     }
-    fprintf(file, "magic=%s %d %s\n", item_quality_names[item->quality], !item->unidentified, item->title);
+    if (item->origin != 0 || item->required_level != 0 || item->wear != 0) {
+        fprintf(file, "itemstate=%d %d %d\n", item->origin, item->required_level, item->wear);
+    }
+    if (item->socket_count > 0) {
+        fprintf(file, "sockets=%d\n", item->socket_count);
+    }
+    for (int i = 0; i < item->gem_count; i++) {
+        fprintf(file, "gem=%s\n", item->gems[i]);
+    }
+    if (item->charge_skill != 0) {
+        fprintf(file, "charges=%d %d %d %d\n", item->charge_skill, item->charge_level, item->charges,
+                item->max_charges);
+    }
     for (int i = 0; i < item->property_count; i++) {
-        fprintf(file, "property=%s %d\n", ItemStat_GetCode(item->properties[i].stat), item->properties[i].value);
+        const ItemProperty *property = &item->properties[i];
+        fprintf(file, "property=%s %d %d\n", ItemStat_GetCode(property->stat), property->value, property->param);
     }
 }
 
@@ -245,7 +259,7 @@ static bool HeroSave__ParseMagic(const char *text, HeroSave *hero) {
         return false;
     }
     HeroItem *item = &hero->items[hero->item_count - 1];
-    for (int i = ITEM_QUALITY_MAGIC; i < ITEM_QUALITY_COUNT; i++) {
+    for (int i = 0; i < ITEM_QUALITY_COUNT; i++) {
         if (strcmp(quality, item_quality_names[i]) == 0) {
             item->quality      = (ItemQuality)i;
             item->unidentified = identified == 0;
@@ -259,13 +273,40 @@ static bool HeroSave__ParseMagic(const char *text, HeroSave *hero) {
 static bool HeroSave__ParseProperty(const char *text, HeroSave *hero) {
     char      code[16];
     int       value;
-    HeroItem *item = hero->item_count == 0 ? NULL : &hero->items[hero->item_count - 1];
-    if (item == NULL || item->quality == ITEM_QUALITY_NORMAL || item->property_count >= ITEM_PROPERTIES_MAX ||
-        sscanf(text, "%15s %d", code, &value) != 2 || value < -ITEM_VALUE_MAX || value > ITEM_VALUE_MAX ||
-        ItemStat_Find(code) == ITEM_STAT_COUNT) {
+    int       param = 0;
+    HeroItem *item  = hero->item_count == 0 ? NULL : &hero->items[hero->item_count - 1];
+    if (item == NULL || item->property_count >= ITEM_PROPERTIES_MAX ||
+        sscanf(text, "%15s %d %d", code, &value, &param) < 2 || value < -ITEM_VALUE_MAX || value > ITEM_VALUE_MAX ||
+        param < 0 || param > ITEM_VALUE_MAX || ItemStat_Find(code) == ITEM_STAT_COUNT) {
         return false;
     }
-    item->properties[item->property_count++] = (ItemProperty){ItemStat_Find(code), value};
+    item->properties[item->property_count++] = (ItemProperty){ItemStat_Find(code), value, param};
+    return true;
+}
+
+// Everything else about the item before it. Returns false if the line is something else or invalid.
+static bool HeroSave__ParseItemDetail(const char *key, const char *text, HeroSave *hero) {
+    HeroItem *item = hero->item_count == 0 ? NULL : &hero->items[hero->item_count - 1];
+    if (item == NULL) {
+        return false;
+    }
+    if (strcmp(key, "itemstate") == 0) {
+        return sscanf(text, "%d %d %d", &item->origin, &item->required_level, &item->wear) == 3 && item->origin >= 0 &&
+               item->wear >= 0;
+    }
+    if (strcmp(key, "sockets") == 0) {
+        item->socket_count = (int)strtol(text, NULL, 10);
+        return item->socket_count >= 0 && item->socket_count <= ITEM_SOCKETS_MAX;
+    }
+    if (strcmp(key, "charges") == 0) {
+        return sscanf(text, "%d %d %d %d", &item->charge_skill, &item->charge_level, &item->charges,
+                      &item->max_charges) == 4 &&
+               item->charge_level > 0 && item->charge_level <= HERO_SKILL_LEVEL_MAX * 2 && item->charges >= 0;
+    }
+    if (item->gem_count >= item->socket_count || strlen(text) > HERO_ITEM_CODE_MAX_LENGTH) {
+        return false;
+    }
+    snprintf(item->gems[item->gem_count++], sizeof(item->gems[0]), "%s", text);
     return true;
 }
 
@@ -386,6 +427,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             valid = HeroSave__ParseItem(value, hero);
         } else if (strcmp(line, "magic") == 0) {
             valid = HeroSave__ParseMagic(value, hero);
+        } else if (strcmp(line, "itemstate") == 0 || strcmp(line, "sockets") == 0 || strcmp(line, "gem") == 0 ||
+                   strcmp(line, "charges") == 0) {
+            valid = HeroSave__ParseItemDetail(line, value, hero);
         } else if (strcmp(line, "property") == 0) {
             valid = HeroSave__ParseProperty(value, hero);
         }

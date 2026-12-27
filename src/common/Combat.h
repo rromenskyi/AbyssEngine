@@ -11,6 +11,8 @@ typedef struct Fighter {
     int defense;
     int min_damage;
     int max_damage;
+    int block;  // Chance to stop a blow, in percent
+    int thorns; // What a blow costs the attacker
 } Fighter;
 
 typedef enum Element {
@@ -35,6 +37,8 @@ typedef struct Hit {
     int     stun;           // Milliseconds the target cannot move
     double  push;           // How far the target is thrown back, in subtiles
     bool    undead_only;
+    int     undead_damage; // Percent that are added to the damage of the weapon against the undead
+    int     undead_attack;
 } Hit;
 
 uint32_t Combat_Random(uint32_t *state, uint32_t limit);                      // Below the limit, which is not zero

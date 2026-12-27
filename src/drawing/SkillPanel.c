@@ -194,7 +194,7 @@ void SkillPanel_Draw(const SkillPanel *panel, const Skills *skills, const Sprite
         Sprite_SetColorMod(icons, shade, shade, shade);
         Sprite_DrawMulti(icons, (uint8_t)info->icon, area.x, area.y, 1, 1);
         if (skills->levels[i] > 0) {
-            snprintf(text, sizeof(text), "%d", skills->levels[i]);
+            snprintf(text, sizeof(text), "%d", Skills_GetLevel(skills, i));
             SkillPanel__DrawText(panel, area.x - panel->x + LEVEL_X, area.y - panel->y + LEVEL_Y, text);
         }
     }

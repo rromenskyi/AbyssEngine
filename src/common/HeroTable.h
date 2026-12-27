@@ -12,6 +12,7 @@ typedef struct HeroStats {
     int stamina;
     int attributes[HERO_ATTRIBUTE_COUNT];
     int attack_bonus;
+    int block; // Percent, in addition to that of the shield
 } HeroStats;
 
 HeroTable *HeroTable_Create(void);

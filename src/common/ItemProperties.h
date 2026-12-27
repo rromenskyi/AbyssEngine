@@ -42,16 +42,48 @@ typedef enum ItemStat {
     ITEM_STAT_GOLD_FIND,
     ITEM_STAT_DAMAGE_REDUCTION,
     ITEM_STAT_MAGIC_REDUCTION,
+    ITEM_STAT_LIFE_PERCENT,
+    ITEM_STAT_MANA_PERCENT,
+    ITEM_STAT_LIFE_PER_LEVEL, // These are in eighths
+    ITEM_STAT_MANA_PER_LEVEL,
+    ITEM_STAT_DEFENSE_PER_LEVEL,
+    ITEM_STAT_ATTACK_PER_LEVEL,
+    ITEM_STAT_DAMAGE_PER_LEVEL,
+    ITEM_STAT_STRENGTH_PER_LEVEL,
+    ITEM_STAT_DEXTERITY_PER_LEVEL,
+    ITEM_STAT_CAST_SPEED,
+    ITEM_STAT_HIT_RECOVERY,
+    ITEM_STAT_BLOCK,
+    ITEM_STAT_DOUBLE_DAMAGE, // Chance
+    ITEM_STAT_THORNS,
+    ITEM_STAT_DAMAGE_REDUCTION_PERCENT,
+    ITEM_STAT_DAMAGE_TO_MANA,
+    ITEM_STAT_UNDEAD_DAMAGE,
+    ITEM_STAT_UNDEAD_ATTACK,
+    ITEM_STAT_KNOCKBACK,
+    ITEM_STAT_LIGHT,
+    ITEM_STAT_ALL_SKILLS,
+    ITEM_STAT_CLASS_SKILLS, // The parameter is the class
+    ITEM_STAT_PAGE_SKILLS,  // The parameter is three times the class, plus the page
+    ITEM_STAT_SKILL,        // The parameter is the id of the skill
+    ITEM_STAT_DURABILITY,
+    ITEM_STAT_DURABILITY_PERCENT,
+    ITEM_STAT_INDESTRUCTIBLE,
+    ITEM_STAT_REQUIREMENTS, // Percent, less than zero makes them lower
+    ITEM_STAT_MISSING,      // Properties of unique items that do not work yet
     ITEM_STAT_COUNT
 } ItemStat;
 
 typedef struct ItemProperty {
     ItemStat stat;
     int      value;
+    int      param; // Only some of them have one
 } ItemProperty;
 
 const char *ItemStat_GetCode(ItemStat stat); // As in the tables of the game
 ItemStat    ItemStat_Find(const char *code); // Returns ITEM_STAT_COUNT for everything that does not work yet
-void        ItemProperty_Describe(const ItemProperty *property, char *text, size_t size); // May be empty
+// The stat that a stat for each level adds to, or ITEM_STAT_COUNT
+ItemStat ItemStat_GetPerLevel(ItemStat stat);
+void     ItemProperty_Describe(const ItemProperty *property, char *text, size_t size); // May be empty
 
 #endif // ABYSS_ITEM_PROPERTIES_H

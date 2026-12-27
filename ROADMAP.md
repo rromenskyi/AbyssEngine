@@ -38,7 +38,7 @@ Levels start to matter, and classes start to play differently.
 - [x] Character panel with strength, dexterity, vitality and energy, and points to spend
 - [x] Mana that is used up and comes back, and the potions for it
 - [ ] The same for stamina
-- [ ] Requirements of items
+- [x] Requirements of items
 - [x] Skill panel, skill points and skills on the left and right mouse button
 - [x] The first working skills of each class
 - [x] Fallen shamans that cast and raise the dead
@@ -50,9 +50,10 @@ Levels start to matter, and classes start to play differently.
 
 - [x] Magic and rare items with random properties that count in combat
 - [x] Identifying items
-- [ ] Set and unique items
-- [ ] Sockets, gems and runes
-- [ ] Durability, repairs and gambling
+- [x] Set and unique items
+- [x] Sockets, gems, runes and runewords
+- [x] Durability and repairs
+- [ ] Gambling
 - [ ] Gold in the stash, and the cost of death
 
 **Done when** a magic item can be found, identified, worn and felt in a fight.
@@ -96,7 +97,7 @@ To be picked up when a milestone touches them.
 
 - [ ] Sounds of hits, monsters, potions, portals and buttons
 - [ ] Animated tiles
-- [ ] Darkness and light
+- [x] Darkness and light in caves
 - [ ] Rogues that look around instead of facing the same way
 - [ ] Split `src/scenes/SceneGame.c` and `src/drawing/GamePanels.c`, best before M1 adds dialogs and panels
 - [ ] Fix the undefined shift in `src/util/Crypto.c`

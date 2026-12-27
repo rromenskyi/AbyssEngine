@@ -42,7 +42,8 @@ typedef struct MonsterShot {
 } MonsterShot;
 
 bool Monsters_TakeShot(Monsters    *monsters,
-                       MonsterShot *shot); // Returns false if there are no more since the last update
+                       MonsterShot *shot);     // Returns false if there are no more since the last update
+int  Monsters_TakePierced(Monsters *monsters); // Killed by thorns since the last update, or NOBODY
 bool Monsters_WasRaised(const Monsters *monsters, int index); // It was dead before, so there is nothing to gain
 
 // Called for each monster that dies

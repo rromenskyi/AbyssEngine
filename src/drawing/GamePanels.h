@@ -3,6 +3,7 @@
 
 #include "../common/Combat.h"
 #include "../common/HeroLook.h"
+#include "../common/ItemMagic.h"
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
 #include <SDL2/SDL.h>
@@ -59,9 +60,12 @@ const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item);
 SDL_Color       GamePanels_GetColor(const HeroItem *item); // For its name
 
 // What magic items do. The first one returns the sum of everything that is worn.
-int  GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
-int  GamePanels_ReduceBlow(const GamePanels *panels, int damage); // Returns what is left
-int  GamePanels_ReduceFire(const GamePanels *panels, int damage);
+int                GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
+int                GamePanels_ReduceBlow(const GamePanels *panels, int damage); // Returns what is left
+int                GamePanels_ReduceFire(const GamePanels *panels, int damage);
+const MagicTables *GamePanels_GetMagic(const GamePanels *panels);
+void               GamePanels_WearWeapon(GamePanels *panels);      // After a blow that hit
+void               GamePanels_WearArmor(GamePanels *panels);       // After a blow of a monster
 void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit); // Fire, cold and lightning of the weapon
 void GamePanels_Steal(GamePanels *panels, double damage);          // Life and mana, after a blow
 

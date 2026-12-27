@@ -12,6 +12,8 @@
 #define MIN_PAUSE      2000 // Milliseconds
 #define PAUSE_RANGE    5000
 #define STASH_TABLE_ID 267
+#define TORCH_TABLE_ID 37
+#define FIRE_TABLE_ID  39
 #define WANDER_RADIUS  4  // Subtiles
 #define WARP_DISTANCE  10 // No chests closer to the way to another level
 
@@ -72,6 +74,7 @@ typedef struct Entity {
     int              offset_y;
     bool             flat;
     bool             stash;
+    bool             light;
     bool             chest;
 } Entity;
 
@@ -173,6 +176,7 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
+    entity->light     = kind->table_id == TORCH_TABLE_ID || kind->table_id == FIRE_TABLE_ID;
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
     entity->character = Population__FindImages(population, kind);
@@ -402,6 +406,8 @@ void Population_OpenChest(Population *population, int index) {
 }
 
 int Population_GetLevel(const Population *population) { return population->level; }
+
+bool Population_IsLight(const Population *population, int index) { return population->entities[index].light; }
 
 bool Population_IsStash(const Population *population, int index) { return population->entities[index].stash; }
 

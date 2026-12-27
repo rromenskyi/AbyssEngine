@@ -157,16 +157,28 @@ int main(void) {
         .unidentified   = true,
         .title          = "Beast Horn",
         .property_count = 2,
-        .properties     = {{ITEM_STAT_DEFENSE_PERCENT, 25}, {ITEM_STAT_LIFE, -3}}
+        .properties     = {{ITEM_STAT_DEFENSE_PERCENT, 25, 0}, {ITEM_STAT_SKILL, -3, 36}}
     };
-    rich.items[1] = (HeroItem){.code = "hp1", .place = ITEM_PLACE_BELT};
+    rich.items[1] = (HeroItem){.code         = "hp1",
+                               .place        = ITEM_PLACE_BELT,
+                               .socket_count = 2,
+                               .gem_count    = 1,
+                               .gems         = {"r01"},
+                               .wear         = 7,
+                               .charge_skill = 36,
+                               .charge_level = 2,
+                               .charges      = 3,
+                               .max_charges  = 9};
     assert(HeroSave_Save(&rich) == HERO_SAVE_OK);
     heroes = HeroSave_List(&count);
     assert(count == 1 && heroes[0].item_count == 2 && heroes[0].items[0].unidentified);
     assert(heroes[0].items[0].quality == ITEM_QUALITY_RARE && strcmp(heroes[0].items[0].title, "Beast Horn") == 0);
     assert(heroes[0].items[0].property_count == 2 &&
            heroes[0].items[0].properties[0].stat == ITEM_STAT_DEFENSE_PERCENT);
-    assert(heroes[0].items[0].properties[1].value == -3 && heroes[0].items[1].quality == ITEM_QUALITY_NORMAL);
+    assert(heroes[0].items[0].properties[1].value == -3 && heroes[0].items[0].properties[1].param == 36 &&
+           heroes[0].items[1].quality == ITEM_QUALITY_NORMAL);
+    assert(heroes[0].items[1].socket_count == 2 && strcmp(heroes[0].items[1].gems[0], "r01") == 0);
+    assert(heroes[0].items[1].wear == 7 && heroes[0].items[1].charges == 3 && heroes[0].items[1].charge_skill == 36);
     free(heroes);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nproperty=str 5\n");
     assert(count_heroes() == 0);

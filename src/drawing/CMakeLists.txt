@@ -8,6 +8,7 @@ target_sources(${PROJECT_NAME}
         GamePanels.c GamePanels.h
         Label.c Label.h
         LevelMap.c LevelMap.h
+        Lights.c Lights.h
         Loot.c Loot.h
         Missiles.c Missiles.h
         Monsters.c Monsters.h

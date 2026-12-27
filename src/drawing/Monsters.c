@@ -119,6 +119,8 @@ struct Monsters {
     double          hero_y;
     MonsterShot     shots[MAX_SHOTS];
     int             shot_count;
+    int             pierced[MAX_SHOTS]; // Those that died from their own blows
+    int             pierced_count;
     GameSound       raise_sound;
 };
 
@@ -567,6 +569,8 @@ static void Monsters__UpdateColor(const Monster *monster) {
     }
 }
 
+static void Monsters__Kill(Monsters *monsters, Monster *monster);
+
 static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathGrid *grid, uint64_t delta,
                                const Fighter *hero, double hero_x, double hero_y) {
     const uint32_t step    = (uint32_t)delta;
@@ -626,11 +630,19 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         // The hero may have stepped back in the meantime
         if (Character_TakeAction(monster->character) && hero != NULL && distance <= ATTACK_DISTANCE + 1) {
             result = Combat_Strike(&monster->kind->fighter, hero, &monsters->random);
+            if (result > 0 && hero->thorns > 0) {
+                monster->life -= hero->thorns;
+                if (monster->life < 1 && monsters->pierced_count < MAX_SHOTS) {
+                    Monsters__Kill(monsters, monster);
+                    monsters->pierced[monsters->pierced_count++] = (int)(monster - monsters->monsters);
+                }
+                monster->life = monster->state == MONSTER_STATE_DYING ? 0 : SDL_max(monster->life, 1);
+            }
             if (monster->curse == CURSE_WEAKEN) {
                 result = result * (100 - monster->curse_percent) / 100;
             }
         }
-        if (Character_IsFinished(monster->character)) {
+        if (monster->state == MONSTER_STATE_ATTACK && Character_IsFinished(monster->character)) {
             monster->attack_time = ATTACK_PAUSE + (uint32_t)Monsters__Random(monsters, 0, ATTACK_PAUSE);
             Monsters__SetState(monster, MONSTER_STATE_CHASE);
         }
@@ -664,11 +676,12 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
 }
 
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y) {
-    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
-    int            result = 0;
-    monsters->hero_x      = hero_x;
-    monsters->hero_y      = hero_y;
-    monsters->shot_count  = 0;
+    const PathGrid grid     = LevelMap_GetCollision(monsters->map);
+    int            result   = 0;
+    monsters->hero_x        = hero_x;
+    monsters->hero_y        = hero_y;
+    monsters->shot_count    = 0;
+    monsters->pierced_count = 0;
     for (size_t i = 0; i < monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__GetDistance(monster, hero_x, hero_y) < ACTIVE_DISTANCE) {
@@ -676,6 +689,10 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
         }
     }
     return result;
+}
+
+int Monsters_TakePierced(Monsters *monsters) {
+    return monsters->pierced_count == 0 ? NOBODY : monsters->pierced[--monsters->pierced_count];
 }
 
 bool Monsters_TakeShot(Monsters *monsters, MonsterShot *shot) {
@@ -727,7 +744,13 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
     } else if (monster->curse == CURSE_CLOAK) {
         target.defense -= target.defense * monster->curse_percent / 100;
     }
-    const double result = Combat_Hit(hit, &target, resistances, &monsters->random);
+    Hit against = *hit;
+    if (monster->kind->undead) {
+        against.fighter.attack_rating += hit->undead_attack;
+        against.fighter.min_damage    += against.fighter.min_damage * hit->undead_damage / 100;
+        against.fighter.max_damage    += against.fighter.max_damage * hit->undead_damage / 100;
+    }
+    const double result = Combat_Hit(&against, &target, resistances, &monsters->random);
     if (result <= 0) {
         return 0;
     }

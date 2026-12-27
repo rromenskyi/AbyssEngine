@@ -19,8 +19,25 @@ static const char suffix_text[] = "Name\tspawnable\trare\tlevel\tfrequency\tgrou
                                   "of Never\t1\t1\t1\t0\t12\tdex\t9\t9\tblad\n";
 static const char word_text[]   = "name\titype1\nSome\tweap\nWrong\that\n";
 
-static const ItemKind dagger = {.code = "dgr", .name = "Dagger", .type = "dagg", .slots = 1, .weapon = true};
-static const ItemKind hat    = {.code = "cap", .name = "Cap", .type = "hat", .slots = 1};
+static const char unique_text[] = "name\tcompleted\tLevel\tLevelReq\tcode\tItemMod1Code\tItemMod1Param\tItemMod1Min\t"
+                                  "ItemMod1Max\tItemMod2Code\tItemMod2Param\tItemMod2Min\tItemMod2Max\n"
+                                  "Nobody\t0\t1\t1\tdgr\tstr\t\t1\t1\t\t\t\t\n"
+                                  "Needle\t1\t5\t4\tdgr\tdmg-fire\t\t3\t9\tnot-yet\t\t1\t1\n";
+static const char set_text[] =
+    "Name\tlevel\tNumItems\tItem1\tItem1 Suffix\tItem1 Lvlreq\tI1Code1\tI1Param1\tI1Min1\t"
+    "I1Max1\tI1CodeA\tI1ParamA\tI1MinA\tI1MaxA\tItem2\tItem2 Suffix\tItem2 LvlReq\tI2Code1\t"
+    "I2Param1\tI2Min1\tI2Max1\tFCode1\tFParam1\tFMin1\tFMax1\n"
+    "Other\t90\t2\tdgr\tFar\t9\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\n"
+    "Pair\t3\t2\tdgr\tTooth\t3\tstr\t\t2\t2\tdex\t\t7\t7\tcap\tSkin\t2\tac\t\t5\t5\thp\t\t30\t30\n";
+static const char gem_text[] =
+    "code\tweaponMod1Code\tweaponMod1Min\tweaponMod1Max\thelmMod1Code\thelmMod1Min\thelmMod1Max\n"
+    "gem\tatt\t40\t40\tstr\t3\t3\nr01\tstr\t1\t1\tac\t1\t1\nr02\tdex\t1\t1\tac\t2\t2\n";
+static const char rune_text[] = "Rune Name\tcomplete\titype1\tRune1\tRune2\tRune3\tT1Code1\tT1Param1\tT1Min1\tT1Max1\n"
+                                "Word\t1\tweap\tr01\tr02\t\thp\t\t50\t50\nLate\t0\tweap\tr02\tr01\t\thp\t\t9\t9\n";
+
+static const ItemKind dagger = {
+    .code = "dgr", .name = "Dagger", .type = "dagg", .slots = 1, .weapon = true, .durability = 20, .max_sockets = 2};
+static const ItemKind hat = {.code = "cap", .name = "Cap", .type = "hat", .slots = 1, .socket_effect = 1};
 
 static DataTable *parse(const char *text) {
     DataTable *result = DataTable_Parse(text, strlen(text));
@@ -93,8 +110,79 @@ int main(void) {
     for (int i = 0; i < ITEM_STAT_COUNT; i++) {
         assert(ItemStat_Find(ItemStat_GetCode((ItemStat)i)) == (ItemStat)i);
     }
+    // Unique items, with a property that does not work yet
+    DataTable  *uniques = parse(unique_text);
+    DataTable  *sets    = parse(set_text);
+    DataTable  *gems    = parse(gem_text);
+    DataTable  *runes   = parse(rune_text);
+    MagicTables all     = tables;
+    all.uniques         = uniques;
+    all.sets            = sets;
+    all.gems            = gems;
+    all.runewords       = runes;
+    HeroItem needle     = {.code = "dgr"};
+    ItemMagic_Enchant(&all, &dagger, 5, ITEM_QUALITY_UNIQUE, &random, &needle);
+    assert(needle.quality == ITEM_QUALITY_UNIQUE && strcmp(needle.title, "Needle") == 0 && needle.required_level == 4);
+    assert(find(&needle, ITEM_STAT_MIN_FIRE) == 3 && find(&needle, ITEM_STAT_MAX_FIRE) == 9);
+    assert(find(&needle, ITEM_STAT_MISSING) == 1 && find(&needle, ITEM_STAT_STRENGTH) == 0);
+    ItemMagic_Enchant(&all, &dagger, 4, ITEM_QUALITY_UNIQUE, &random, &needle);
+    assert(needle.quality == ITEM_QUALITY_RARE || needle.quality == ITEM_QUALITY_MAGIC); // The level is too low
+
+    // The parts of a set
+    HeroItem tooth = {.code = "dgr"};
+    HeroItem skin  = {.code = "cap"};
+    HeroItem bonus;
+    ItemMagic_Enchant(&all, &dagger, 5, ITEM_QUALITY_SET, &random, &tooth);
+    ItemMagic_Enchant(&all, &hat, 5, ITEM_QUALITY_SET, &random, &skin);
+    assert(strcmp(tooth.title, "Tooth") == 0 && tooth.required_level == 3 && skin.required_level == 2);
+    assert(find(&tooth, ITEM_STAT_STRENGTH) == 2 && find(&tooth, ITEM_STAT_DEXTERITY) == 0);
+    assert(strcmp(ItemMagic_GetSetName(&all, &skin), "Pair") == 0);
+    ItemMagic_GetSetBonus(&all, (const HeroItem *const[]){&tooth, &tooth}, 2, &bonus);
+    assert(bonus.property_count == 0); // The same part twice
+    ItemMagic_GetSetBonus(&all, (const HeroItem *const[]){&tooth, &needle, &skin}, 3, &bonus);
+    assert(find(&bonus, ITEM_STAT_DEXTERITY) == 7 && find(&bonus, ITEM_STAT_LIFE) == 30);
+
+    // Sockets, and runes in the right and in the wrong order
+    const ItemKind gem   = {.code = "gem", .socketable = true, .required_level = 6};
+    const ItemKind rune1 = {.code = "r01", .socketable = true};
+    const ItemKind rune2 = {.code = "r02", .socketable = true};
+    const HeroItem loose = {0};
+    HeroItem       right = {.code = "dgr", .socket_count = 2};
+    HeroItem       wrong = right;
+    HeroItem       cap   = {.code = "cap", .socket_count = 1};
+    assert(ItemMagic_Insert(&all, &dagger, &right, &rune1, &loose) && right.title[0] == '\0');
+    assert(ItemMagic_Insert(&all, &dagger, &right, &rune2, &loose) && strcmp(right.title, "Word") == 0);
+    assert(find(&right, ITEM_STAT_LIFE) == 50 && find(&right, ITEM_STAT_STRENGTH) == 1);
+    assert(!ItemMagic_Insert(&all, &dagger, &right, &gem, &loose)); // Full
+    assert(ItemMagic_Insert(&all, &dagger, &wrong, &rune2, &loose));
+    assert(ItemMagic_Insert(&all, &dagger, &wrong, &rune1, &loose) && wrong.title[0] == '\0');
+    assert(ItemMagic_Insert(&all, &hat, &cap, &gem, &loose) && find(&cap, ITEM_STAT_STRENGTH) == 3);
+    assert(cap.required_level == 6 && !ItemMagic_Insert(&all, &hat, &cap, &hat, &loose));
+
+    // Durability
+    HeroItem strong = {
+        .property_count = 2, .properties = {{ITEM_STAT_DURABILITY_PERCENT, 50, 0}, {ITEM_STAT_DURABILITY, 5, 0}}
+    };
+    assert(ItemMagic_GetMaxDurability(&dagger, &loose) == 20 && ItemMagic_GetMaxDurability(&dagger, &strong) == 35);
+    strong.properties[0].stat = ITEM_STAT_INDESTRUCTIBLE;
+    assert(ItemMagic_GetMaxDurability(&dagger, &strong) == 0);
+
+    // Charges and skills, only of those that work
+    HeroItem wand = {0};
+    assert(ItemMagic_AddProperty(&wand, "charged", "36", 25, 3, &random) && wand.charges == 25 &&
+           wand.charge_level == 3);
+    assert(!ItemMagic_AddProperty(&wand, "charged", "99999", 25, 3, &random));
+    assert(ItemMagic_AddProperty(&wand, "sor", "", 1, 1, &random));
+    assert(wand.properties[0].stat == ITEM_STAT_CLASS_SKILLS && wand.properties[0].param == HERO_CLASS_SORCERESS);
+    DataTable_Destroy(&runes);
+    DataTable_Destroy(&gems);
+    DataTable_Destroy(&sets);
+    DataTable_Destroy(&uniques);
+
     char text[64];
-    ItemProperty_Describe(&(ItemProperty){ITEM_STAT_DEFENSE_PERCENT, 25}, text, sizeof(text));
+    ItemProperty_Describe(&(ItemProperty){ITEM_STAT_LIFE_PER_LEVEL, 12, 0}, text, sizeof(text));
+    assert(strcmp(text, "+1.5 to Life for each Level") == 0);
+    ItemProperty_Describe(&(ItemProperty){ITEM_STAT_DEFENSE_PERCENT, 25, 0}, text, sizeof(text));
     assert(strcmp(text, "+25% Enhanced Defense") == 0);
 
     DataTable_Destroy(&words);

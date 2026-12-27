@@ -107,8 +107,22 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
         kind->dexterity_bonus = DataTable_GetInt(items, row, "DexBonus");
     }
     // TODO: Roll the defense of each item
-    kind->defense         = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
-    kind->cost            = DataTable_GetInt(items, row, "cost");
+    kind->defense            = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
+    kind->cost               = DataTable_GetInt(items, row, "cost");
+    kind->block              = DataTable_GetInt(items, row, "block");
+    kind->required_strength  = DataTable_GetInt(items, row, "reqstr");
+    kind->required_dexterity = DataTable_GetInt(items, row, "reqdex");
+    kind->required_level     = DataTable_GetInt(items, row, "levelreq");
+    kind->durability =
+        DataTable_GetInt(items, row, "nodurability") != 0 ? 0 : DataTable_GetInt(items, row, "durability");
+    kind->max_sockets   = DataTable_GetInt(items, row, "gemsockets");
+    kind->socket_effect = DataTable_GetInt(items, row, "gemapplytype");
+    kind->socketable    = ItemMagic_IsOfType(types, type, "gem") || ItemMagic_IsOfType(types, type, "rune") ||
+                       ItemMagic_IsOfType(types, type, "jewl");
+    kind->hero_class = ItemMagic_FindClass(DataTable_GetString(types, type_row, "Class"));
+    if (kind->max_sockets > DataTable_GetInt(types, type_row, "MaxSock1")) {
+        kind->max_sockets = DataTable_GetInt(types, type_row, "MaxSock1");
+    }
     kind->always_in_stock = DataTable_GetInt(items, row, "PermStoreItem") != 0;
     for (int i = 0; i < TRADER_COUNT; i++) {
         char column[16];

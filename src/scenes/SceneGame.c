@@ -3,7 +3,6 @@
 #include "../common/Chests.h"
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
-#include "../common/GameText.h"
 #include "../common/Globals.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
@@ -16,6 +15,7 @@
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
+#include "../drawing/Lights.h"
 #include "../drawing/Loot.h"
 #include "../drawing/Missiles.h"
 #include "../drawing/Monsters.h"
@@ -31,24 +31,30 @@
 #include <string.h>
 #include <time.h>
 
-#define VIEW_WIDTH       800
-#define VIEW_HEIGHT      600
-#define WALK_SPEED       7 // Subtiles per second
-#define RUN_SPEED        11
-#define STASH_RANGE      3 // Subtiles
-#define WARP_RANGE       3
-#define WARP_LIMIT       10  // The way may end a bit earlier
-#define MIN_REGION       500 // Smaller places without a way out are not entered
-#define SHOT_RANGE       25
-#define SWING_REACH      1.5
-#define LOOT_RANGE       2
-#define MAX_PLATES       64
-#define MAGIC_FILE_COUNT 5
-#define PLATE_HEIGHT     17
-#define GOLD_CODE        "gld"
-#define HIT_RANGE        2.6
-#define FEW_LEFT         5 // From this number on every kill in the Den of Evil is announced
-#define DEN_UNIQUE       "Corpsefire"
+#define VIEW_WIDTH      800
+#define VIEW_HEIGHT     600
+#define WALK_SPEED      7 // Subtiles per second
+#define RUN_SPEED       11
+#define STASH_RANGE     3 // Subtiles
+#define WARP_RANGE      3
+#define WARP_LIMIT      10  // The way may end a bit earlier
+#define MIN_REGION      500 // Smaller places without a way out are not entered
+#define SHOT_RANGE      25
+#define SWING_REACH     1.5
+#define LOOT_RANGE      2
+#define MAX_PLATES      64
+#define MAX_LIGHTS      256   // As many as there can be missiles
+#define CAVE_BRIGHTNESS 0.18F // These are our own choice
+#define HERO_LIGHT      420   // Pixels
+#define MIN_LIGHT       160
+#define LIGHT_UNIT      40
+#define TORCH_LIGHT     260
+#define MISSILE_LIGHT   140
+#define PLATE_HEIGHT    17
+#define GOLD_CODE       "gld"
+#define HIT_RANGE       2.6
+#define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
+#define DEN_UNIQUE      "Corpsefire"
 
 #define PORTAL_RANGE    2 // Subtiles
 #define PORTAL_DISTANCE 4 // Between a new portal and the hero
@@ -87,8 +93,6 @@ typedef struct SceneGame {
     Loot          *loot;
     Missiles      *missiles;
     DataTable     *treasures;
-    DataTable     *magic_files[MAGIC_FILE_COUNT];
-    MagicTables    magic;
     uint32_t       random;
     MapObject     *objects; // The population, the monsters, the loot and the hero, sorted by depth
     size_t         object_capacity;
@@ -99,6 +103,7 @@ typedef struct SceneGame {
     Character     *portal; // Shared by both ends, NULL until one is opened
     PathPoint      portal_cells[PORTAL_END_COUNT];
     MapPanel      *map_panel;
+    Lights        *lights;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
     enum PortalEnd found_portal;  // Below the mouse
@@ -300,24 +305,6 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
     Missiles_Clear(scene->missiles);
 }
 
-static void Game__LoadMagic(SceneGame *scene) {
-    static const char *const paths[MAGIC_FILE_COUNT] = {TABLE_ITEM_TYPES, TABLE_MAGIC_PREFIXES, TABLE_MAGIC_SUFFIXES,
-                                                        TABLE_RARE_PREFIXES, TABLE_RARE_SUFFIXES};
-    DataTable              **files                   = scene->magic_files;
-    for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
-        size_t   size;
-        uint8_t *data = FileManager_ReadFile(paths[i], &size);
-        files[i]      = DataTable_Parse((const char *)data, size);
-        FAIL_IF_NULL(files[i]);
-        free(data);
-    }
-    scene->magic = (MagicTables){
-        .types = files[0], .affixes = {files[1], files[2]},
-             .names = {files[3], files[4]},
-             .translate = GameText_Get
-    };
-}
-
 void *Game_Create(void) {
     SceneGame *result = calloc(1, sizeof(SceneGame));
     FAIL_IF_NULL(result);
@@ -373,11 +360,11 @@ void *Game_Create(void) {
     result->treasures = DataTable_Parse((const char *)data, size);
     FAIL_IF_NULL(result->treasures);
     free(data);
-    Game__LoadMagic(result);
     Game__SetHeroPosition(result, Game__FindFreeSubtile(result->map, LevelMap_GetStart(result->map)));
     Label_SetText(result->help_label, HELP_TEXT);
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
+    result->lights    = Lights_Create();
 
     DataTable *sounds    = GameSound_LoadTable();
     result->portal_sound = GameSound_Find(sounds, PORTAL_SOUND);
@@ -460,8 +447,7 @@ static void Game__DrawLootName(SceneGame *scene, int index, int camera_x, int ca
     } else {
         const HeroItem *item = Loot_GetItem(scene->loot, index);
         color                = GamePanels_GetColor(item);
-        snprintf(text, sizeof(text), "%s",
-                 item->quality == ITEM_QUALITY_NORMAL || item->unidentified ? kind->name : item->title);
+        snprintf(text, sizeof(text), "%s", item->title[0] == '\0' || item->unidentified ? kind->name : item->title);
     }
     Label_SetText(scene->loot_label, text);
     const int width = Label_GetWidth(scene->loot_label) + 8;
@@ -538,6 +524,42 @@ static void Game__DrawMap(const SceneGame *scene) {
     MapPanel_Draw(scene->map_panel, scene->map, GamePanels_GetViewCenter(scene->panels), VIEW_HEIGHT / 2, marks, count);
 }
 
+static void Game__AddLight(const SceneGame *scene, double x, double y, int camera_x, int camera_y, int radius,
+                           float strength) {
+    double world_x;
+    double world_y;
+    LevelMap_SubtileToWorld(x, y, &world_x, &world_y);
+    Lights_Add(scene->lights, (int)world_x - camera_x, (int)world_y - camera_y, radius, strength);
+}
+
+// Caves are dark. How far heroes see depends on what they wear.
+static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
+    const int light = GamePanels_GetItemStat(scene->panels, ITEM_STAT_LIGHT);
+    MapObject missiles[MAX_LIGHTS];
+    Lights_Begin(scene->lights, CAVE_BRIGHTNESS);
+    Game__AddLight(scene, scene->walker.x, scene->walker.y, camera_x, camera_y,
+                   SDL_max(HERO_LIGHT + (light * LIGHT_UNIT), MIN_LIGHT), 1);
+    for (int i = 0; i < (int)Population_GetCount(scene->population); i++) {
+        if (Population_IsLight(scene->population, i)) {
+            const PathPoint cell = Population_GetSubtile(scene->population, i);
+            Game__AddLight(scene, cell.x + 0.5, cell.y + 0.5, camera_x, camera_y, TORCH_LIGHT, 0.7F);
+        }
+    }
+    if (Missiles_GetCount(scene->missiles) <= MAX_LIGHTS) {
+        Missiles_GetMapObjects(scene->missiles, missiles);
+        for (size_t i = 0; i < Missiles_GetCount(scene->missiles); i++) {
+            Game__AddLight(scene, missiles[i].x, missiles[i].y, camera_x, camera_y, MISSILE_LIGHT, 0.5F);
+        }
+    }
+    for (int i = 0; i < PORTAL_END_COUNT; i++) {
+        if (Game__IsPortalHere(scene, i)) {
+            Game__AddLight(scene, scene->portal_cells[i].x, scene->portal_cells[i].y, camera_x, camera_y, TORCH_LIGHT,
+                           0.7F);
+        }
+    }
+    Lights_End(scene->lights);
+}
+
 void Game_Render(void *scene_ref) {
     SceneGame *scene = (SceneGame *)scene_ref;
 
@@ -569,6 +591,9 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
+        if (scene->area == AREA_DEN) {
+            Game__DrawDarkness(scene, x, y);
+        }
         if (scene->hovered != NOBODY) {
             Label_Draw(scene->name_label, scene->name_x - x, scene->name_y - y - 5);
         }
@@ -806,7 +831,8 @@ static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quant
     if (quality == ITEM_QUALITY_NORMAL && ItemMagic_IsJewelry(kind)) {
         quality = ITEM_QUALITY_MAGIC;
     }
-    ItemMagic_Enchant(&scene->magic, kind, level, quality, &scene->random, &result);
+    ItemMagic_Enchant(GamePanels_GetMagic(scene->panels), kind, level, quality, &scene->random, &result);
+    ItemMagic_AddSockets(kind, &scene->random, &result);
     return result;
 }
 
@@ -1218,7 +1244,7 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
             }
             return;
         }
-        GamePanels_SetGuard(scene->panels, Skills_GetGuard(info, skills->levels[scene->skill]));
+        GamePanels_SetGuard(scene->panels, Skills_GetGuard(info, Skills_GetLevel(skills, scene->skill)));
     }
     if (weapon && GamePanels_GetShot(scene->panels) == SHOT_EMPTY) {
         GamePanels_ExplainEmpty(scene->panels);
@@ -1262,6 +1288,9 @@ static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
         damage += Monsters_Hit(scene->monsters, target, hit);
     }
     GamePanels_Steal(scene->panels, damage);
+    if (damage > 0) {
+        GamePanels_WearWeapon(scene->panels);
+    }
     if (scene->skill != NO_SKILL) {
         const SkillInfo *info = &GamePanels_GetSkills(scene->panels)->infos[scene->skill];
         if (info->id == SKILL_SACRIFICE) {
@@ -1277,7 +1306,7 @@ static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
 static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     const Skills      *skills  = GamePanels_GetSkills(scene->panels);
     const SkillInfo   *info    = &skills->infos[scene->skill];
-    const int          level   = skills->levels[scene->skill];
+    const int          level   = Skills_GetLevel(skills, scene->skill);
     const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
     SkillCast          cast    = {.info     = info,
                                   .level    = level,
@@ -1431,6 +1460,19 @@ static void Game__ReviveHero(SceneGame *scene) {
     Label_SetText(scene->help_label, HELP_TEXT);
 }
 
+// How much faster the current animation of the hero is, in percent
+static int Game__GetHaste(const SceneGame *scene, const SkillBonuses *bonuses) {
+    if (!scene->busy || scene->dead) {
+        return 0;
+    }
+    if (!scene->attacking) {
+        return bonuses->hit_recovery;
+    }
+    const SkillKind kind =
+        scene->skill == NO_SKILL ? SKILL_KIND_STRIKE : GamePanels_GetSkills(scene->panels)->infos[scene->skill].kind;
+    return kind == SKILL_KIND_STRIKE || kind == SKILL_KIND_SHOT ? bonuses->attack_speed : bonuses->cast_speed;
+}
+
 void Game_Update(void *scene_ref, uint64_t delta) {
     SceneGame *scene = (SceneGame *)scene_ref;
 
@@ -1500,7 +1542,14 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     // Nobody is attacked in the town
     const bool    safe = scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN;
     const Fighter hero = GamePanels_GetFighter(scene->panels);
-    int         damage = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    int damage         = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    if (damage > 0) {
+        GamePanels_WearArmor(scene->panels);
+    }
+    for (int pierced = Monsters_TakePierced(scene->monsters); pierced != NOBODY;
+         pierced     = Monsters_TakePierced(scene->monsters)) {
+        Game__OnKill(scene, pierced);
+    }
     MonsterShot shot;
     while (Monsters_TakeShot(scene->monsters, &shot)) {
         Missiles_ShootAtHero(scene->missiles, &shot);
@@ -1511,7 +1560,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         damage =
             GamePanels_ReduceBlow(scene->panels, damage) + (fire > 0 ? GamePanels_ReduceFire(scene->panels, fire) : 0);
     }
-    Character_Update(scene->hero, scene->attacking ? step * (uint64_t)(100 + bonuses.attack_speed) / 100 : step);
+    Character_Update(scene->hero, step * (uint64_t)(100 + Game__GetHaste(scene, &bonuses)) / 100);
     if (scene->dead) {
         if (Character_IsFinished(scene->hero)) {
             Character_SetMode(scene->hero, CHARACTER_MODE_DEAD);
@@ -1545,9 +1594,6 @@ void Game_Free(void **scene_ref) {
     Walker_Stop(&scene->walker);
     Missiles_Destroy(&scene->missiles);
     DataTable_Destroy(&scene->treasures);
-    for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
-        DataTable_Destroy(&scene->magic_files[i]);
-    }
     free(scene->objects);
     Label_Destroy(&scene->loot_label);
     Label_Destroy(&scene->foe_label);
@@ -1563,6 +1609,7 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
     MapPanel_Destroy(&scene->map_panel);
+    Lights_Destroy(&scene->lights);
 
     free(*scene_ref);
     *scene_ref = NULL;

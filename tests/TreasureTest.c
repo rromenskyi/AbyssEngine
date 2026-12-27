@@ -66,6 +66,7 @@ int main(void) {
         counts[2][Treasure_RollQuality(1, 100, &random)]++;
     }
     assert(counts[0][ITEM_QUALITY_NORMAL] > 20000 && counts[0][ITEM_QUALITY_RARE] > 200);
+    assert(counts[0][ITEM_QUALITY_UNIQUE] > 50 && counts[0][ITEM_QUALITY_SET] > 50);
     assert(counts[0][ITEM_QUALITY_MAGIC] > counts[0][ITEM_QUALITY_RARE] * 5);
     for (int i = 1; i < 3; i++) {
         assert(counts[i][ITEM_QUALITY_MAGIC] > counts[0][ITEM_QUALITY_MAGIC] * 3 / 2);

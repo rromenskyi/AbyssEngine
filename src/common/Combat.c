@@ -24,6 +24,9 @@ int Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *rand
     if (Combat_Random(random, 100) >= (uint32_t)Combat_GetHitChance(attacker, target)) {
         return 0;
     }
+    if (target->block > 0 && Combat_Random(random, 100) < (uint32_t)target->block) {
+        return 0;
+    }
     const int min = attacker->min_damage > 1 ? attacker->min_damage : 1;
     const int max = attacker->max_damage > min ? attacker->max_damage : min;
     return min + (int)Combat_Random(random, (uint32_t)(max - min) + 1);

@@ -1,6 +1,8 @@
 #include "ItemMagic.h"
 #include "Combat.h"
+#include "Skills.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MAX_TYPE_DEPTH    8
@@ -11,6 +13,16 @@
 #define RARE_AFFIXES_MAX  6
 #define RARE_AFFIXES_SIDE 3 // Of prefixes and of suffixes
 #define NAME_LENGTH       47
+#define DEFAULT_CHARGES   20
+#define MAX_CHARGES       255
+#define UNIQUE_MODS       10
+#define SET_PARTS         6
+#define SET_PLAIN_MODS    2 // The others need more parts of the set
+#define SET_BONUS_MODS    5
+#define SOCKET_CHANCE     4 // One of so many plain items has some
+#define GEM_MODS          3
+#define RUNEWORD_MODS     6
+#define RUNEWORD_TYPES    6
 
 static bool ItemMagic__IsOfType(const DataTable *types, const char *type, const char *wanted, int depth) {
     if (type[0] == '\0' || depth > MAX_TYPE_DEPTH) {
@@ -29,10 +41,116 @@ bool ItemMagic_IsOfType(const DataTable *types, const char *type, const char *wa
     return ItemMagic__IsOfType(types, type, wanted, 0);
 }
 
-bool ItemMagic_IsPossible(const ItemKind *kind) { return kind->slots != 0 && !kind->quiver; }
+bool ItemMagic_IsPossible(const ItemKind *kind) {
+    return (kind->slots != 0 && !kind->quiver) || strcmp(kind->type, "jewl") == 0;
+}
+
+int ItemMagic_FindClass(const char *code) {
+    static const char *const codes[HERO_CLASS_COUNT] = {"ama", "ass", "nec", "bar", "pal", "sor", "dru"};
+    int                      result                  = 0;
+    while (result < HERO_CLASS_COUNT && strcmp(codes[result], code) != 0) {
+        result++;
+    }
+    return result;
+}
 
 bool ItemMagic_IsJewelry(const ItemKind *kind) {
-    return strcmp(kind->type, "ring") == 0 || strcmp(kind->type, "amul") == 0;
+    return strcmp(kind->type, "ring") == 0 || strcmp(kind->type, "amul") == 0 || strcmp(kind->type, "jewl") == 0;
+}
+
+static int ItemMagic__Roll(int min, int max, uint32_t *random) {
+    return max > min ? min + (int)Combat_Random(random, (uint32_t)(max - min) + 1) : min;
+}
+
+// Several affixes may change the same thing
+static void ItemMagic__Change(HeroItem *item, ItemStat stat, int param, int value) {
+    int index = 0;
+    while (index < item->property_count &&
+           (item->properties[index].stat != stat || item->properties[index].param != param)) {
+        index++;
+    }
+    if (index >= ITEM_PROPERTIES_MAX) {
+        return;
+    }
+    if (index == item->property_count) {
+        item->properties[item->property_count++] = (ItemProperty){stat, 0, param};
+    }
+    item->properties[index].value += value;
+}
+
+// The tables have the number of charges and the level. Less than one stands for a number that depends on other things.
+static bool ItemMagic__AddCharges(HeroItem *item, int skill, int charges, int level) {
+    const SkillKind kind = Skills_GetKind(skill);
+    if (item->charge_skill != 0 || kind <= SKILL_KIND_PASSIVE || kind == SKILL_KIND_AURA || kind == SKILL_KIND_STRIKE) {
+        return false;
+    }
+    item->charge_skill = skill;
+    item->charge_level = level < 1 ? 1 : (level > HERO_SKILL_LEVEL_MAX ? HERO_SKILL_LEVEL_MAX : level);
+    item->max_charges  = charges < 1 ? DEFAULT_CHARGES : (charges > MAX_CHARGES ? MAX_CHARGES : charges);
+    item->charges      = item->max_charges;
+    return true;
+}
+
+bool ItemMagic_AddProperty(HeroItem *item, const char *code, const char *param, int min, int max, uint32_t *random) {
+    // Those that set the lower and the upper end of a damage
+    static const struct {
+        const char *code;
+        ItemStat    min;
+        ItemStat    max;
+    } ranges[] = {
+        {"dmg-norm", ITEM_STAT_MIN_DAMAGE,    ITEM_STAT_MAX_DAMAGE   },
+        {"dmg-fire", ITEM_STAT_MIN_FIRE,      ITEM_STAT_MAX_FIRE     },
+        {"dmg-cold", ITEM_STAT_MIN_COLD,      ITEM_STAT_MAX_COLD     },
+        {"dmg-ltng", ITEM_STAT_MIN_LIGHTNING, ITEM_STAT_MAX_LIGHTNING}
+    };
+    const int number = (int)strtol(param, NULL, 10);
+    for (size_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
+        if (strcmp(ranges[i].code, code) == 0) {
+            ItemMagic__Change(item, ranges[i].min, 0, min);
+            ItemMagic__Change(item, ranges[i].max, 0, max);
+            if (ranges[i].min == ITEM_STAT_MIN_COLD) {
+                ItemMagic__Change(item, ITEM_STAT_COLD_TIME, 0, number);
+            }
+            return true;
+        }
+    }
+    if (strcmp(code, "charged") == 0) {
+        return ItemMagic__AddCharges(item, number, min, max);
+    }
+    if (strcmp(code, "sock") == 0) {
+        const int count    = ItemMagic__Roll(min > 0 ? min : number, max, random);
+        item->socket_count = count > ITEM_SOCKETS_MAX ? ITEM_SOCKETS_MAX : (count < 0 ? 0 : count);
+        return true;
+    }
+    if (ItemMagic_FindClass(code) != HERO_CLASS_COUNT) {
+        ItemMagic__Change(item, ITEM_STAT_CLASS_SKILLS, ItemMagic_FindClass(code), ItemMagic__Roll(min, max, random));
+        return true;
+    }
+    const ItemStat stat = ItemStat_Find(code);
+    if (stat == ITEM_STAT_COUNT || stat == ITEM_STAT_MISSING || stat == ITEM_STAT_CLASS_SKILLS) {
+        return false;
+    }
+    if (stat == ITEM_STAT_PAGE_SKILLS) {
+        // The table counts the classes in another order
+        static const int classes[] = {HERO_CLASS_AMAZON,  HERO_CLASS_SORCERESS, HERO_CLASS_NECROMANCER,
+                                      HERO_CLASS_PALADIN, HERO_CLASS_BARBARIAN, HERO_CLASS_DRUID,
+                                      HERO_CLASS_ASSASSIN};
+        if (number < 0 || number >= (int)(sizeof(classes) / sizeof(classes[0])) * SKILL_PAGES) {
+            return false;
+        }
+        ItemMagic__Change(item, stat, (classes[number / SKILL_PAGES] * SKILL_PAGES) + (number % SKILL_PAGES),
+                          ItemMagic__Roll(min, max, random));
+    } else if (stat == ITEM_STAT_SKILL) {
+        if (Skills_GetKind(number) == SKILL_KIND_MISSING) {
+            return false;
+        }
+        ItemMagic__Change(item, stat, number, ItemMagic__Roll(min, max, random));
+    } else if (ItemStat_GetPerLevel(stat) != ITEM_STAT_COUNT) {
+        ItemMagic__Change(item, stat, 0, number != 0 ? number : ItemMagic__Roll(min, max, random));
+    } else {
+        ItemMagic__Change(item, stat, 0, ItemMagic__Roll(min, max, random));
+    }
+    return true;
 }
 
 static bool ItemMagic__MatchesAny(const MagicTables *tables, const DataTable *table, int row, const char *prefix,
@@ -67,7 +185,12 @@ static bool ItemMagic__Works(const DataTable *table, int row) {
         if (code[0] == '\0') {
             continue;
         }
-        if (ItemStat_Find(code) == ITEM_STAT_COUNT) {
+        // Try it with something that is thrown away
+        HeroItem  item   = {0};
+        uint32_t  random = 1;
+        const int min    = (int)strtol(ItemMagic__GetMod(table, row, i, "min"), NULL, 10);
+        const int max    = (int)strtol(ItemMagic__GetMod(table, row, i, "max"), NULL, 10);
+        if (!ItemMagic_AddProperty(&item, code, ItemMagic__GetMod(table, row, i, "param"), min, max, &random)) {
             return false;
         }
         count++;
@@ -117,27 +240,16 @@ static int ItemMagic__AddAffix(const MagicTables *tables, int side, const ItemKi
         return result;
     }
     groups[(*group_count)++] = DataTable_GetInt(table, result, "group");
-    for (int i = 1; i <= AFFIX_MODS && item->property_count < ITEM_PROPERTIES_MAX; i++) {
-        const ItemStat stat = ItemStat_Find(ItemMagic__GetMod(table, result, i, "code"));
-        char           column[16];
-        if (stat == ITEM_STAT_COUNT) {
-            continue;
+    for (int i = 1; i <= AFFIX_MODS; i++) {
+        const char *code = ItemMagic__GetMod(table, result, i, "code");
+        if (code[0] != '\0') {
+            ItemMagic_AddProperty(item, code, ItemMagic__GetMod(table, result, i, "param"),
+                                  (int)strtol(ItemMagic__GetMod(table, result, i, "min"), NULL, 10),
+                                  (int)strtol(ItemMagic__GetMod(table, result, i, "max"), NULL, 10), random);
         }
-        snprintf(column, sizeof(column), "mod%dmin", i);
-        const int min = DataTable_GetInt(table, result, column);
-        snprintf(column, sizeof(column), "mod%dmax", i);
-        const int max   = DataTable_GetInt(table, result, column);
-        const int extra = max > min ? (int)Combat_Random(random, (uint32_t)(max - min) + 1) : 0;
-        // Several affixes may change the same thing
-        int index = 0;
-        while (index < item->property_count && item->properties[index].stat != stat) {
-            index++;
-        }
-        if (index == item->property_count) {
-            item->properties[item->property_count++] = (ItemProperty){stat, 0};
-        }
-        item->properties[index].value += min + extra;
     }
+    const int required   = DataTable_GetInt(table, result, "levelreq");
+    item->required_level = required > item->required_level ? required : item->required_level;
     return result;
 }
 
@@ -211,16 +323,251 @@ static void ItemMagic__MakeRare(const MagicTables *tables, const ItemKind *kind,
     *item = rare;
 }
 
+// Adds a property with columns like "ItemMod1Code" and "ItemMod1Param", or like "I1CodeA" and "I1ParamA"
+static bool ItemMagic__AddColumns(const DataTable *table, int row, const char *before, const char *after,
+                                  uint32_t *random, HeroItem *item) {
+    static const char *const parts[] = {"Code", "Param", "Min", "Max"};
+    const char              *values[4];
+    for (int i = 0; i < 4; i++) {
+        char column[32];
+        snprintf(column, sizeof(column), "%s%s%s", before, parts[i], after);
+        values[i] = DataTable_GetString(table, row, column);
+    }
+    if (values[0][0] == '\0') {
+        return true;
+    }
+    return ItemMagic_AddProperty(item, values[0], values[1], (int)strtol(values[2], NULL, 10),
+                                 (int)strtol(values[3], NULL, 10), random);
+}
+
+static bool ItemMagic__MakeUnique(const MagicTables *tables, const ItemKind *kind, int level, uint32_t *random,
+                                  HeroItem *item) {
+    const DataTable *table  = tables->uniques;
+    int              result = DATA_TABLE_NOT_FOUND;
+    uint32_t         count  = 0;
+    for (int row = 0; table != NULL && row < DataTable_GetRowCount(table); row++) {
+        if (strcmp(DataTable_GetString(table, row, "code"), kind->code) == 0 &&
+            DataTable_GetInt(table, row, "completed") != 0 && DataTable_GetInt(table, row, "Level") <= level &&
+            Combat_Random(random, ++count) == 0) {
+            result = row;
+        }
+    }
+    if (result == DATA_TABLE_NOT_FOUND) {
+        return false;
+    }
+    int missing = 0;
+    for (int i = 1; i <= UNIQUE_MODS; i++) {
+        char before[16];
+        snprintf(before, sizeof(before), "ItemMod%d", i);
+        missing += !ItemMagic__AddColumns(table, result, before, "", random, item);
+    }
+    if (missing > 0) {
+        ItemMagic__Change(item, ITEM_STAT_MISSING, 0, missing);
+    }
+    item->quality        = ITEM_QUALITY_UNIQUE;
+    item->origin         = result;
+    item->required_level = DataTable_GetInt(table, result, "LevelReq");
+    snprintf(item->title, sizeof(item->title), "%s", ItemMagic__GetName(tables, table, result, "name"));
+    return true;
+}
+
+static const char *ItemMagic__GetPart(const DataTable *sets, int row, int part, const char *name) {
+    char column[32];
+    snprintf(column, sizeof(column), "Item%d%s", part, name);
+    return DataTable_GetString(sets, row, column);
+}
+
+static bool ItemMagic__MakeSet(const MagicTables *tables, const ItemKind *kind, int level, uint32_t *random,
+                               HeroItem *item) {
+    const DataTable *sets   = tables->sets;
+    int              origin = 0;
+    uint32_t         count  = 0;
+    for (int row = 0; sets != NULL && row < DataTable_GetRowCount(sets); row++) {
+        for (int part = 1; part <= SET_PARTS && DataTable_GetInt(sets, row, "level") <= level; part++) {
+            if (strcmp(ItemMagic__GetPart(sets, row, part, ""), kind->code) == 0 &&
+                Combat_Random(random, ++count) == 0) {
+                origin = (row * 10) + part;
+            }
+        }
+    }
+    if (count == 0) {
+        return false;
+    }
+    char before[8];
+    int  missing = 0;
+    snprintf(before, sizeof(before), "I%d", origin % 10);
+    for (int i = 1; i <= SET_PLAIN_MODS; i++) {
+        char after[4];
+        snprintf(after, sizeof(after), "%d", i);
+        missing += !ItemMagic__AddColumns(sets, origin / 10, before, after, random, item);
+    }
+    if (missing > 0) {
+        ItemMagic__Change(item, ITEM_STAT_MISSING, 0, missing);
+    }
+    // The table does not spell this column the same way for all parts
+    const char *required = ItemMagic__GetPart(sets, origin / 10, origin % 10, " Lvlreq");
+    if (required[0] == '\0') {
+        required = ItemMagic__GetPart(sets, origin / 10, origin % 10, " LvlReq");
+    }
+    const char *name     = ItemMagic__GetPart(sets, origin / 10, origin % 10, " Suffix");
+    item->quality        = ITEM_QUALITY_SET;
+    item->origin         = origin;
+    item->required_level = (int)strtol(required, NULL, 10);
+    snprintf(item->title, sizeof(item->title), "%s", tables->translate == NULL ? name : tables->translate(name, name));
+    return true;
+}
+
+const char *ItemMagic_GetSetName(const MagicTables *tables, const HeroItem *item) {
+    return item->quality == ITEM_QUALITY_SET && tables->sets != NULL
+               ? ItemMagic__GetName(tables, tables->sets, item->origin / 10, "Name")
+               : "";
+}
+
+static int ItemMagic__CountParts(const HeroItem *const *worn, int count, int set) {
+    unsigned parts  = 0;
+    int      result = 0;
+    for (int i = 0; i < count; i++) {
+        const unsigned part = 1U << (worn[i]->origin % 10);
+        if (worn[i]->quality == ITEM_QUALITY_SET && worn[i]->origin / 10 == set && (parts & part) == 0) {
+            parts |= part;
+            result++;
+        }
+    }
+    return result;
+}
+
+void ItemMagic_GetSetBonus(const MagicTables *tables, const HeroItem *const *worn, int count, HeroItem *bonus) {
+    uint32_t         random = 1; // The values of these have no range, or start in the middle of it
+    const DataTable *sets   = tables->sets;
+    memset(bonus, 0, sizeof(*bonus));
+    for (int i = 0; sets != NULL && i < count; i++) {
+        const int set    = worn[i]->origin / 10;
+        const int parts  = ItemMagic__CountParts(worn, count, set);
+        bool      repeat = false; // The bonuses of the set count once
+        if (worn[i]->quality != ITEM_QUALITY_SET) {
+            continue;
+        }
+        for (int k = 0; k < i; k++) {
+            repeat |= worn[k]->quality == ITEM_QUALITY_SET && worn[k]->origin / 10 == set;
+        }
+        char before[8];
+        char after[4];
+        snprintf(before, sizeof(before), "I%d", worn[i]->origin % 10);
+        for (int k = 0; k < parts - 1 && k < SET_BONUS_MODS; k++) {
+            snprintf(after, sizeof(after), "%c", 'A' + k);
+            ItemMagic__AddColumns(sets, set, before, after, &random, bonus);
+        }
+        for (int k = 2; !repeat && k <= parts; k++) {
+            snprintf(after, sizeof(after), "%d", k);
+            ItemMagic__AddColumns(sets, set, "P", after, &random, bonus);
+        }
+        const bool complete = parts > 1 && parts >= DataTable_GetInt(sets, set, "NumItems");
+        for (int k = 1; !repeat && complete && k <= SET_PARTS; k++) {
+            snprintf(after, sizeof(after), "%d", k);
+            ItemMagic__AddColumns(sets, set, "F", after, &random, bonus);
+        }
+    }
+}
+
+int ItemMagic_GetMaxDurability(const ItemKind *kind, const HeroItem *item) {
+    int percent = 100;
+    int more    = 0;
+    for (int i = 0; i < item->property_count; i++) {
+        const ItemProperty *property = &item->properties[i];
+        if (property->stat == ITEM_STAT_INDESTRUCTIBLE) {
+            return 0;
+        }
+        percent += property->stat == ITEM_STAT_DURABILITY_PERCENT ? property->value : 0;
+        more    += property->stat == ITEM_STAT_DURABILITY ? property->value : 0;
+    }
+    return kind->durability <= 0 ? 0 : (kind->durability * percent / 100) + more;
+}
+
+void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item) {
+    const int max = kind->max_sockets > ITEM_SOCKETS_MAX ? ITEM_SOCKETS_MAX : kind->max_sockets;
+    if (item->quality == ITEM_QUALITY_NORMAL && !ItemMagic_IsJewelry(kind) && max > 0 &&
+        Combat_Random(random, SOCKET_CHANCE) == 0) {
+        item->socket_count = 1 + (int)Combat_Random(random, (uint32_t)max);
+    }
+}
+
+// Runes only make a word in plain items that have no other sockets
+static void ItemMagic__FindRuneword(const MagicTables *tables, const ItemKind *kind, HeroItem *item) {
+    const DataTable *table = tables->runewords;
+    if (table == NULL || item->quality != ITEM_QUALITY_NORMAL || item->gem_count < item->socket_count) {
+        return;
+    }
+    for (int row = 0; row < DataTable_GetRowCount(table); row++) {
+        bool matches = DataTable_GetInt(table, row, "complete") != 0 &&
+                       ItemMagic__MatchesAny(tables, table, row, "itype", RUNEWORD_TYPES, kind->type) &&
+                       !ItemMagic__MatchesAny(tables, table, row, "etype", 3, kind->type);
+        for (int i = 0; matches && i < ITEM_SOCKETS_MAX; i++) {
+            char column[8];
+            snprintf(column, sizeof(column), "Rune%d", i + 1);
+            matches = strcmp(DataTable_GetString(table, row, column), i < item->gem_count ? item->gems[i] : "") == 0;
+        }
+        if (!matches) {
+            continue;
+        }
+        uint32_t random  = (uint32_t)row + 1;
+        int      missing = 0;
+        for (int i = 1; i <= RUNEWORD_MODS; i++) {
+            char after[4];
+            snprintf(after, sizeof(after), "%d", i);
+            missing += !ItemMagic__AddColumns(table, row, "T1", after, &random, item);
+        }
+        if (missing > 0) {
+            ItemMagic__Change(item, ITEM_STAT_MISSING, 0, missing);
+        }
+        snprintf(item->title, sizeof(item->title), "%s", DataTable_GetString(table, row, "Rune Name"));
+        return;
+    }
+}
+
+bool ItemMagic_Insert(const MagicTables *tables, const ItemKind *kind, HeroItem *item, const ItemKind *gem_kind,
+                      const HeroItem *gem) {
+    static const char *const effects[] = {"weapon", "helm", "shield"};
+    if (!gem_kind->socketable || gem->unidentified || item->unidentified || item->gem_count >= item->socket_count) {
+        return false;
+    }
+    const int row =
+        tables->gems == NULL ? DATA_TABLE_NOT_FOUND : DataTable_FindRowByText(tables->gems, "code", gem_kind->code);
+    uint32_t random = 1;
+    if (row != DATA_TABLE_NOT_FOUND) {
+        const int effect = kind->socket_effect < 0 || kind->socket_effect > 2 ? 0 : kind->socket_effect;
+        for (int i = 1; i <= GEM_MODS; i++) {
+            char before[16];
+            snprintf(before, sizeof(before), "%sMod%d", effects[effect], i);
+            ItemMagic__AddColumns(tables->gems, row, before, "", &random, item);
+        }
+    }
+    for (int i = 0; i < gem->property_count; i++) { // Of a jewel
+        ItemMagic__Change(item, gem->properties[i].stat, gem->properties[i].param, gem->properties[i].value);
+    }
+    const int required =
+        gem_kind->required_level > gem->required_level ? gem_kind->required_level : gem->required_level;
+    item->required_level = required > item->required_level ? required : item->required_level;
+    snprintf(item->gems[item->gem_count++], sizeof(item->gems[0]), "%s", gem_kind->code);
+    ItemMagic__FindRuneword(tables, kind, item);
+    return true;
+}
+
 void ItemMagic_Enchant(const MagicTables *tables, const ItemKind *kind, int level, ItemQuality quality,
                        uint32_t *random, HeroItem *item) {
-    item->quality        = ITEM_QUALITY_NORMAL;
-    item->unidentified   = false;
-    item->property_count = 0;
-    item->title[0]       = '\0';
-    if (quality == ITEM_QUALITY_RARE) {
+    const int quantity = item->quantity;
+    memset(item, 0, sizeof(*item));
+    item->quantity = quantity;
+    snprintf(item->code, sizeof(item->code), "%s", kind->code);
+    if (quality == ITEM_QUALITY_NORMAL ||
+        (quality == ITEM_QUALITY_UNIQUE && ItemMagic__MakeUnique(tables, kind, level, random, item)) ||
+        (quality == ITEM_QUALITY_SET && ItemMagic__MakeSet(tables, kind, level, random, item))) {
+        item->unidentified = quality != ITEM_QUALITY_NORMAL;
+        return;
+    }
+    if (quality >= ITEM_QUALITY_RARE) {
         ItemMagic__MakeRare(tables, kind, level, random, item);
     }
-    if (quality != ITEM_QUALITY_NORMAL && item->quality == ITEM_QUALITY_NORMAL) {
+    if (item->quality == ITEM_QUALITY_NORMAL) {
         ItemMagic__MakeMagic(tables, kind, level, random, item);
     }
     item->unidentified = item->quality != ITEM_QUALITY_NORMAL;

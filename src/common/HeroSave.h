@@ -11,7 +11,8 @@
 #define HERO_LEVEL_MAX        99
 #define HERO_ITEMS_MAX        128
 #define ITEM_TITLE_MAX_LENGTH 79
-#define ITEM_PROPERTIES_MAX   16
+#define ITEM_SOCKETS_MAX      6
+#define ITEM_PROPERTIES_MAX   32
 #define HERO_SKILL_POINT_MAX  255
 #define HERO_ATTRIBUTE_MAX    1000
 #define HERO_LEVEL_POINTS     5  // For the attributes
@@ -43,7 +44,14 @@ typedef enum ItemPlace {
     ITEM_PLACE_COUNT
 } ItemPlace;
 
-typedef enum ItemQuality { ITEM_QUALITY_NORMAL, ITEM_QUALITY_MAGIC, ITEM_QUALITY_RARE, ITEM_QUALITY_COUNT } ItemQuality;
+typedef enum ItemQuality {
+    ITEM_QUALITY_NORMAL,
+    ITEM_QUALITY_MAGIC,
+    ITEM_QUALITY_RARE,
+    ITEM_QUALITY_SET,
+    ITEM_QUALITY_UNIQUE,
+    ITEM_QUALITY_COUNT
+} ItemQuality;
 
 typedef struct HeroItem {
     char         code[HERO_ITEM_CODE_MAX_LENGTH + 1]; // Its name in the item tables of the game
@@ -54,6 +62,16 @@ typedef struct HeroItem {
     ItemQuality  quality;
     bool         unidentified;                     // Its properties do not work yet
     char         title[ITEM_TITLE_MAX_LENGTH + 1]; // Only magic items have one
+    int          origin;         // Row in the table of unique items, or of sets times ten plus the number of the part
+    int          required_level; // Because of its magic
+    int          wear;           // Durability that is gone
+    int          socket_count;
+    int          gem_count;
+    char         gems[ITEM_SOCKETS_MAX][HERO_ITEM_CODE_MAX_LENGTH + 1]; // What is in the sockets
+    int          charge_skill; // Id of a skill that can be used without mana, or zero
+    int          charge_level;
+    int          charges;
+    int          max_charges;
     int          property_count;
     ItemProperty properties[ITEM_PROPERTIES_MAX];
 } HeroItem;

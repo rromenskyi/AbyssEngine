@@ -50,7 +50,8 @@ HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int l
     const DataTable         *stats                         = table->stats;
     const int                row    = DataTable_FindRowByText(stats, "class", HeroClass_GetName(hero_class));
     const int                levels = level - 1;
-    HeroStats                result = {.attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor")};
+    HeroStats                result = {.attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor"),
+                                       .block        = DataTable_GetInt(stats, row, "BlockFactor")};
     for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
         result.attributes[i] = DataTable_GetInt(stats, row, columns[i]) + added[i];
     }

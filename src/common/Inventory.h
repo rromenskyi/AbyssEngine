@@ -55,6 +55,15 @@ typedef struct ItemKind {
     int      strength_bonus; // Percent of the strength that is added to the damage, in percent
     int      dexterity_bonus;
     int      defense;
+    int      block; // Percent
+    int      required_strength;
+    int      required_dexterity;
+    int      required_level;
+    int      durability; // Zero if it never breaks
+    int      max_sockets;
+    int      socket_effect;                   // What gems do in it: like in weapons, like in helmets or like in shields
+    bool     socketable;                      // A gem, a rune or a jewel
+    int      hero_class;                      // Only for this one, or HERO_CLASS_COUNT
     bool     armor;                           // Listed in the table of armor
     char     look[ITEM_LOOK_MAX_LENGTH + 1];  // Name of the images that show it on a hero
     int      component;                       // The body part these images are for

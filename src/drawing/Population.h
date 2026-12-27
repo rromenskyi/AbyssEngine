@@ -23,6 +23,7 @@ void   Population_GetMapObjects(Population *population, MapObject *result); // H
 // name.
 int         Population_FindAt(Population *population, int world_x, int world_y, int *name_x, int *name_y);
 const char *Population_GetName(const Population *population, int index);
+bool        Population_IsLight(const Population *population, int index); // A torch or a fire
 bool        Population_IsStash(const Population *population, int index);
 bool        Population_IsChest(const Population *population, int index);
 void        Population_OpenChest(Population *population, int index); // It has no name anymore, so nobody finds it again

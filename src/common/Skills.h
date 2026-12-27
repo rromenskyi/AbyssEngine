@@ -7,6 +7,8 @@
 
 #define NO_SKILL              (-1) // The normal attack
 #define SKILL_PARAMETER_COUNT 6
+#define SKILL_BORROWED_MAX    8
+#define SKILL_SLOT_COUNT      (HERO_SKILL_COUNT + SKILL_BORROWED_MAX)
 #define SKILL_REQUIRED_COUNT  3
 #define SKILL_PAGES           3
 #define SKILL_ROWS            6
@@ -95,7 +97,8 @@ typedef enum SkillKind {
 // A skill as the table of the game describes it. Amounts at level one come with the gain for each further level.
 typedef struct SkillInfo {
     int       id;
-    char      name[32]; // In the table, the player sees the one from the texts
+    int       hero_class; // That can learn it, or HERO_CLASS_COUNT
+    char      name[32];   // In the table, the player sees the one from the texts
     SkillKind kind;
     int       page; // Starts at zero
     int       row;
@@ -134,6 +137,8 @@ typedef struct SkillBonuses {
     int    life;
     int    mana;
     int    mana_recovery;
+    int    cast_speed;
+    int    hit_recovery;
     int    walk_speed;
     int    attack_speed;
     int    elements[ELEMENT_COUNT];
@@ -142,20 +147,36 @@ typedef struct SkillBonuses {
 
 // The skills of a hero. They are referred to by index, or by NO_SKILL.
 typedef struct Skills {
-    SkillInfo infos[HERO_SKILL_COUNT];
+    SkillInfo infos[SKILL_SLOT_COUNT]; // After those of the class come those of items with charges
     int       count;
-    int       levels[HERO_SKILL_COUNT];
-    int       times[HERO_SKILL_COUNT];  // Milliseconds that buffs still last
-    double    absorb[HERO_SKILL_COUNT]; // Damage that buffs still take
+    int       borrowed;                 // Number of the skills with charges
+    int       levels[SKILL_SLOT_COUNT]; // That were learned
+    int       bonus[SKILL_SLOT_COUNT];  // Levels from items
+    int       charges[SKILL_SLOT_COUNT];
+    int       times[SKILL_SLOT_COUNT];  // Milliseconds that buffs still last
+    double    absorb[SKILL_SLOT_COUNT]; // Damage that buffs still take
     int       left;
     int       right;
     int       delay; // Milliseconds until skills with a delay can be used
     int       hotkeys[HERO_HOTKEY_COUNT];
 } Skills;
 
-void Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero);
-void Skills_Store(const Skills *skills, HeroSave *hero);
-int  Skills_Find(const Skills *skills, int id);
+SkillKind Skills_GetKind(int id); // SKILL_KIND_MISSING if it does not work yet
+void      Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero);
+void      Skills_Store(const Skills *skills, HeroSave *hero);
+int       Skills_Find(const Skills *skills, int id);
+
+// A skill that an item can be used for
+typedef struct SkillCharges {
+    int id;
+    int level;
+    int charges;
+} SkillCharges;
+
+int  Skills_GetLevel(const Skills *skills, int index); // With everything that items add
+int  Skills_GetTotal(const Skills *skills);            // The number of skills, with those of items
+bool Skills_IsBorrowed(const Skills *skills, int index);
+void Skills_SetBorrowed(Skills *skills, const DataTable *table, const SkillCharges *items, int count);
 
 // Returns why a point cannot be spent on a skill, or NULL if it can
 const char *Skills_GetObstacle(const Skills *skills, int index, int hero_level, int points);

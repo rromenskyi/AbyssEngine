@@ -80,7 +80,7 @@ static const struct {
     {SKILL_CLOAK_OF_SHADOWS,  SKILL_KIND_AREA   }
 };
 
-static SkillKind Skills__GetKind(int id) {
+SkillKind Skills_GetKind(int id) {
     for (size_t i = 0; i < sizeof(skill_kinds) / sizeof(skill_kinds[0]); i++) {
         if (skill_kinds[i].id == id) {
             return skill_kinds[i].kind;
@@ -104,12 +104,24 @@ static int Skills__GetLimited(const DataTable *table, int row, const char *colum
     return result < min ? min : (result > max ? max : result);
 }
 
+static const char *const class_codes[HERO_CLASS_COUNT] = {"ama", "ass", "nec", "bar", "pal", "sor", "dru"};
+
+static int Skills__FindClass(const char *code) {
+    int result = 0;
+    while (result < HERO_CLASS_COUNT && strcmp(class_codes[result], code) != 0) {
+        result++;
+    }
+    return result;
+}
+
 static void Skills__LoadInfo(SkillInfo *info, const DataTable *table, int row) {
     char column[16];
     memset(info, 0, sizeof(*info));
-    info->id = DataTable_GetInt(table, row, "Id");
+    info->id         = DataTable_GetInt(table, row, "Id");
+    info->hero_class = Skills__FindClass(DataTable_GetString(table, row, "charclass"));
+    info->hero_class = Skills__FindClass(DataTable_GetString(table, row, "charclass"));
     snprintf(info->name, sizeof(info->name), "%s", DataTable_GetString(table, row, "skill"));
-    info->kind              = Skills__GetKind(info->id);
+    info->kind              = Skills_GetKind(info->id);
     info->page              = Skills__GetLimited(table, row, "SkillPage", 1, SKILL_PAGES) - 1;
     info->row               = Skills__GetLimited(table, row, "SkillRow", 1, SKILL_ROWS) - 1;
     info->column            = Skills__GetLimited(table, row, "SkillColumn", 1, SKILL_COLUMNS) - 1;
@@ -173,11 +185,10 @@ int Skills_Find(const Skills *skills, int id) {
 }
 
 void Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero) {
-    static const char *const codes[HERO_CLASS_COUNT] = {"ama", "ass", "nec", "bar", "pal", "sor", "dru"};
-    int                      rows[HERO_SKILL_COUNT];
+    int rows[HERO_SKILL_COUNT];
     memset(skills, 0, sizeof(*skills));
     for (int row = 0; row < DataTable_GetRowCount(table) && skills->count < HERO_SKILL_COUNT; row++) {
-        if (strcmp(DataTable_GetString(table, row, "charclass"), codes[hero->hero_class]) == 0) {
+        if (strcmp(DataTable_GetString(table, row, "charclass"), class_codes[hero->hero_class]) == 0) {
             rows[skills->count] = row;
             Skills__LoadInfo(&skills->infos[skills->count++], table, row);
         }
@@ -206,6 +217,43 @@ void Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero) {
 
 static int Skills__GetId(const Skills *skills, int index) {
     return index == NO_SKILL ? SKILL_ID_ATTACK : skills->infos[index].id;
+}
+
+int Skills_GetTotal(const Skills *skills) { return skills->count + skills->borrowed; }
+
+bool Skills_IsBorrowed(const Skills *skills, int index) { return index >= skills->count; }
+
+int Skills_GetLevel(const Skills *skills, int index) {
+    return skills->levels[index] > 0 ? skills->levels[index] + skills->bonus[index] : 0;
+}
+
+void Skills_SetBorrowed(Skills *skills, const DataTable *table, const SkillCharges *items, int count) {
+    // Keep the chosen ones, although their places may change
+    const int left  = skills->left >= skills->count ? skills->infos[skills->left].id : 0;
+    const int right = skills->right >= skills->count ? skills->infos[skills->right].id : 0;
+    skills->left    = left != 0 ? NO_SKILL : skills->left;
+    skills->right   = right != 0 ? NO_SKILL : skills->right;
+    for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
+        skills->hotkeys[i] = skills->hotkeys[i] >= skills->count ? NO_SKILL : skills->hotkeys[i];
+    }
+    skills->borrowed = 0;
+    for (int i = 0; i < count && skills->borrowed < SKILL_BORROWED_MAX; i++) {
+        const int index = skills->count + skills->borrowed;
+        const int row   = DataTable_FindRow(table, "Id", items[i].id);
+        if (row == DATA_TABLE_NOT_FOUND) {
+            continue;
+        }
+        Skills__LoadInfo(&skills->infos[index], table, row);
+        for (int k = 0; k < SKILL_REQUIRED_COUNT; k++) {
+            skills->infos[index].required[k] = NO_SKILL;
+        }
+        skills->levels[index]  = items[i].level;
+        skills->bonus[index]   = 0;
+        skills->charges[index] = items[i].charges;
+        skills->left           = items[i].id == left ? index : skills->left;
+        skills->right          = items[i].id == right ? index : skills->right;
+        skills->borrowed++;
+    }
 }
 
 void Skills_Store(const Skills *skills, HeroSave *hero) {
@@ -256,7 +304,8 @@ bool Skills_CanSelect(const Skills *skills, int index, bool right) {
         return true;
     }
     const SkillInfo *info = &skills->infos[index];
-    return skills->levels[index] > 0 && info->kind > SKILL_KIND_PASSIVE && (right || !info->right_only);
+    return skills->levels[index] > 0 && (!Skills_IsBorrowed(skills, index) || skills->charges[index] > 0) &&
+           info->kind > SKILL_KIND_PASSIVE && (right || !info->right_only);
 }
 
 bool Skills_IsActive(const Skills *skills, int index) {
@@ -528,11 +577,11 @@ int Skills_GetGuard(const SkillInfo *info, int level) {
 
 SkillBonuses Skills_GetBonuses(const Skills *skills, const ItemKind *weapon) {
     SkillBonuses result = {0};
-    for (int i = 0; i < skills->count; i++) {
+    for (int i = 0; i < Skills_GetTotal(skills); i++) {
         const SkillInfo *info = &skills->infos[i];
         if (skills->levels[i] > 0 && (info->kind == SKILL_KIND_PASSIVE || Skills_IsActive(skills, i)) &&
             Skills__IsMastered(info->id, weapon)) {
-            Skills__AddBonuses(&result, info, skills->levels[i]);
+            Skills__AddBonuses(&result, info, Skills_GetLevel(skills, i));
         }
     }
     return result;
@@ -540,7 +589,7 @@ SkillBonuses Skills_GetBonuses(const Skills *skills, const ItemKind *weapon) {
 
 void Skills_StartBuff(Skills *skills, int index) {
     const SkillInfo *info  = &skills->infos[index];
-    const int        level = skills->levels[index];
+    const int        level = Skills_GetLevel(skills, index);
     switch (info->id) {
     case SKILL_BONE_ARMOR:
     case SKILL_CYCLONE_ARMOR:
@@ -561,13 +610,13 @@ void Skills_StartBuff(Skills *skills, int index) {
 
 void Skills_Update(Skills *skills, int milliseconds) {
     skills->delay = skills->delay > milliseconds ? skills->delay - milliseconds : 0;
-    for (int i = 0; i < skills->count; i++) {
+    for (int i = 0; i < Skills_GetTotal(skills); i++) {
         skills->times[i] = skills->times[i] > milliseconds ? skills->times[i] - milliseconds : 0;
     }
 }
 
 double Skills_Absorb(Skills *skills, double damage) {
-    for (int i = 0; i < skills->count; i++) {
+    for (int i = 0; i < Skills_GetTotal(skills); i++) {
         const double taken  = damage < skills->absorb[i] ? damage : skills->absorb[i];
         skills->absorb[i]  -= taken;
         damage             -= taken;

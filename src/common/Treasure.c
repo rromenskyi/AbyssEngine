@@ -12,6 +12,10 @@
 // Our own numbers, chosen for the balance of this game
 #define QUALITY_UNIT      10000 // Chances are parts of this
 #define QUALITY_LEVEL_MAX 60
+#define UNIQUE_CHANCE     40
+#define UNIQUE_GAIN       3
+#define SET_CHANCE        50
+#define SET_GAIN          4
 #define RARE_CHANCE       150
 #define RARE_GAIN         10 // For each level of the monster
 #define MAGIC_CHANCE      1800
@@ -114,11 +118,19 @@ int Treasure_RollGold(int level, int multiplier, uint32_t *random) {
 ItemQuality Treasure_RollQuality(int monster_level, int magic_find, uint32_t *random) {
     const int level = monster_level < 1 ? 1 : (monster_level > QUALITY_LEVEL_MAX ? QUALITY_LEVEL_MAX : monster_level);
     const int luck  = 100 + (magic_find < 0 ? 0 : magic_find);
-    const int rare  = (RARE_CHANCE + (RARE_GAIN * level)) * luck / 100;
-    const int magic = (MAGIC_CHANCE + (MAGIC_GAIN * level)) * luck / 100;
-    const int value = (int)Combat_Random(random, QUALITY_UNIT);
-    if (value < rare) {
-        return ITEM_QUALITY_RARE;
+    const int chances[ITEM_QUALITY_COUNT] = {
+        [ITEM_QUALITY_UNIQUE] = UNIQUE_CHANCE + (UNIQUE_GAIN * level),
+        [ITEM_QUALITY_SET]    = SET_CHANCE + (SET_GAIN * level),
+        [ITEM_QUALITY_RARE]   = RARE_CHANCE + (RARE_GAIN * level),
+        [ITEM_QUALITY_MAGIC]  = MAGIC_CHANCE + (MAGIC_GAIN * level),
+    };
+    int value = (int)Combat_Random(random, QUALITY_UNIT);
+    for (int i = ITEM_QUALITY_UNIQUE; i > ITEM_QUALITY_NORMAL; i--) {
+        const int chance = chances[i] * luck / 100;
+        if (value < chance) {
+            return (ItemQuality)i;
+        }
+        value -= chance;
     }
-    return value < rare + magic ? ITEM_QUALITY_MAGIC : ITEM_QUALITY_NORMAL;
+    return ITEM_QUALITY_NORMAL;
 }

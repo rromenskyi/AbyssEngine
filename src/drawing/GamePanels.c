@@ -1,5 +1,6 @@
 #include "GamePanels.h"
 #include "../common/FileManager.h"
+#include "../common/GameText.h"
 #include "../common/Globals.h"
 #include "../common/HeroTable.h"
 #include "../common/Logging.h"
@@ -60,8 +61,15 @@
 #define EXPERIENCE_HEIGHT       3
 #define CHOICE_Y                498 // Of the row of skills to choose from
 #define CHOICE_COLUMNS          10
-#define HINT_LINES              20
+#define HINT_LINES              30
 #define LINE_HEIGHT             16
+#define BLOCK_MAX               75
+#define BLOW_WEAR               25 // One of so many blows costs the weapon a point of durability
+#define ARMOR_WEAR              10 // The same for the armor
+#define WEAR_WARNING            5
+#define REPAIR_PART             4 // Our own choice: a full repair costs this part of the value
+#define SOCKET_SIZE             28
+#define MAGIC_FILE_COUNT        9
 #define RESISTANCE_MAX          75
 #define TICKS_PER_SECOND        25
 #define PERCENT(value, percent) ((value) * (100 + (percent)) / 100)
@@ -89,6 +97,7 @@ enum PanelButton {
     BUTTON_SECOND_SET,
     BUTTON_FIRST_SHIELD,
     BUTTON_SECOND_SHIELD,
+    BUTTON_REPAIR,
     BUTTON_MINI_FIRST,
     BUTTON_MINI_CHARACTER = BUTTON_MINI_FIRST,
     BUTTON_MINI_INVENTORY,
@@ -123,6 +132,7 @@ static const ButtonInfo button_infos[BUTTON_COUNT] = {
     [BUTTON_SECOND_SET]      = {{452, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
     [BUTTON_FIRST_SHIELD]    = {{648, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
     [BUTTON_SECOND_SHIELD]   = {{683, 84, 30, 19},  "Swap Weapons (W)", 0,  false},
+    [BUTTON_REPAIR]          = {{300, 445, 32, 32}, "Repair",           18, false},
     [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32}, "Close",            0,  false},
     [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20}, "Character (C)",    0,  false},
     [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20}, "Inventory (I)",    2,  false},
@@ -235,6 +245,14 @@ struct GamePanels {
     int              guard;      // Percent of defense during an attack
     int              identifier; // The scroll or book that waits for an item, or NO_ITEM
     Label           *lines[HINT_LINES];
+    DataTable       *skill_table;
+    DataTable       *magic_files[MAGIC_FILE_COUNT];
+    MagicTables      magic;
+    HeroItem         set_bonus;                     // What the parts of sets add together
+    uint32_t         worn_state;                    // Changes with everything that is worn
+    bool             works[HERO_ITEMS_MAX];         // The items that are worn, not broken and not too heavy
+    Sprite          *other_icons[HERO_CLASS_COUNT]; // For skills of other classes
+    Sprite          *socket_sprite;
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -279,16 +297,6 @@ static void GamePanels__ShowMessage(GamePanels *panels, const char *text) {
     panels->message_time = MESSAGE_TIME;
 }
 
-static const ItemKind *GamePanels__GetWeapon(const GamePanels *panels) {
-    for (int i = 0; i < panels->inventory.count; i++) {
-        const InventoryItem *item = &panels->inventory.items[i];
-        if (item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->weapon) {
-            return item->kind;
-        }
-    }
-    return NULL;
-}
-
 static int GamePanels__GetProperty(const HeroItem *item, ItemStat stat) {
     for (int i = 0; !item->unidentified && i < item->property_count; i++) {
         if (item->properties[i].stat == stat) {
@@ -298,13 +306,63 @@ static int GamePanels__GetProperty(const HeroItem *item, ItemStat stat) {
     return 0;
 }
 
-int GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat) {
+// The value of a stat, with what it gains at each level of the hero
+static int GamePanels__SumProperties(const HeroItem *item, ItemStat stat, int level) {
     int result = 0;
-    for (int i = 0; i < panels->inventory.count; i++) {
-        const HeroItem *item  = &panels->inventory.items[i].saved;
-        result               += item->place == ITEM_PLACE_EQUIPMENT ? GamePanels__GetProperty(item, stat) : 0;
+    for (int i = 0; i < item->property_count; i++) {
+        const ItemProperty *property = &item->properties[i];
+        if (property->stat == stat) {
+            result += property->value;
+        } else if (ItemStat_GetPerLevel(property->stat) == stat) {
+            result += property->value * level / 8;
+        }
     }
     return result;
+}
+
+int GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat) {
+    const int level  = panels->hero.level;
+    int       result = GamePanels__SumProperties(&panels->set_bonus, stat, level);
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const HeroItem *item  = &panels->inventory.items[i].saved;
+        result               += panels->works[i] ? GamePanels__SumProperties(item, stat, level) : 0;
+    }
+    return result;
+}
+
+static bool GamePanels__IsBroken(const InventoryItem *item) {
+    const int max = ItemMagic_GetMaxDurability(item->kind, &item->saved);
+    return max > 0 && item->saved.wear >= max;
+}
+
+static int GamePanels__EaseRequirement(const HeroItem *item, int required) {
+    return SDL_max(required * (100 + GamePanels__GetProperty(item, ITEM_STAT_REQUIREMENTS)) / 100, 0);
+}
+
+// Returns whether the hero can use an item. An item does not help to fulfill its own requirements.
+static bool GamePanels__IsAllowed(const GamePanels *panels, int index) {
+    const InventoryItem *item  = &panels->inventory.items[index];
+    const HeroItem      *saved = &item->saved;
+    const int           *have  = panels->stats.attributes;
+    const int            level = panels->hero.level;
+    const int own_strength     = panels->works[index] ? GamePanels__SumProperties(saved, ITEM_STAT_STRENGTH, level) : 0;
+    const int own_dexterity = panels->works[index] ? GamePanels__SumProperties(saved, ITEM_STAT_DEXTERITY, level) : 0;
+    return (item->kind->hero_class == HERO_CLASS_COUNT || item->kind->hero_class == (int)panels->hero.hero_class) &&
+           level >= SDL_max(item->kind->required_level, saved->required_level) &&
+           have[HERO_ATTRIBUTE_STRENGTH] - own_strength >=
+               GamePanels__EaseRequirement(saved, item->kind->required_strength) &&
+           have[HERO_ATTRIBUTE_DEXTERITY] - own_dexterity >=
+               GamePanels__EaseRequirement(saved, item->kind->required_dexterity);
+}
+
+static const ItemKind *GamePanels__GetWeapon(const GamePanels *panels) {
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        if (panels->works[i] && item->kind->weapon) {
+            return item->kind;
+        }
+    }
+    return NULL;
 }
 
 SkillBonuses GamePanels_GetBonuses(const GamePanels *panels) {
@@ -313,9 +371,71 @@ SkillBonuses GamePanels_GetBonuses(const GamePanels *panels) {
     result.attack_speed  += GamePanels_GetItemStat(panels, ITEM_STAT_ATTACK_SPEED);
     result.walk_speed    += GamePanels_GetItemStat(panels, ITEM_STAT_WALK_SPEED);
     result.mana_recovery += GamePanels_GetItemStat(panels, ITEM_STAT_MANA_RECOVERY);
+    result.life          += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_PERCENT);
+    result.mana          += GamePanels_GetItemStat(panels, ITEM_STAT_MANA_PERCENT);
+    result.critical      += GamePanels_GetItemStat(panels, ITEM_STAT_DOUBLE_DAMAGE);
+    result.cast_speed    += GamePanels_GetItemStat(panels, ITEM_STAT_CAST_SPEED);
+    result.hit_recovery  += GamePanels_GetItemStat(panels, ITEM_STAT_HIT_RECOVERY);
     // The table counts in parts of 256 for each tick
     result.life_recovery += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_RECOVERY) * TICKS_PER_SECOND / 256.0;
     return result;
+}
+
+static int GamePanels__AddSkillLevels(const HeroItem *item, const SkillInfo *info) {
+    int result = 0;
+    for (int i = 0; i < item->property_count; i++) {
+        const ItemProperty *property = &item->properties[i];
+        const bool          fits     = property->stat == ITEM_STAT_ALL_SKILLS ||
+                          (property->stat == ITEM_STAT_CLASS_SKILLS && property->param == info->hero_class) ||
+                          (property->stat == ITEM_STAT_PAGE_SKILLS &&
+                           property->param == (info->hero_class * SKILL_PAGES) + info->page) ||
+                          (property->stat == ITEM_STAT_SKILL && property->param == info->id);
+        result += fits ? property->value : 0;
+    }
+    return result;
+}
+
+static int GamePanels__GetSkillBonus(const GamePanels *panels, const SkillInfo *info) {
+    int result = GamePanels__AddSkillLevels(&panels->set_bonus, info);
+    for (int i = 0; i < panels->inventory.count; i++) {
+        result += panels->works[i] ? GamePanels__AddSkillLevels(&panels->inventory.items[i].saved, info) : 0;
+    }
+    return result;
+}
+
+// Looking up sets and skills takes time, so it is only done when something changes
+static void GamePanels__UpdateWorn(GamePanels *panels) {
+    const HeroItem *worn[EQUIPMENT_SLOT_COUNT];
+    SkillCharges    charges[SKILL_BORROWED_MAX];
+    int             worn_count   = 0;
+    int             charge_count = 0;
+    uint32_t        state        = 5381 + (uint32_t)panels->inventory.count;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const HeroItem *item = &panels->inventory.items[i].saved;
+        if (!panels->works[i]) {
+            continue;
+        }
+        state = (state * 33) ^ ((uint32_t)i + ((uint32_t)item->origin << 8) + ((uint32_t)item->charge_skill << 16));
+        state = (state * 33) ^ (uint32_t)item->charges;
+        for (int k = 0; k < item->property_count; k++) {
+            state = (state * 33) ^ (uint32_t)(item->properties[k].stat + (item->properties[k].value * 128));
+        }
+        if (worn_count < EQUIPMENT_SLOT_COUNT) {
+            worn[worn_count++] = item;
+        }
+        if (item->charge_skill != 0 && charge_count < SKILL_BORROWED_MAX) {
+            charges[charge_count++] = (SkillCharges){item->charge_skill, item->charge_level, item->charges};
+        }
+    }
+    if (state == panels->worn_state) {
+        return;
+    }
+    panels->worn_state = state;
+    ItemMagic_GetSetBonus(&panels->magic, worn, worn_count, &panels->set_bonus);
+    Skills_SetBorrowed(&panels->skills, panels->skill_table, charges, charge_count);
+    for (int i = 0; i < panels->skills.count; i++) {
+        panels->skills.bonus[i] = GamePanels__GetSkillBonus(panels, &panels->skills.infos[i]);
+    }
 }
 
 // Has to be called after everything that changes the hero or the items that are worn
@@ -323,6 +443,12 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     static const ItemStat stats[HERO_ATTRIBUTE_COUNT] = {ITEM_STAT_STRENGTH, ITEM_STAT_DEXTERITY, ITEM_STAT_VITALITY,
                                                          ITEM_STAT_ENERGY};
     int                   added[HERO_ATTRIBUTE_COUNT];
+    for (int i = 0; i < HERO_ITEMS_MAX; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        panels->works[i]          = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
+                           !item->saved.unidentified && !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
+    }
+    GamePanels__UpdateWorn(panels);
     for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
         added[i] = panels->hero.attributes[i] + GamePanels_GetItemStat(panels, stats[i]);
     }
@@ -371,6 +497,52 @@ static void GamePanels__LoadItems(GamePanels *panels) {
         }
     }
 }
+
+static Sprite *GamePanels__LoadIcons(HeroClass hero_class, const char *palette_name) {
+    static const char *const letters[HERO_CLASS_COUNT] = {
+        [HERO_CLASS_AMAZON] = "Am",    [HERO_CLASS_ASSASSIN] = "As", [HERO_CLASS_NECROMANCER] = "Ne",
+        [HERO_CLASS_BARBARIAN] = "Ba", [HERO_CLASS_PALADIN] = "Pa",  [HERO_CLASS_SORCERESS] = "So",
+        [HERO_CLASS_DRUID] = "Dr"};
+    char path[64];
+    snprintf(path, sizeof(path), PANEL_CLASS_ICONS, letters[hero_class]);
+    return GamePanels__CreateSprite(path, palette_name);
+}
+
+static const Sprite *GamePanels__GetIcons(GamePanels *panels, int hero_class) {
+    if (hero_class == (int)panels->hero.hero_class || hero_class >= HERO_CLASS_COUNT) {
+        return panels->class_icons;
+    }
+    if (panels->other_icons[hero_class] == NULL) {
+        panels->other_icons[hero_class] = GamePanels__LoadIcons((HeroClass)hero_class, panels->palette_name);
+    }
+    return panels->other_icons[hero_class];
+}
+
+static void GamePanels__LoadMagic(GamePanels *panels) {
+    static const char *const paths[MAGIC_FILE_COUNT] = {TABLE_ITEM_TYPES,    TABLE_MAGIC_PREFIXES, TABLE_MAGIC_SUFFIXES,
+                                                        TABLE_RARE_PREFIXES, TABLE_RARE_SUFFIXES,  TABLE_UNIQUE_ITEMS,
+                                                        TABLE_SETS,          TABLE_GEMS,           TABLE_RUNEWORDS};
+    DataTable              **files                   = panels->magic_files;
+    for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
+        size_t   size;
+        uint8_t *data = FileManager_ReadFile(paths[i], &size);
+        files[i]      = DataTable_Parse((const char *)data, size);
+        FAIL_IF_NULL(files[i]);
+        free(data);
+    }
+    panels->magic = (MagicTables){
+        .types     = files[0],
+        .affixes   = {files[1], files[2]},
+        .names     = {files[3], files[4]},
+        .uniques   = files[5],
+        .sets      = files[6],
+        .gems      = files[7],
+        .runewords = files[8],
+        .translate = GameText_Get
+    };
+}
+
+const MagicTables *GamePanels_GetMagic(const GamePanels *panels) { return &panels->magic; }
 
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     GamePanels *result = calloc(1, sizeof(GamePanels));
@@ -433,15 +605,11 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         FAIL_IF_NULL(table);
         free(data);
         Skills_Load(&result->skills, table, hero);
-        DataTable_Destroy(&table);
-        static const char *const letters[HERO_CLASS_COUNT] = {
-            [HERO_CLASS_AMAZON] = "Am",    [HERO_CLASS_ASSASSIN] = "As", [HERO_CLASS_NECROMANCER] = "Ne",
-            [HERO_CLASS_BARBARIAN] = "Ba", [HERO_CLASS_PALADIN] = "Pa",  [HERO_CLASS_SORCERESS] = "So",
-            [HERO_CLASS_DRUID] = "Dr"};
-        char path[64];
-        snprintf(path, sizeof(path), PANEL_CLASS_ICONS, letters[hero->hero_class]);
-        result->class_icons = GamePanels__CreateSprite(path, palette_name);
-        result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
+        result->skill_table = table;
+        GamePanels__LoadMagic(result);
+        result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
+        result->class_icons   = GamePanels__LoadIcons(hero->hero_class, palette_name);
+        result->skill_panel   = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
     }
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
@@ -498,6 +666,16 @@ void GamePanels_Destroy(GamePanels **panels) {
         Label_Destroy(&old->lines[i]);
     }
     CharacterPanel_Destroy(&old->character_panel);
+    DataTable_Destroy(&old->skill_table);
+    for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
+        DataTable_Destroy(&old->magic_files[i]);
+    }
+    for (int i = 0; i < HERO_CLASS_COUNT; i++) {
+        if (old->other_icons[i] != NULL) {
+            Sprite_Destroy(&old->other_icons[i]);
+        }
+    }
+    Sprite_Destroy(&old->socket_sprite);
     Sprite_Destroy(&old->weapon_tabs);
     Sprite_Destroy(&old->point_buttons);
     Sprite_Destroy(&old->class_icons);
@@ -528,6 +706,8 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
         return panels->hero.attribute_points > 0;
     case BUTTON_NEW_SKILLS:
         return panels->hero.skill_points > 0;
+    case BUTTON_REPAIR:
+        return panels->left == LEFT_SHOP && panels->trader == TRADER_CHARSI;
     case BUTTON_FIRST_SET:
     case BUTTON_SECOND_SET:
     case BUTTON_FIRST_SHIELD:
@@ -682,7 +862,10 @@ const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
     if (panels->in_town && !info->in_town) {
         return "This skill cannot be used in the town";
     }
-    if (panels->mana < Skills_GetMana(info, panels->skills.levels[index])) {
+    if (Skills_IsBorrowed(&panels->skills, index)) {
+        return panels->skills.charges[index] > 0 ? NULL : "There are no charges left";
+    }
+    if (panels->mana < Skills_GetMana(info, Skills_GetLevel(&panels->skills, index))) {
         return "You do not have enough mana";
     }
     return info->delay > 0 && panels->skills.delay > 0 ? "" : NULL;
@@ -690,7 +873,15 @@ const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
 
 void GamePanels_PayForSkill(GamePanels *panels, int index) {
     const SkillInfo *info = &panels->skills.infos[index];
-    panels->mana          = SDL_max(panels->mana - Skills_GetMana(info, panels->skills.levels[index]), 0);
+    for (int i = 0; Skills_IsBorrowed(&panels->skills, index) && i < panels->inventory.count; i++) {
+        HeroItem *item = &panels->inventory.items[i].saved;
+        if (panels->works[i] && item->charge_skill == info->id && item->charges > 0) {
+            item->charges--;
+            panels->changed = true;
+            return;
+        }
+    }
+    panels->mana = SDL_max(panels->mana - Skills_GetMana(info, Skills_GetLevel(&panels->skills, index)), 0);
     if (info->delay > 0) {
         panels->skills.delay = info->delay;
     }
@@ -734,18 +925,20 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
                                .min_damage = 1, // With bare hands
                                .max_damage = 2};
     bool             armed  = false;
+    bool             shield = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
     }
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
-        if (item->saved.place != ITEM_PLACE_EQUIPMENT) {
+        if (!panels->works[i]) {
             continue;
         }
         result.defense +=
-            (item->kind->defense * (100 + GamePanels__GetProperty(&item->saved, ITEM_STAT_DEFENSE_PERCENT)) / 100) +
-            GamePanels__GetProperty(&item->saved, ITEM_STAT_DEFENSE);
+            (item->kind->defense * (100 + GamePanels__GetProperty(&item->saved, ITEM_STAT_DEFENSE_PERCENT)) / 100);
+        shield       |= item->kind->component == BODY_PART_SHIELD;
+        result.block += item->kind->block;
         // A bow without arrows is no better than bare hands
         if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
             // TODO: Thrown weapons should hit from a distance
@@ -756,6 +949,11 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
             result.max_damage = item->kind->max_damage * percent / 100;
         }
     }
+    // Without a shield nothing is blocked
+    result.block =
+        shield ? SDL_min(result.block + stats->block + GamePanels_GetItemStat(panels, ITEM_STAT_BLOCK), BLOCK_MAX) : 0;
+    result.defense             += GamePanels_GetItemStat(panels, ITEM_STAT_DEFENSE);
+    result.thorns               = GamePanels_GetItemStat(panels, ITEM_STAT_THORNS);
     result.attack_rating       += GamePanels_GetItemStat(panels, ITEM_STAT_ATTACK);
     result.min_damage          += GamePanels_GetItemStat(panels, ITEM_STAT_MIN_DAMAGE);
     result.max_damage          += GamePanels_GetItemStat(panels, ITEM_STAT_MAX_DAMAGE);
@@ -830,13 +1028,91 @@ bool GamePanels_TakePortal(GamePanels *panels) {
     return result;
 }
 
+// Things that are worn out do nothing until they are repaired
+static void GamePanels__WearOut(GamePanels *panels, int index) {
+    InventoryItem *item = &panels->inventory.items[index];
+    const int      max  = ItemMagic_GetMaxDurability(item->kind, &item->saved);
+    char           text[96];
+    if (max == 0 || item->saved.wear >= max) {
+        return;
+    }
+    item->saved.wear++;
+    panels->changed = true;
+    if (item->saved.wear == max) {
+        snprintf(text, sizeof(text), "%s is broken", item->kind->name);
+        GamePanels__ShowMessage(panels, text);
+    } else if (max - item->saved.wear == WEAR_WARNING) {
+        snprintf(text, sizeof(text), "%s will break soon", item->kind->name);
+        GamePanels__ShowMessage(panels, text);
+    }
+}
+
+void GamePanels_WearWeapon(GamePanels *panels) {
+    for (int i = 0; i < panels->inventory.count; i++) {
+        if (panels->works[i] && panels->inventory.items[i].kind->weapon &&
+            Combat_Random(&panels->random, BLOW_WEAR) == 0) {
+            GamePanels__WearOut(panels, i);
+        }
+    }
+}
+
+void GamePanels_WearArmor(GamePanels *panels) {
+    int      index = NO_ITEM;
+    uint32_t count = 0;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        if (panels->works[i] && panels->inventory.items[i].kind->defense > 0 &&
+            Combat_Random(&panels->random, ++count) == 0) {
+            index = i;
+        }
+    }
+    if (index != NO_ITEM && Combat_Random(&panels->random, ARMOR_WEAR) == 0) {
+        GamePanels__WearOut(panels, index);
+    }
+}
+
+// Of everything that is worn, with the second set
+static int GamePanels__GetRepairCost(const GamePanels *panels) {
+    int result = 0;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        const int            max  = ItemMagic_GetMaxDurability(item->kind, &item->saved);
+        if (max > 0 && item->saved.wear > 0 &&
+            (item->saved.place == ITEM_PLACE_EQUIPMENT || item->saved.place == ITEM_PLACE_SECOND_SET)) {
+            result += SDL_max(item->kind->cost * SDL_min(item->saved.wear, max) / max / REPAIR_PART, 1);
+        }
+    }
+    return result;
+}
+
+static void GamePanels__Repair(GamePanels *panels) {
+    const int cost = GamePanels__GetRepairCost(panels);
+    if (cost == 0) {
+        GamePanels__ShowMessage(panels, "Nothing has to be repaired");
+        return;
+    }
+    if (cost > panels->hero.gold) {
+        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        return;
+    }
+    for (int i = 0; i < panels->inventory.count; i++) {
+        HeroItem *item = &panels->inventory.items[i].saved;
+        if (item->place == ITEM_PLACE_EQUIPMENT || item->place == ITEM_PLACE_SECOND_SET) {
+            item->wear = 0;
+        }
+    }
+    panels->hero.gold -= cost;
+    panels->changed    = true;
+    GamePanels__ShowMessage(panels, "Everything is repaired");
+}
+
 static int GamePanels__GetResistance(const GamePanels *panels, ItemStat stat) {
     return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES),
                    RESISTANCE_MAX);
 }
 
 int GamePanels_ReduceBlow(const GamePanels *panels, int damage) {
-    return SDL_max(damage - GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_REDUCTION), 0);
+    const int part = SDL_min(GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_REDUCTION_PERCENT), RESISTANCE_MAX);
+    return SDL_max((damage * (100 - part) / 100) - GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_REDUCTION), 0);
 }
 
 int GamePanels_ReduceFire(const GamePanels *panels, int damage) {
@@ -855,6 +1131,11 @@ void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit) {
         hit->min[stats[i][0]] += min;
         hit->max[stats[i][0]] += SDL_max(GamePanels_GetItemStat(panels, (ItemStat)stats[i][2]), min);
     }
+    hit->undead_damage = GamePanels_GetItemStat(panels, ITEM_STAT_UNDEAD_DAMAGE);
+    hit->undead_attack = GamePanels_GetItemStat(panels, ITEM_STAT_UNDEAD_ATTACK);
+    if (GamePanels_GetItemStat(panels, ITEM_STAT_KNOCKBACK) > 0) {
+        hit->push = SDL_max(hit->push, 1);
+    }
     hit->chill = SDL_max(hit->chill, GamePanels_GetItemStat(panels, ITEM_STAT_COLD_TIME) * 1000 / TICKS_PER_SECOND);
 }
 
@@ -872,6 +1153,8 @@ bool GamePanels_TakeMap(GamePanels *panels) {
 }
 
 void GamePanels_TakeDamage(GamePanels *panels, int damage) {
+    panels->mana = SDL_min(panels->mana + (damage * GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_TO_MANA) / 100.0),
+                           GamePanels__GetMaxMana(panels));
     panels->life = SDL_max(panels->life - Skills_Absorb(&panels->skills, damage), 0);
     if (GamePanels_IsDead(panels)) {
         panels->life    = 0;
@@ -952,7 +1235,7 @@ const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item) {
 
 // Our own choice. Traders do not pay for what they cannot see.
 static int GamePanels__GetOffer(const GamePanels *panels, const InventoryItem *item) {
-    static const int factors[ITEM_QUALITY_COUNT] = {1, 3, 6};
+    static const int factors[ITEM_QUALITY_COUNT] = {1, 3, 6, 8, 10};
     const Shop      *shop                        = &panels->shops[panels->trader];
     const int        factor                      = item->saved.unidentified ? 1 : factors[item->saved.quality];
     return SDL_min(Shop_GetOffer(shop, item->kind, item->saved.quantity) * factor, shop->rates.max_buy);
@@ -1028,16 +1311,38 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
     return true;
 }
 
-static bool GamePanels__IsKnown(GamePanels *panels, int index) {
+static bool GamePanels__CanWear(GamePanels *panels, int index) {
     if (panels->inventory.items[index].saved.unidentified) {
         GamePanels__ShowMessage(panels, "Identify it with a scroll first");
+        return false;
+    }
+    if (!GamePanels__IsAllowed(panels, index)) {
+        GamePanels__ShowMessage(panels, "You cannot use this yet");
         return false;
     }
     return true;
 }
 
+// Returns false if the item in the hand does not belong into a socket of the other one
+static bool GamePanels__FillSocket(GamePanels *panels, int held, int index) {
+    if (index == NO_ITEM || !panels->inventory.items[held].kind->socketable) {
+        return false;
+    }
+    InventoryItem       *item = &panels->inventory.items[index];
+    const InventoryItem *gem  = &panels->inventory.items[held];
+    if (!ItemMagic_Insert(&panels->magic, item->kind, &item->saved, gem->kind, &gem->saved)) {
+        return false;
+    }
+    if (item->saved.quality == ITEM_QUALITY_NORMAL && item->saved.title[0] != '\0') {
+        GamePanels__ShowMessage(panels, item->saved.title); // A runeword
+    }
+    Inventory_Remove(&panels->inventory, held);
+    panels->changed = true;
+    return true;
+}
+
 static void GamePanels__Equip(GamePanels *panels, int index) {
-    if (!GamePanels__IsKnown(panels, index)) {
+    if (!GamePanels__CanWear(panels, index)) {
         return;
     }
     const ItemKind *kind     = panels->inventory.items[index].kind;
@@ -1092,7 +1397,7 @@ static const char *GamePanels__GetObstacle(const ItemKind *kind) {
             return obstacles[i].text;
         }
     }
-    return NULL;
+    return kind->socketable ? "Put it into an item with an empty socket" : NULL;
 }
 
 static bool GamePanels__IsIdentifier(const ItemKind *kind) {
@@ -1275,7 +1580,9 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
         return;
     } else if (held == NO_ITEM) {
         panels->changed |= Inventory_PickUp(&panels->inventory, index);
-    } else if (spot.place != ITEM_PLACE_EQUIPMENT || GamePanels__IsKnown(panels, held)) {
+    } else if (GamePanels__FillSocket(panels, held, index)) {
+        return;
+    } else if (spot.place != ITEM_PLACE_EQUIPMENT || GamePanels__CanWear(panels, held)) {
         panels->changed |= Inventory_PutDown(&panels->inventory, spot.place, spot.x, spot.y);
     }
 }
@@ -1335,6 +1642,9 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
     case BUTTON_MINI_CHARACTER:
         GamePanels__ToggleLeft(panels, LEFT_CHARACTER);
         break;
+    case BUTTON_REPAIR:
+        GamePanels__Repair(panels);
+        break;
     case BUTTON_FIRST_SET:
     case BUTTON_FIRST_SHIELD:
     case BUTTON_SECOND_SET:
@@ -1363,9 +1673,9 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
 }
 
 // Lists the skills for a mouse button, the normal attack comes first. Returns their number.
-static int GamePanels__ListChoices(const GamePanels *panels, int choices[HERO_SKILL_COUNT + 1]) {
+static int GamePanels__ListChoices(const GamePanels *panels, int choices[SKILL_SLOT_COUNT + 1]) {
     int count = 0;
-    for (int i = NO_SKILL; i < panels->skills.count; i++) {
+    for (int i = NO_SKILL; i < Skills_GetTotal(&panels->skills); i++) {
         if (Skills_CanSelect(&panels->skills, i, panels->choosing == BUTTON_RIGHT_SKILL)) {
             choices[count++] = i;
         }
@@ -1384,7 +1694,7 @@ static SDL_Rect GamePanels__GetChoiceArea(const GamePanels *panels, int position
 
 // Returns false if there is no choice below the mouse
 static bool GamePanels__FindChoice(const GamePanels *panels, int x, int y, int *index, SDL_Rect *area) {
-    int choices[HERO_SKILL_COUNT + 1];
+    int choices[SKILL_SLOT_COUNT + 1];
     if (panels->choosing == BUTTON_NONE) {
         return false;
     }
@@ -1581,7 +1891,7 @@ static void GamePanels__DrawGlobe(const GamePanels *panels, int frame, int x, do
     }
 }
 
-static void GamePanels__DrawSkill(const GamePanels *panels, int index, int x, int y) {
+static void GamePanels__DrawSkill(GamePanels *panels, int index, int x, int y) {
     if (index == NO_SKILL) {
         GamePanels__DrawFrame(panels->skill_sprite, FRAME_ATTACK, x, y);
         return;
@@ -1589,13 +1899,14 @@ static void GamePanels__DrawSkill(const GamePanels *panels, int index, int x, in
     // Skills that cannot be used now are dark
     const char   *obstacle = GamePanels_GetSkillObstacle(panels, index);
     const uint8_t shade    = obstacle == NULL ? 0xFF : 0x60;
-    Sprite_SetColorMod(panels->class_icons, shade, shade, shade);
-    GamePanels__DrawFrame(panels->class_icons, panels->skills.infos[index].icon, x, y);
-    Sprite_SetColorMod(panels->class_icons, 0xFF, 0xFF, 0xFF);
+    const Sprite *icons    = GamePanels__GetIcons(panels, panels->skills.infos[index].hero_class);
+    Sprite_SetColorMod(icons, shade, shade, shade);
+    GamePanels__DrawFrame(icons, panels->skills.infos[index].icon, x, y);
+    Sprite_SetColorMod(icons, 0xFF, 0xFF, 0xFF);
 }
 
 static void GamePanels__DrawChoices(GamePanels *panels) {
-    int choices[HERO_SKILL_COUNT + 1];
+    int choices[SKILL_SLOT_COUNT + 1];
     if (panels->choosing == BUTTON_NONE) {
         return;
     }
@@ -1626,7 +1937,7 @@ static double GamePanels__GetProgress(const GamePanels *panels) {
     return SDL_clamp((double)(hero->experience - first) / (double)(next - first), 0, 1);
 }
 
-static void GamePanels__DrawControl(const GamePanels *panels, enum PanelButton pressed) {
+static void GamePanels__DrawControl(GamePanels *panels, enum PanelButton pressed) {
     static const int positions[] = {0, 165, 293, 421, 549, 683};
     for (int i = 0; i < 6; i++) {
         int width;
@@ -1725,7 +2036,7 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
     }
     const SkillInfo   *info    = &panels->skills.infos[index];
     const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
-    const Hit          hit     = Skills_GetHit(info, panels->skills.levels[index], &hero, &bonuses);
+    const Hit          hit     = Skills_GetHit(info, Skills_GetLevel(&panels->skills, index), &hero, &bonuses);
     snprintf(result.skill, sizeof(result.skill), "%s", SkillPanel_GetName(info));
     result.min           = hit.weapon ? hit.fighter.min_damage : 0;
     result.max           = hit.weapon ? hit.fighter.max_damage : 0;
@@ -1774,6 +2085,11 @@ static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton press
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_CHARACTER, pressed);
     } else if (panels->left == LEFT_SHOP) {
         GamePanels__DrawShop(panels);
+        if (GamePanels__IsButtonVisible(panels, BUTTON_REPAIR)) {
+            const ButtonInfo *repair = &button_infos[BUTTON_REPAIR];
+            GamePanels__DrawFrame(panels->button_sprite, repair->frame + (pressed == BUTTON_REPAIR), repair->bounds.x,
+                                  repair->bounds.y);
+        }
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_STASH, pressed);
     } else if (panels->left == LEFT_STASH) {
         Sprite_DrawMulti(panels->stash_sprite, 0, STASH_X, PANEL_Y, 2, 2);
@@ -1811,6 +2127,30 @@ static void GamePanels__DrawRightPanel(GamePanels *panels, enum PanelButton pres
     GamePanels__DrawFrame(panels->button_sprite, FRAME_CLOSE + (pressed == close), area.x, area.y);
 }
 
+// Sockets are shown while the mouse is over the item, or while there is something for them in the hand
+static void GamePanels__DrawSockets(GamePanels *panels, const InventoryItem *item, const SDL_Rect *area) {
+    const int held = Inventory_FindHeld(&panels->inventory);
+    int       x;
+    int       y;
+    InputManager_GetMousePosition(&x, &y);
+    if (!GamePanels__Contains(area, x, y) && (held == NO_ITEM || !panels->inventory.items[held].kind->socketable)) {
+        return;
+    }
+    const int count   = item->saved.socket_count;
+    const int columns = item->kind->width > 1 && count > item->kind->height ? 2 : 1;
+    const int rows    = (count + columns - 1) / columns;
+    for (int i = 0; i < count; i++) {
+        const int center_x = area->x + (area->w * (((i % columns) * 2) + 1) / (columns * 2));
+        const int center_y = area->y + (area->h * (((i / columns) * 2) + 1) / (rows * 2));
+        GamePanels__DrawFrame(panels->socket_sprite, 0, center_x - (SOCKET_SIZE / 2), center_y - (SOCKET_SIZE / 2));
+        const ItemKind *gem =
+            i < item->saved.gem_count ? ItemTable_Find(panels->item_table, item->saved.gems[i]) : NULL;
+        if (gem != NULL) {
+            GamePanels__DrawItem(panels, gem, center_x, center_y);
+        }
+    }
+}
+
 static void GamePanels__DrawItems(GamePanels *panels) {
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
@@ -1822,10 +2162,14 @@ static void GamePanels__DrawItems(GamePanels *panels) {
         }
         const SDL_Rect area = GamePanels__GetArea(panels, &spot, item->kind->width, item->kind->height);
         if (spot.place != ITEM_PLACE_BELT) {
-            const bool unknown = item->saved.unidentified;
+            const bool unknown = item->saved.unidentified || (item->saved.place == ITEM_PLACE_EQUIPMENT &&
+                                                              !panels->works[i] && !item->kind->quiver);
             GamePanels__Fill(&area, unknown ? 0xA0 : 0x20, 0x20, unknown ? 0x20 : 0x80, 0x40);
         }
         GamePanels__DrawItem(panels, item->kind, area.x + (area.w / 2), area.y + (area.h / 2));
+        if (item->saved.socket_count > 0 && spot.place != ITEM_PLACE_BELT) {
+            GamePanels__DrawSockets(panels, item, &area);
+        }
     }
 }
 
@@ -1850,8 +2194,13 @@ static void GamePanels__DrawSkillHint(GamePanels *panels, const SDL_Rect *area, 
     char text[96] = "Attack";
     if (index != NO_SKILL) {
         const SkillInfo *info = &panels->skills.infos[index];
+        if (Skills_IsBorrowed(&panels->skills, index)) {
+            snprintf(text, sizeof(text), "%s, charges: %d", SkillPanel_GetName(info), panels->skills.charges[index]);
+            GamePanels__DrawHint(panels, area, text, help);
+            return;
+        }
         snprintf(text, sizeof(text), "%s, mana: %.1f", SkillPanel_GetName(info),
-                 Skills_GetMana(info, panels->skills.levels[index]));
+                 Skills_GetMana(info, Skills_GetLevel(&panels->skills, index)));
     }
     GamePanels__DrawHint(panels, area, text, help);
 }
@@ -1874,9 +2223,13 @@ SDL_Color GamePanels_GetColor(const HeroItem *item) {
     static const SDL_Color colors[ITEM_QUALITY_COUNT] = {
         {0xFF, 0xFF, 0xFF, 0xFF},
         {0x78, 0x78, 0xFF, 0xFF},
-        {0xFF, 0xFF, 0x60, 0xFF}
+        {0xFF, 0xFF, 0x60, 0xFF},
+        {0x30, 0xE0, 0x30, 0xFF},
+        {0xC8, 0xB0, 0x78, 0xFF}
     };
-    return colors[item->quality];
+    // Runewords look like unique items
+    const bool runeword = item->quality == ITEM_QUALITY_NORMAL && item->title[0] != '\0';
+    return colors[runeword ? ITEM_QUALITY_UNIQUE : item->quality];
 }
 
 static void GamePanels__AddLine(GamePanels *panels, int *count, SDL_Color color, const char *text) {
@@ -1885,6 +2238,65 @@ static void GamePanels__AddLine(GamePanels *panels, int *count, SDL_Color color,
         Label_SetText(label, text);
         Label_SetColor(label, color.r, color.g, color.b, color.a);
     }
+}
+
+// Requirements that are not fulfilled are red
+static void GamePanels__AddRequirement(GamePanels *panels, int *count, const char *name, int required, int have) {
+    const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
+    const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
+    char            text[64];
+    if (required > 0) {
+        snprintf(text, sizeof(text), "%s %d", name, required);
+        GamePanels__AddLine(panels, count, have >= required ? white : red, text);
+    }
+}
+
+static void GamePanels__AddRequirements(GamePanels *panels, int *count, const InventoryItem *item) {
+    const ItemKind *kind  = item->kind;
+    const HeroItem *saved = &item->saved;
+    const int       max   = ItemMagic_GetMaxDurability(kind, saved);
+    const int      *have  = panels->stats.attributes;
+    const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
+    const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
+    char            text[64];
+    if (kind->component == BODY_PART_SHIELD) {
+        snprintf(text, sizeof(text), "Chance to Block: %d%%", SDL_min(kind->block + panels->stats.block, BLOCK_MAX));
+        GamePanels__AddLine(panels, count, white, text);
+    }
+    if (max > 0) {
+        snprintf(text, sizeof(text), "Durability: %d of %d", SDL_max(max - saved->wear, 0), max);
+        GamePanels__AddLine(panels, count, saved->wear >= max ? red : white, text);
+    }
+    if (kind->hero_class != HERO_CLASS_COUNT) {
+        snprintf(text, sizeof(text), "(%s Only)", HeroClass_GetName((HeroClass)kind->hero_class));
+        GamePanels__AddLine(panels, count, kind->hero_class == (int)panels->hero.hero_class ? white : red, text);
+    }
+    GamePanels__AddRequirement(panels, count,
+                               "Required Strength:", GamePanels__EaseRequirement(saved, kind->required_strength),
+                               have[HERO_ATTRIBUTE_STRENGTH]);
+    GamePanels__AddRequirement(panels, count,
+                               "Required Dexterity:", GamePanels__EaseRequirement(saved, kind->required_dexterity),
+                               have[HERO_ATTRIBUTE_DEXTERITY]);
+    const int level = SDL_max(kind->required_level, saved->unidentified ? 0 : saved->required_level);
+    GamePanels__AddRequirement(panels, count, "Required Level:", level > 1 ? level : 0, panels->hero.level);
+}
+
+static int GamePanels__FindCharged(const GamePanels *panels, int id) {
+    for (int i = panels->skills.count; i < Skills_GetTotal(&panels->skills); i++) {
+        if (panels->skills.infos[i].id == id) {
+            return i;
+        }
+    }
+    return NO_SKILL;
+}
+
+// The skill is only loaded while the item is worn, so look up its name
+static void GamePanels__DescribeCharges(const GamePanels *panels, const HeroItem *item, char *text, size_t size) {
+    SkillInfo info = {.id = item->charge_skill};
+    snprintf(info.name, sizeof(info.name), "%s",
+             DataTable_GetString(panels->skill_table, DataTable_FindRow(panels->skill_table, "Id", info.id), "skill"));
+    snprintf(text, size, "Level %d %s (%d/%d Charges)", item->charge_level, SkillPanel_GetName(&info), item->charges,
+             item->max_charges);
 }
 
 // Everything about an item, and what a click does with it
@@ -1896,11 +2308,11 @@ static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, c
     const SDL_Color gray  = {0xA0, 0xA0, 0xA0, 0xFF};
     const ItemKind *kind  = item->kind;
     const HeroItem *saved = &item->saved;
-    const bool      known = saved->quality != ITEM_QUALITY_NORMAL && !saved->unidentified;
+    const bool      known = !saved->unidentified && saved->title[0] != '\0';
     char            text[96];
     int             count = 0;
     GamePanels__AddLine(panels, &count, GamePanels_GetColor(saved), known ? saved->title : kind->name);
-    if (known && saved->quality == ITEM_QUALITY_RARE) {
+    if (known && saved->quality != ITEM_QUALITY_MAGIC) {
         GamePanels__AddLine(panels, &count, GamePanels_GetColor(saved), kind->name);
     }
     if (kind->weapon) {
@@ -1916,9 +2328,29 @@ static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, c
                  (kind->defense * percent / 100) + GamePanels__GetProperty(saved, ITEM_STAT_DEFENSE));
         GamePanels__AddLine(panels, &count, white, text);
     }
-    for (int i = 0; known && i < saved->property_count; i++) {
+    GamePanels__AddRequirements(panels, &count, item);
+    for (int i = 0; !saved->unidentified && i < saved->property_count; i++) {
         ItemProperty_Describe(&saved->properties[i], text, sizeof(text));
         GamePanels__AddLine(panels, &count, blue, text);
+    }
+    if (!saved->unidentified && saved->charge_skill != 0) {
+        const int index = GamePanels__FindCharged(panels, saved->charge_skill);
+        snprintf(text, sizeof(text), "Level %d %s (%d/%d Charges)", saved->charge_level,
+                 index == NO_SKILL ? "Skill" : SkillPanel_GetName(&panels->skills.infos[index]), saved->charges,
+                 saved->max_charges);
+        if (index == NO_SKILL) {
+            GamePanels__DescribeCharges(panels, saved, text, sizeof(text));
+        }
+        GamePanels__AddLine(panels, &count, blue, text);
+    }
+    if (saved->socket_count > 0) {
+        snprintf(text, sizeof(text), "Socketed (%d)%s", saved->socket_count,
+                 saved->gem_count < saved->socket_count ? ", some are empty" : "");
+        GamePanels__AddLine(panels, &count, blue, text);
+    }
+    if (known && saved->quality == ITEM_QUALITY_SET) {
+        snprintf(text, sizeof(text), "Part of: %s", ItemMagic_GetSetName(&panels->magic, saved));
+        GamePanels__AddLine(panels, &count, GamePanels_GetColor(saved), text);
     }
     GamePanels__AddLine(panels, &count, red, saved->unidentified ? "Unidentified" : "");
     GamePanels__AddLine(panels, &count, gray, help);
@@ -1956,6 +2388,9 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         GamePanels__DrawSkillHint(panels, &button_infos[button].bounds,
                                   button == BUTTON_LEFT_SKILL ? panels->skills.left : panels->skills.right,
                                   "Click: choose another skill");
+    } else if (button == BUTTON_REPAIR) {
+        snprintf(text, sizeof(text), "Repair everything: %d gold", GamePanels__GetRepairCost(panels));
+        GamePanels__DrawHint(panels, &button_infos[button].bounds, text, "");
     } else if (button != BUTTON_NONE) {
         const SDL_Rect area = GamePanels__GetButtonArea(panels, button);
         GamePanels__DrawHint(panels, &area, button_infos[button].name, "");
@@ -2000,7 +2435,8 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         } else {
             snprintf(text, sizeof(text), "Price: %d", cost);
         }
-        GamePanels__DrawHint(panels, &area, ware->kind->name, text);
+        const InventoryItem item = {ware->kind, {.quantity = ware->quantity}};
+        GamePanels__DrawItemHint(panels, &area, &item, text);
     } else if (GamePanels__FindSpot(panels, x, y, &spot)) {
         const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
         if (index == NO_ITEM) {
