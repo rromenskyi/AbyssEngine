@@ -1,4 +1,5 @@
 #include "Population.h"
+#include "../common/Chests.h"
 #include "../common/FileManager.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
@@ -11,7 +12,8 @@
 #define MIN_PAUSE      2000 // Milliseconds
 #define PAUSE_RANGE    5000
 #define STASH_TABLE_ID 267
-#define WANDER_RADIUS  4 // Subtiles
+#define WANDER_RADIUS  4  // Subtiles
+#define WARP_DISTANCE  10 // No chests closer to the way to another level
 
 typedef struct CharacterKind {
     int         act;
@@ -27,8 +29,7 @@ typedef struct ObjectKind {
     int         table_id; // In the object table
     int         mode;
     bool        flat;
-    bool        openable; // Clicking it cycles between neutral and opened
-    const char *name;     // Shown to the player, NULL if it cannot be used
+    const char *name; // Shown to the player, NULL if it cannot be used
 } ObjectKind;
 
 // TODO: Read the names from the string tables of the game
@@ -52,20 +53,16 @@ static const ObjectKind object_kinds[] = {
     {1, 2,   39,             OBJECT_MODE_OPENED,  false, NULL   }, // Bonfire
     {1, 3,   35,             OBJECT_MODE_NEUTRAL, false, NULL   }, // Banners
     {1, 4,   36,             OBJECT_MODE_NEUTRAL, false, NULL   }, //
-    {1, 52,  119,            OBJECT_MODE_OPENED,  false, NULL   }, // Waypoint
+    {1, 52,  119,            OBJECT_MODE_OPENED,  true,  NULL   }, // Waypoint
     {1, 102, STASH_TABLE_ID, OBJECT_MODE_NEUTRAL, false, "Stash"}, // Stash
-    {1, 6,   8,              OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
-    {1, 7,   9,              OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
-    {1, 8,   10,             OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
-    {1, 9,   11,             OBJECT_MODE_OPENED,  true,  "Chest"}, // Chest
-    /* Chests: object IDs and Objects.txt rows must match the MPQ files.
-       The table row "Id" in Objects.txt must match object_kinds[].table_id. */
 };
 
 typedef struct Entity {
     const void      *kind; // Entities of the same kind share their images
     const char      *name;
     Character       *character;
+    Character       *opening; // Replace the character of a chest that is opened, NULL if there are no images
+    Character       *open;
     Walker           walker;
     PathPoint        home;
     const DS1Object *source;
@@ -75,8 +72,7 @@ typedef struct Entity {
     int              offset_y;
     bool             flat;
     bool             stash;
-    bool             openable;
-    bool             opened;
+    bool             chest;
 } Entity;
 
 struct Population {
@@ -84,6 +80,7 @@ struct Population {
     Entity         *entities;
     size_t          count;
     uint32_t        random;
+    int             level; // Of the area, decides what is in the chests
 };
 
 static uint32_t Population__Random(Population *population, uint32_t limit) {
@@ -142,6 +139,21 @@ static int Population__GetModeInt(const DataTable *table, int row, const char *c
     return DataTable_GetInt(table, row, name);
 }
 
+static Character *Population__LoadObject(const DataTable *objects, int row, int mode, const char *palette_name) {
+    const int frames = Population__GetModeInt(objects, row, "FrameCnt", mode);
+    const int speed  = Population__GetModeInt(objects, row, "FrameDelta", mode);
+    return Character_CreateObject(DataTable_GetString(objects, row, "Token"), object_mode_tokens[mode],
+                                  (uint32_t)SDL_max(frames, 0), (uint32_t)SDL_max(speed, 0), palette_name);
+}
+
+static void Population__BlockObject(const DataTable *objects, int row, int mode, PathPoint cell, LevelMap *map) {
+    if (Population__GetModeInt(objects, row, "HasCollision", mode) != 0) {
+        const int width  = SDL_clamp(DataTable_GetInt(objects, row, "SizeX"), 0, 32);
+        const int height = SDL_clamp(DataTable_GetInt(objects, row, "SizeY"), 0, 32);
+        LevelMap_Block(map, cell.x - (width / 2), cell.y - (height / 2), width, height);
+    }
+}
+
 static bool Population__CreateObject(Population *population, Entity *entity, const DataTable *objects, LevelMap *map,
                                      const char *palette_name) {
     const ObjectKind *kind = NULL;
@@ -161,26 +173,16 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
-    entity->openable  = kind->openable;
-    entity->opened    = false;
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
     entity->character = Population__FindImages(population, kind);
     if (entity->character == NULL) {
-        const int frames = Population__GetModeInt(objects, row, "FrameCnt", kind->mode);
-        const int speed  = Population__GetModeInt(objects, row, "FrameDelta", kind->mode);
-        entity->character =
-            Character_CreateObject(DataTable_GetString(objects, row, "Token"), object_mode_tokens[kind->mode],
-                                   (uint32_t)SDL_max(frames, 0), (uint32_t)SDL_max(speed, 0), palette_name);
+        entity->character = Population__LoadObject(objects, row, kind->mode, palette_name);
     }
     if (entity->character == NULL) {
         return false;
     }
-    if (Population__GetModeInt(objects, row, "HasCollision", kind->mode) != 0) {
-        const int width  = SDL_clamp(DataTable_GetInt(objects, row, "SizeX"), 0, 32);
-        const int height = SDL_clamp(DataTable_GetInt(objects, row, "SizeY"), 0, 32);
-        LevelMap_Block(map, entity->home.x - (width / 2), entity->home.y - (height / 2), width, height);
-    }
+    Population__BlockObject(objects, row, kind->mode, entity->home, map);
     return true;
 }
 
@@ -226,17 +228,82 @@ Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t 
     return result;
 }
 
+static bool Population__CreateChest(Population *population, const ChestPlace *place, const DataTable *objects,
+                                    LevelMap *map, const char *palette_name) {
+    const int row    = DataTable_FindRow(objects, "Id", place->table_id);
+    Entity    entity = {.name = "Chest", .home = place->cell, .chest = true};
+    entity.character = Population__LoadObject(objects, row, OBJECT_MODE_NEUTRAL, palette_name);
+    if (entity.character == NULL) {
+        LOG_WARN("Chest %d has no images", place->table_id);
+        return false;
+    }
+    entity.opening  = Population__LoadObject(objects, row, OBJECT_MODE_OPERATING, palette_name);
+    entity.open     = Population__LoadObject(objects, row, OBJECT_MODE_OPENED, palette_name);
+    entity.offset_x = DataTable_GetInt(objects, row, "Xoffset");
+    entity.offset_y = DataTable_GetInt(objects, row, "Yoffset");
+    Walker_Place(&entity.walker, entity.home);
+    Population__BlockObject(objects, row, OBJECT_MODE_NEUTRAL, entity.home, map);
+    population->entities[population->count++] = entity;
+    return true;
+}
+
+void Population_AddChests(Population *population, LevelMap *map, int level_id, PathPoint start,
+                          const char *palette_name, uint32_t seed) {
+    const PathGrid  grid    = LevelMap_GetCollision(map);
+    const PathPoint warp    = LevelMap_GetWarp(map);
+    bool           *allowed = PathFinder_FindReachable(&grid, start);
+    FAIL_IF_NULL(allowed);
+    for (int y = 0; y < grid.height; y++) {
+        for (int x = 0; x < grid.width; x++) {
+            allowed[(y * grid.width) + x] &= LevelMap_GetLevelAt(map, x, y) == level_id &&
+                                             (abs(x - warp.x) > WARP_DISTANCE || abs(y - warp.y) > WARP_DISTANCE);
+        }
+    }
+
+    DataTable        *levels  = Population__LoadTable(TABLE_LEVELS);
+    DataTable        *groups  = Population__LoadTable(TABLE_OBJECT_GROUPS);
+    DataTable        *objects = Population__LoadTable(TABLE_OBJECTS);
+    const ChestTables tables  = {levels, groups, objects};
+    ChestPlace        places[CHESTS_MAX];
+    const int         count = Chests_Place(&tables, level_id, &grid, allowed, seed, places);
+    population->level       = DataTable_GetInt(levels, DataTable_FindRow(levels, "Id", level_id), "MonLvl1");
+    if (count > 0) {
+        Entity *entities = realloc(population->entities, (population->count + (size_t)count) * sizeof(Entity));
+        FAIL_IF_NULL(entities);
+        population->entities = entities;
+    }
+    int created = 0;
+    for (int i = 0; i < count; i++) {
+        created += Population__CreateChest(population, &places[i], objects, map, palette_name);
+    }
+    LOG_INFO("%d chests created", created);
+    DataTable_Destroy(&objects);
+    DataTable_Destroy(&groups);
+    DataTable_Destroy(&levels);
+    free(allowed);
+}
+
 void Population_Destroy(Population **population) {
     if (*population == NULL) {
         return;
     }
     for (size_t i = 0; i < (*population)->count; i++) {
         Walker_Stop(&(*population)->entities[i].walker);
-        Character_Destroy(&(*population)->entities[i].character);
+        Entity *entity = &(*population)->entities[i];
+        Character_Destroy(&entity->character);
+        Character_Destroy(&entity->opening);
+        Character_Destroy(&entity->open);
     }
     free((*population)->entities);
     free(*population);
     *population = NULL;
+}
+
+// Goes on with other images of the same thing
+static void Population__ReplaceImages(Entity *entity, Character **images) {
+    Character_Destroy(&entity->character);
+    entity->character = *images;
+    *images           = NULL;
 }
 
 static void Population__ChooseTarget(Population *population, Entity *entity, const PathGrid *grid) {
@@ -273,6 +340,9 @@ void Population_Update(Population *population, uint64_t delta) {
                               entity->walker.path != NULL ? CHARACTER_MODE_WALK : CHARACTER_MODE_NEUTRAL);
         }
         Character_Update(entity->character, delta);
+        if (entity->chest && entity->open != NULL && Character_IsFinished(entity->character)) {
+            Population__ReplaceImages(entity, &entity->open);
+        }
     }
 }
 
@@ -318,11 +388,20 @@ int Population_FindAt(Population *population, int world_x, int world_y, int *nam
 
 const char *Population_GetName(const Population *population, int index) { return population->entities[index].name; }
 
-bool Population_IsOpenable(const Population *population, int index) { return population->entities[index].openable; }
+bool Population_IsChest(const Population *population, int index) { return population->entities[index].chest; }
 
-bool Population_IsOpened(const Population *population, int index) { return population->entities[index].opened; }
+void Population_OpenChest(Population *population, int index) {
+    Entity *entity = &population->entities[index];
+    entity->name   = NULL; // There is nothing more to do with it
+    if (entity->opening != NULL) {
+        Population__ReplaceImages(entity, &entity->opening);
+        Character_Play(entity->character, CHARACTER_MODE_NEUTRAL);
+    } else if (entity->open != NULL) {
+        Population__ReplaceImages(entity, &entity->open);
+    }
+}
 
-void Population_Open(Population *population, int index) { population->entities[index].opened = true; }
+int Population_GetLevel(const Population *population) { return population->level; }
 
 bool Population_IsStash(const Population *population, int index) { return population->entities[index].stash; }
 

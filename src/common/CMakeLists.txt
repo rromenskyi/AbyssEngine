@@ -2,6 +2,7 @@ target_sources(${PROJECT_NAME}
         PRIVATE
         AbyssConfiguration.c AbyssConfiguration.h
         Cave.c Cave.h
+        Chests.c Chests.h
         Combat.c Combat.h
         Conversation.c Conversation.h
         FileManager.c FileManager.h

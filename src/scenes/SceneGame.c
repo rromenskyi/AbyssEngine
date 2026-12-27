@@ -1,4 +1,5 @@
 #include "SceneGame.h"
+#include "../common/Chests.h"
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
@@ -104,12 +105,11 @@ typedef struct SceneGame {
     bool           swing;    // At least one such attack is still to come
     bool           busy;     // The hero attacks or was hit and cannot walk
     bool           dead;
-    int            hovered;     // Whoever is below the mouse, or NOBODY
-    int            named;       // Whoever the name label is for, or NOBODY
-    int            visited;     // The stash or trader the hero is walking to, or NOBODY
-    int            found_chest; // The openable object below the mouse, or NOBODY
-    int            trader;      // Whoever the hero talks to or trades with, or NOBODY
-    int            name_x;      // In the world
+    int            hovered; // Whoever is below the mouse, or NOBODY
+    int            named;   // Whoever the name label is for, or NOBODY
+    int            visited; // The stash, chest or trader the hero is walking to, or NOBODY
+    int            trader;  // Whoever the hero talks to or trades with, or NOBODY
+    int            name_x;  // In the world
     int            name_y;
     int            level;     // Id of the level the hero is in
     Walker         walker;    // The hero, in subtiles
@@ -235,7 +235,8 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
     const PathPoint start =
         id == AREA_DEN ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
     const int level = id == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
-    area->monsters  = Monsters_Create(area->map, level, start, PALETTE_ACT_1, seed);
+    Population_AddChests(area->population, area->map, level, start, PALETTE_ACT_1, seed);
+    area->monsters = Monsters_Create(area->map, level, start, PALETTE_ACT_1, seed);
     if (id == AREA_DEN) {
         Monsters_AddUnique(area->monsters, DEN_UNIQUE, start);
     }
@@ -292,7 +293,6 @@ void *Game_Create(void) {
     result->wanted          = NO_LOOT;
     result->found_portal    = NO_PORTAL;
     result->wanted_portal   = NO_PORTAL;
-    result->found_chest     = NOBODY;
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
@@ -580,7 +580,6 @@ static void Game__UpdateHovered(SceneGame *scene) {
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
     scene->found_warp   = false;
-    scene->found_chest  = NOBODY;
     if (Dialog_IsOpen(scene->dialog) || GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
@@ -609,40 +608,11 @@ static void Game__UpdateHovered(SceneGame *scene) {
         scene->hovered = NOBODY;
         return;
     }
-    const int found =
+    scene->hovered =
         Population_FindAt(scene->population, camera_x + mouse_x, camera_y + mouse_y, &scene->name_x, &scene->name_y);
-    if (found != NOBODY && Population_IsOpenable(scene->population, found)) {
-        // Chests are opened by clicking, not by walking onto them
-        scene->found_chest = found;
-        Label_SetText(scene->name_label, "Chest");
-        scene->named = found;
-    } else if (found != NOBODY) {
-        scene->hovered = found;
-        if (found != scene->named) {
-            Label_SetText(scene->name_label, Population_GetName(scene->population, found));
-            scene->named = found;
-        }
-    }
-    if (scene->hovered == NOBODY && scene->found_chest == NOBODY) {
-        // Objects are only checked when nothing else is below the mouse
-        for (size_t i = 0; i < Population_GetCount(scene->population); i++) {
-            double x;
-            double y;
-            LevelMap_SubtileToWorld(Population_GetSubtile(scene->population, (int)i).x,
-                                    Population_GetSubtile(scene->population, (int)i).y, &x, &y);
-            // Skip stash - it should be in hovered, not found_chest
-            if (Population_IsStash(scene->population, (int)i)) {
-                continue;
-            }
-            if (!Population_IsOpenable(scene->population, (int)i) || Population_IsOpened(scene->population, (int)i) ||
-                fabs(x - (camera_x + mouse_x)) > 40 || fabs(y - (camera_y + mouse_y)) > 40) {
-                continue;
-            }
-            scene->found_chest = (int)i;
-            Label_SetText(scene->name_label, "Chest");
-            scene->named = scene->found_chest;
-            break;
-        }
+    if (scene->hovered != NOBODY && scene->hovered != scene->named) {
+        Label_SetText(scene->name_label, Population_GetName(scene->population, scene->hovered));
+        scene->named = scene->hovered;
     }
 }
 
@@ -759,46 +729,41 @@ static void Game__Visit(SceneGame *scene, int index) {
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
-// Opens a chest and drops its loot on the ground
-static void Game__OpenChest(SceneGame *scene, int index) {
-    // Stash in town is not a chest - it should open the stash panel, not drop loot
-    if (Population_IsStash(scene->population, index)) {
-        Game__Visit(scene, index);
-        return;
-    }
-
-    if (Population_IsOpened(scene->population, index)) {
-        GamePanels_ShowMessage(scene->panels, "The chest is empty");
-        return;
-    }
-    Population_Open(scene->population, index);
-
-    const PathPoint cell = Population_GetSubtile(scene->population, index);
-    double          x;
-    double          y;
-    LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
-
-    // Chests use the same treasure classes as monsters; gold scales with the zone level
-    const int    zone_level = scene->area == AREA_DEN ? LEVEL_ID_DEN_OF_EVIL : LEVEL_ID_BLOOD_MOOR;
+// Drops what a treasure class gives. Returns the number of things.
+static int Game__DropTreasure(SceneGame *scene, const char *name, int level, double x, double y) {
     TreasureDrop drops[TREASURE_DROPS_MAX];
-    const int    count = Treasure_RollEx(scene->treasures, "chest", zone_level, &scene->random, drops);
+    const int    count   = Treasure_RollEx(scene->treasures, name, level, &scene->random, drops);
+    int          dropped = 0;
     for (int i = 0; i < count; i++) {
         const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), drops[i].code, &scene->random);
         if (kind == NULL) {
-            LOG_WARN("Unknown chest loot '%s'", drops[i].code);
+            LOG_WARN("Unknown treasure '%s'", drops[i].code);
             continue;
         }
         const int quantity = strcmp(kind->code, GOLD_CODE) == 0
-                                 ? Treasure_RollGold(1, drops[i].multiplier, &scene->random)
+                                 ? Treasure_RollGold(level, drops[i].multiplier, &scene->random)
                                  : kind->stack_size;
         Loot_Drop(scene->loot, kind, quantity, x, y);
+        dropped++;
     }
-    char text[64];
-    snprintf(text, sizeof(text), "The chest gave %s", count == 0 ? "nothing" : "loot");
-    GamePanels_ShowMessage(scene->panels, text);
+    return dropped;
 }
 
-// Opens the stash or starts to talk as soon as the hero is close to it
+// Opens a chest and drops its loot in front of the hero
+static void Game__OpenChest(SceneGame *scene, int index) {
+    const int level = Population_GetLevel(scene->population);
+    char      name[CHEST_CLASS_MAX_LENGTH + 1];
+    Population_OpenChest(scene->population, index);
+    if (!Chests_FindTreasure(scene->treasures, LevelMap_GetAct(scene->map), level, name)) {
+        LOG_WARN("There is no treasure for chests of level %d", level);
+        return;
+    }
+    if (Game__DropTreasure(scene, name, level, scene->walker.x, scene->walker.y) == 0) {
+        GamePanels_ShowMessage(scene->panels, "The chest is empty");
+    }
+}
+
+// Opens the stash or a chest or starts to talk as soon as the hero is close to it
 static void Game__UpdateVisit(SceneGame *scene) {
     if (scene->trader != NOBODY) {
         if (GamePanels_IsTrading(scene->panels) || Dialog_IsOpen(scene->dialog)) {
@@ -826,6 +791,8 @@ static void Game__UpdateVisit(SceneGame *scene) {
             GamePanels_Close(scene->panels);
             Game__OpenDialog(scene, scene->visited);
             Dialog_PlayVoice(scene->dialog, greeting.sound);
+        } else if (Population_IsChest(scene->population, scene->visited)) {
+            Game__OpenChest(scene, scene->visited);
         } else {
             GamePanels_OpenStash(scene->panels);
         }
@@ -1001,31 +968,13 @@ static void Game__UpdateLook(SceneGame *scene) {
     }
 }
 
-// What a monster leaves behind
-static void Game__DropTreasure(SceneGame *scene, int monster) {
-    TreasureDrop drops[TREASURE_DROPS_MAX];
-    const int    count = Treasure_RollEx(scene->treasures, Monsters_GetTreasure(scene->monsters, monster),
-                                         Monsters_GetLevel(scene->monsters, monster), &scene->random, drops);
-    double       x;
-    double       y;
-    Monsters_GetPosition(scene->monsters, monster, &x, &y);
-    for (int i = 0; i < count; i++) {
-        const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), drops[i].code, &scene->random);
-        if (kind == NULL) {
-            LOG_WARN("Unknown treasure '%s'", drops[i].code);
-            continue;
-        }
-        const int quantity =
-            strcmp(kind->code, GOLD_CODE) == 0
-                ? Treasure_RollGold(Monsters_GetLevel(scene->monsters, monster), drops[i].multiplier, &scene->random)
-                : kind->stack_size;
-        Loot_Drop(scene->loot, kind, quantity, x, y);
-    }
-}
-
 static void Game__OnKill(void *context, int monster) {
     SceneGame *scene = context;
-    Game__DropTreasure(scene, monster);
+    double     x;
+    double     y;
+    Monsters_GetPosition(scene->monsters, monster, &x, &y);
+    Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
+                       Monsters_GetLevel(scene->monsters, monster), x, y);
     GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
                              Monsters_GetLevel(scene->monsters, monster));
     Game__CountDenKill(scene); // Last, its message is more important
@@ -1066,8 +1015,6 @@ static void Game__UpdateMouse(SceneGame *scene) {
         scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;
         if (dropped != NULL) {
             Loot_Drop(scene->loot, dropped, quantity, scene->walker.x, scene->walker.y);
-        } else if (scene->found_chest != NOBODY && !Population_IsStash(scene->population, scene->found_chest)) {
-            Game__OpenChest(scene, scene->found_chest);
         } else if (shift) {
             Walker_Stop(&scene->walker);
             scene->target   = (PathPoint){-1, -1};
@@ -1083,6 +1030,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         } else if (scene->found_warp) {
             Game__GoToWarp(scene);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
+                                                Population_IsChest(scene->population, scene->hovered) ||
                                                 Game__GetPerson(scene, scene->hovered) != NO_PERSON)) {
             Game__Visit(scene, scene->hovered);
         } else if (scene->hovered != NOBODY) {

@@ -10,19 +10,23 @@ typedef struct Population Population;
 
 // Also blocks the subtiles below solid objects
 Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t seed);
-void        Population_Destroy(Population **population);
-void        Population_Update(Population *population, uint64_t delta);
-size_t      Population_GetCount(const Population *population);
-void        Population_GetMapObjects(Population *population, MapObject *result); // Has room for all of them
+// Puts closed chests on a level, the same ones for the same seed. They are out of the way of heroes who come from the
+// start.
+void   Population_AddChests(Population *population, LevelMap *map, int level_id, PathPoint start,
+                            const char *palette_name, uint32_t seed);
+void   Population_Destroy(Population **population);
+void   Population_Update(Population *population, uint64_t delta);
+size_t Population_GetCount(const Population *population);
+void   Population_GetMapObjects(Population *population, MapObject *result); // Has room for all of them
 
 // Returns the index of whoever or whatever with a name is at a world position, or NOBODY. Also stores where to put the
 // name.
 int         Population_FindAt(Population *population, int world_x, int world_y, int *name_x, int *name_y);
 const char *Population_GetName(const Population *population, int index);
 bool        Population_IsStash(const Population *population, int index);
-bool        Population_IsOpenable(const Population *population, int index);
-bool        Population_IsOpened(const Population *population, int index);
-void        Population_Open(Population *population, int index);
+bool        Population_IsChest(const Population *population, int index);
+void        Population_OpenChest(Population *population, int index); // It has no name anymore, so nobody finds it again
+int         Population_GetLevel(const Population *population);       // Of the area with the chests
 
 // Lets somebody stand still for a moment and look at a position, in subtiles
 void      Population_Hold(Population *population, int index, double x, double y);

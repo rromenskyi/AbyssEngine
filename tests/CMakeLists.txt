@@ -69,6 +69,11 @@ target_link_libraries(treasure_test)
 
 add_test(NAME treasure_test COMMAND $<TARGET_FILE:treasure_test>)
 
+add_executable(chests_test ./ChestsTest.c ../src/common/Chests.c ../src/common/Combat.c ../src/common/PathFinder.c
+        ../src/types/DataTable.c)
+
+add_test(NAME chests_test COMMAND $<TARGET_FILE:chests_test>)
+
 add_executable(shop_test ./ShopTest.c ../src/common/Shop.c ../src/common/Combat.c)
 
 add_test(NAME shop_test COMMAND $<TARGET_FILE:shop_test>)
