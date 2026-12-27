@@ -10,6 +10,7 @@
 #define PARAMETER(n)    ((n) - 1)
 #define PUSH_DISTANCE   2 // Subtiles
 #define SKILL_ID_ATTACK 0
+#define PULSE_PAUSE     2000 // Milliseconds between two pulses of an aura
 
 // How summoned creatures grow is our own choice where the table has no numbers
 #define SUMMON_ATTACK       10 // For each level of the hero
@@ -21,74 +22,120 @@ static const struct {
     int       id;
     SkillKind kind;
 } skill_kinds[] = {
-    {SKILL_MAGIC_ARROW,       SKILL_KIND_SHOT   },
-    {SKILL_FIRE_ARROW,        SKILL_KIND_SHOT   },
-    {SKILL_CRITICAL_STRIKE,   SKILL_KIND_PASSIVE},
-    {SKILL_JAB,               SKILL_KIND_STRIKE },
-    {SKILL_COLD_ARROW,        SKILL_KIND_SHOT   },
-    {SKILL_MULTIPLE_SHOT,     SKILL_KIND_SHOT   },
-    {SKILL_POWER_STRIKE,      SKILL_KIND_STRIKE },
-    {SKILL_EXPLODING_ARROW,   SKILL_KIND_SHOT   },
-    {SKILL_ICE_ARROW,         SKILL_KIND_SHOT   },
-    {SKILL_PENETRATE,         SKILL_KIND_PASSIVE},
-    {SKILL_FIRE_BOLT,         SKILL_KIND_MISSILE},
-    {SKILL_WARMTH,            SKILL_KIND_PASSIVE},
-    {SKILL_CHARGED_BOLT,      SKILL_KIND_MISSILE},
-    {SKILL_ICE_BOLT,          SKILL_KIND_MISSILE},
-    {SKILL_FROZEN_ARMOR,      SKILL_KIND_BUFF   },
-    {SKILL_STATIC_FIELD,      SKILL_KIND_AREA   },
-    {SKILL_FROST_NOVA,        SKILL_KIND_AREA   },
-    {SKILL_ICE_BLAST,         SKILL_KIND_MISSILE},
-    {SKILL_FIRE_BALL,         SKILL_KIND_MISSILE},
-    {SKILL_NOVA,              SKILL_KIND_AREA   },
-    {SKILL_GLACIAL_SPIKE,     SKILL_KIND_MISSILE},
-    {SKILL_FIRE_MASTERY,      SKILL_KIND_PASSIVE},
-    {SKILL_LIGHTNING_MASTERY, SKILL_KIND_PASSIVE},
-    {SKILL_AMPLIFY_DAMAGE,    SKILL_KIND_CURSE  },
-    {SKILL_TEETH,             SKILL_KIND_MISSILE},
-    {SKILL_BONE_ARMOR,        SKILL_KIND_BUFF   },
-    {SKILL_SKELETON_MASTERY,  SKILL_KIND_PASSIVE},
-    {SKILL_RAISE_SKELETON,    SKILL_KIND_SUMMON },
-    {SKILL_WEAKEN,            SKILL_KIND_CURSE  },
-    {SKILL_CORPSE_EXPLOSION,  SKILL_KIND_CORPSE },
-    {SKILL_CLAY_GOLEM,        SKILL_KIND_SUMMON },
-    {SKILL_GOLEM_MASTERY,     SKILL_KIND_PASSIVE},
-    {SKILL_BONE_SPEAR,        SKILL_KIND_MISSILE},
-    {SKILL_SACRIFICE,         SKILL_KIND_STRIKE },
-    {SKILL_MIGHT,             SKILL_KIND_AURA   },
-    {SKILL_PRAYER,            SKILL_KIND_AURA   },
-    {SKILL_HOLY_BOLT,         SKILL_KIND_MISSILE},
-    {SKILL_DEFIANCE,          SKILL_KIND_AURA   },
-    {SKILL_ZEAL,              SKILL_KIND_STRIKE },
-    {SKILL_BLESSED_AIM,       SKILL_KIND_AURA   },
-    {SKILL_CONCENTRATION,     SKILL_KIND_AURA   },
-    {SKILL_BASH,              SKILL_KIND_STRIKE },
-    {SKILL_SWORD_MASTERY,     SKILL_KIND_PASSIVE},
-    {SKILL_AXE_MASTERY,       SKILL_KIND_PASSIVE},
-    {SKILL_MACE_MASTERY,      SKILL_KIND_PASSIVE},
-    {SKILL_HOWL,              SKILL_KIND_AREA   },
-    {SKILL_POLE_ARM_MASTERY,  SKILL_KIND_PASSIVE},
-    {SKILL_SPEAR_MASTERY,     SKILL_KIND_PASSIVE},
-    {SKILL_SHOUT,             SKILL_KIND_BUFF   },
-    {SKILL_STUN,              SKILL_KIND_STRIKE },
-    {SKILL_CONCENTRATE,       SKILL_KIND_STRIKE },
-    {SKILL_IRON_SKIN,         SKILL_KIND_PASSIVE},
-    {SKILL_BATTLE_ORDERS,     SKILL_KIND_BUFF   },
-    {SKILL_BERSERK,           SKILL_KIND_STRIKE },
-    {SKILL_RAVEN,             SKILL_KIND_SUMMON },
-    {SKILL_FIRESTORM,         SKILL_KIND_MISSILE},
-    {SKILL_SPIRIT_WOLF,       SKILL_KIND_SUMMON },
-    {SKILL_MOLTEN_BOULDER,    SKILL_KIND_MISSILE},
-    {SKILL_ARCTIC_BLAST,      SKILL_KIND_MISSILE},
-    {SKILL_CYCLONE_ARMOR,     SKILL_KIND_BUFF   },
-    {SKILL_TWISTER,           SKILL_KIND_MISSILE},
-    {SKILL_TORNADO,           SKILL_KIND_MISSILE},
-    {SKILL_FIRE_BLAST,        SKILL_KIND_MISSILE},
-    {SKILL_CLAW_MASTERY,      SKILL_KIND_PASSIVE},
-    {SKILL_PSYCHIC_HAMMER,    SKILL_KIND_CURSE  },
-    {SKILL_DRAGON_TALON,      SKILL_KIND_STRIKE },
-    {SKILL_BURST_OF_SPEED,    SKILL_KIND_BUFF   },
-    {SKILL_CLOAK_OF_SHADOWS,  SKILL_KIND_AREA   }
+    {SKILL_MAGIC_ARROW,        SKILL_KIND_SHOT   },
+    {SKILL_FIRE_ARROW,         SKILL_KIND_SHOT   },
+    {SKILL_CRITICAL_STRIKE,    SKILL_KIND_PASSIVE},
+    {SKILL_JAB,                SKILL_KIND_STRIKE },
+    {SKILL_COLD_ARROW,         SKILL_KIND_SHOT   },
+    {SKILL_MULTIPLE_SHOT,      SKILL_KIND_SHOT   },
+    {SKILL_POWER_STRIKE,       SKILL_KIND_STRIKE },
+    {SKILL_EXPLODING_ARROW,    SKILL_KIND_SHOT   },
+    {SKILL_ICE_ARROW,          SKILL_KIND_SHOT   },
+    {SKILL_PENETRATE,          SKILL_KIND_PASSIVE},
+    {SKILL_FIRE_BOLT,          SKILL_KIND_MISSILE},
+    {SKILL_WARMTH,             SKILL_KIND_PASSIVE},
+    {SKILL_CHARGED_BOLT,       SKILL_KIND_MISSILE},
+    {SKILL_ICE_BOLT,           SKILL_KIND_MISSILE},
+    {SKILL_FROZEN_ARMOR,       SKILL_KIND_BUFF   },
+    {SKILL_STATIC_FIELD,       SKILL_KIND_AREA   },
+    {SKILL_FROST_NOVA,         SKILL_KIND_AREA   },
+    {SKILL_ICE_BLAST,          SKILL_KIND_MISSILE},
+    {SKILL_FIRE_BALL,          SKILL_KIND_MISSILE},
+    {SKILL_NOVA,               SKILL_KIND_AREA   },
+    {SKILL_GLACIAL_SPIKE,      SKILL_KIND_MISSILE},
+    {SKILL_FIRE_MASTERY,       SKILL_KIND_PASSIVE},
+    {SKILL_LIGHTNING_MASTERY,  SKILL_KIND_PASSIVE},
+    {SKILL_AMPLIFY_DAMAGE,     SKILL_KIND_CURSE  },
+    {SKILL_TEETH,              SKILL_KIND_MISSILE},
+    {SKILL_BONE_ARMOR,         SKILL_KIND_BUFF   },
+    {SKILL_SKELETON_MASTERY,   SKILL_KIND_PASSIVE},
+    {SKILL_RAISE_SKELETON,     SKILL_KIND_SUMMON },
+    {SKILL_WEAKEN,             SKILL_KIND_CURSE  },
+    {SKILL_CORPSE_EXPLOSION,   SKILL_KIND_CORPSE },
+    {SKILL_CLAY_GOLEM,         SKILL_KIND_SUMMON },
+    {SKILL_GOLEM_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_BONE_SPEAR,         SKILL_KIND_MISSILE},
+    {SKILL_SACRIFICE,          SKILL_KIND_STRIKE },
+    {SKILL_MIGHT,              SKILL_KIND_AURA   },
+    {SKILL_PRAYER,             SKILL_KIND_AURA   },
+    {SKILL_HOLY_BOLT,          SKILL_KIND_MISSILE},
+    {SKILL_DEFIANCE,           SKILL_KIND_AURA   },
+    {SKILL_ZEAL,               SKILL_KIND_STRIKE },
+    {SKILL_BLESSED_AIM,        SKILL_KIND_AURA   },
+    {SKILL_CONCENTRATION,      SKILL_KIND_AURA   },
+    {SKILL_BASH,               SKILL_KIND_STRIKE },
+    {SKILL_SWORD_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_AXE_MASTERY,        SKILL_KIND_PASSIVE},
+    {SKILL_MACE_MASTERY,       SKILL_KIND_PASSIVE},
+    {SKILL_HOWL,               SKILL_KIND_AREA   },
+    {SKILL_POLE_ARM_MASTERY,   SKILL_KIND_PASSIVE},
+    {SKILL_SPEAR_MASTERY,      SKILL_KIND_PASSIVE},
+    {SKILL_SHOUT,              SKILL_KIND_BUFF   },
+    {SKILL_STUN,               SKILL_KIND_STRIKE },
+    {SKILL_CONCENTRATE,        SKILL_KIND_STRIKE },
+    {SKILL_IRON_SKIN,          SKILL_KIND_PASSIVE},
+    {SKILL_BATTLE_ORDERS,      SKILL_KIND_BUFF   },
+    {SKILL_BERSERK,            SKILL_KIND_STRIKE },
+    {SKILL_RAVEN,              SKILL_KIND_SUMMON },
+    {SKILL_FIRESTORM,          SKILL_KIND_MISSILE},
+    {SKILL_SPIRIT_WOLF,        SKILL_KIND_SUMMON },
+    {SKILL_MOLTEN_BOULDER,     SKILL_KIND_MISSILE},
+    {SKILL_ARCTIC_BLAST,       SKILL_KIND_MISSILE},
+    {SKILL_CYCLONE_ARMOR,      SKILL_KIND_BUFF   },
+    {SKILL_TWISTER,            SKILL_KIND_MISSILE},
+    {SKILL_TORNADO,            SKILL_KIND_MISSILE},
+    {SKILL_FIRE_BLAST,         SKILL_KIND_MISSILE},
+    {SKILL_CLAW_MASTERY,       SKILL_KIND_PASSIVE},
+    {SKILL_PSYCHIC_HAMMER,     SKILL_KIND_CURSE  },
+    {SKILL_DRAGON_TALON,       SKILL_KIND_STRIKE },
+    {SKILL_BURST_OF_SPEED,     SKILL_KIND_BUFF   },
+    {SKILL_CLOAK_OF_SHADOWS,   SKILL_KIND_AREA   },
+    {SKILL_DODGE,              SKILL_KIND_PASSIVE},
+    {SKILL_AVOID,              SKILL_KIND_PASSIVE},
+    {SKILL_EVADE,              SKILL_KIND_PASSIVE},
+    {SKILL_PIERCE,             SKILL_KIND_PASSIVE},
+    {SKILL_COLD_MASTERY,       SKILL_KIND_PASSIVE},
+    {SKILL_SUMMON_RESIST,      SKILL_KIND_PASSIVE},
+    {SKILL_THROWING_MASTERY,   SKILL_KIND_PASSIVE},
+    {SKILL_INCREASED_STAMINA,  SKILL_KIND_PASSIVE},
+    {SKILL_INCREASED_SPEED,    SKILL_KIND_PASSIVE},
+    {SKILL_NATURAL_RESISTANCE, SKILL_KIND_PASSIVE},
+    {SKILL_WEAPON_BLOCK,       SKILL_KIND_PASSIVE},
+    {SKILL_RESIST_FIRE,        SKILL_KIND_AURA   },
+    {SKILL_RESIST_COLD,        SKILL_KIND_AURA   },
+    {SKILL_RESIST_LIGHTNING,   SKILL_KIND_AURA   },
+    {SKILL_SALVATION,          SKILL_KIND_AURA   },
+    {SKILL_VIGOR,              SKILL_KIND_AURA   },
+    {SKILL_MEDITATION,         SKILL_KIND_AURA   },
+    {SKILL_FANATICISM,         SKILL_KIND_AURA   },
+    {SKILL_CLEANSING,          SKILL_KIND_AURA   },
+    {SKILL_THORNS,             SKILL_KIND_AURA   },
+    {SKILL_HOLY_FIRE,          SKILL_KIND_AURA   },
+    {SKILL_HOLY_FREEZE,        SKILL_KIND_AURA   },
+    {SKILL_HOLY_SHOCK,         SKILL_KIND_AURA   },
+    {SKILL_SANCTUARY,          SKILL_KIND_AURA   },
+    {SKILL_CONVICTION,         SKILL_KIND_AURA   },
+    {SKILL_REDEMPTION,         SKILL_KIND_AURA   },
+    {SKILL_DIM_VISION,         SKILL_KIND_CURSE  },
+    {SKILL_IRON_MAIDEN,        SKILL_KIND_CURSE  },
+    {SKILL_TERROR,             SKILL_KIND_CURSE  },
+    {SKILL_CONFUSE,            SKILL_KIND_CURSE  },
+    {SKILL_LIFE_TAP,           SKILL_KIND_CURSE  },
+    {SKILL_ATTRACT,            SKILL_KIND_CURSE  },
+    {SKILL_DECREPIFY,          SKILL_KIND_CURSE  },
+    {SKILL_LOWER_RESIST,       SKILL_KIND_CURSE  },
+    {SKILL_TAUNT,              SKILL_KIND_CURSE  },
+    {SKILL_MIND_BLAST,         SKILL_KIND_CURSE  },
+    {SKILL_INNER_SIGHT,        SKILL_KIND_AREA   },
+    {SKILL_SLOW_MISSILES,      SKILL_KIND_AREA   },
+    {SKILL_BATTLE_CRY,         SKILL_KIND_AREA   },
+    {SKILL_SHIVER_ARMOR,       SKILL_KIND_BUFF   },
+    {SKILL_CHILLING_ARMOR,     SKILL_KIND_BUFF   },
+    {SKILL_ENCHANT,            SKILL_KIND_BUFF   },
+    {SKILL_HOLY_SHIELD,        SKILL_KIND_BUFF   },
+    {SKILL_BATTLE_COMMAND,     SKILL_KIND_BUFF   },
+    {SKILL_FADE,               SKILL_KIND_BUFF   },
+    {SKILL_VENOM,              SKILL_KIND_BUFF   }
 };
 
 SkillKind Skills_GetKind(int id) {
@@ -235,7 +282,12 @@ int Skills_GetTotal(const Skills *skills) { return skills->count + skills->borro
 bool Skills_IsBorrowed(const Skills *skills, int index) { return index >= skills->count; }
 
 int Skills_GetLevel(const Skills *skills, int index) {
-    return skills->levels[index] > 0 ? skills->levels[index] + skills->bonus[index] : 0;
+    if (skills->levels[index] == 0) {
+        return 0;
+    }
+    const int command = Skills_Find(skills, SKILL_BATTLE_COMMAND);
+    const int more    = command != NO_SKILL && command != index && skills->times[command] > 0 ? 1 : 0;
+    return skills->levels[index] + skills->bonus[index] + more;
 }
 
 void Skills_SetBorrowed(Skills *skills, const DataTable *table, const SkillCharges *items, int count) {
@@ -548,7 +600,10 @@ static bool Skills__IsMastered(int id, const ItemKind *weapon) {
     case SKILL_SPEAR_MASTERY:
         return Skills__IsSpear(weapon);
     case SKILL_CLAW_MASTERY:
+    case SKILL_WEAPON_BLOCK:
         return IS_ONE_OF(weapon, "h2h", "h2h2");
+    case SKILL_THROWING_MASTERY:
+        return weapon != NULL && weapon->missile > 0;
     case SKILL_PENETRATE:
         return weapon != NULL && weapon->ammunition[0] != '\0';
     default:
@@ -568,6 +623,24 @@ const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weap
         return "This skill needs a spear or a javelin";
     }
     return launcher ? "This skill does not work with a bow" : NULL;
+}
+
+static void Skills__AddResistances(SkillBonuses *result, int percent) {
+    for (int i = ELEMENT_FIRE; i < ELEMENT_COUNT; i++) {
+        result->resistances[i] += i == ELEMENT_MAGIC ? 0 : percent;
+    }
+}
+
+// The element of the skill burns with every blow
+static void Skills__AddExtra(SkillBonuses *result, const SkillInfo *info, int level) {
+    const double unit = (double)(1 << info->damage_shift) / 256.0;
+    const int    gain = Skills__GetGain(info->element_gains, level);
+    int          max  = (int)((info->max_element + gain) * unit);
+    // Poison is given for each tick
+    const int time                    = info->element == ELEMENT_POISON ? info->element_time : 1;
+    max                              *= time;
+    result->min_extra[info->element] += (int)((info->min_element + gain) * unit) * time;
+    result->max_extra[info->element] += max > 1 ? max : 1;
 }
 
 static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int level) {
@@ -592,12 +665,83 @@ static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int 
     case SKILL_MACE_MASTERY:
     case SKILL_POLE_ARM_MASTERY:
     case SKILL_SPEAR_MASTERY:
+    case SKILL_THROWING_MASTERY:
         result->damage += MASTERY_DAMAGE + (MASTERY_GAIN * (level - 1));
         result->attack += MASTERY_ATTACK + (MASTERY_GAIN * (level - 1));
         break;
     case SKILL_CLAW_MASTERY:
         result->attack += Skills_GetValue(info, 1, level);
         result->damage += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_DODGE:
+    case SKILL_AVOID:
+    case SKILL_EVADE:
+    case SKILL_WEAPON_BLOCK:
+        // What gets through the first one may still be avoided by the next one
+        result->dodge = 100 - ((100 - result->dodge) * (100 - Skills_GetPart(info, 1, level)) / 100);
+        break;
+    case SKILL_PIERCE:
+        result->pierce += Skills_GetPart(info, 1, level);
+        break;
+    case SKILL_COLD_MASTERY:
+        // TODO: This should lower the resistance of the monsters instead
+        result->elements[ELEMENT_COLD] += Skills_GetPart(info, 1, level);
+        break;
+    case SKILL_INCREASED_STAMINA:
+        result->stamina += Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_INCREASED_SPEED:
+        result->walk_speed += Skills_GetPart(info, 1, level);
+        break;
+    case SKILL_NATURAL_RESISTANCE:
+    case SKILL_FADE:
+        Skills__AddResistances(result, Skills_GetPart(info, 1, level));
+        break;
+    case SKILL_SALVATION:
+        Skills__AddResistances(result, Skills_GetPart(info, 3, level));
+        result->resistances[ELEMENT_POISON] -= Skills_GetPart(info, 3, level); // Not that one
+        break;
+    case SKILL_RESIST_FIRE:
+        result->resistances[ELEMENT_FIRE] += Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_RESIST_COLD:
+        result->resistances[ELEMENT_COLD] += Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_RESIST_LIGHTNING:
+        result->resistances[ELEMENT_LIGHTNING] += Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_VIGOR:
+        result->walk_speed += Skills_GetPart(info, 5, level);
+        break;
+    case SKILL_MEDITATION:
+        result->mana_recovery += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_FANATICISM:
+        result->attack_speed += Skills_GetPart(info, 3, level);
+        result->damage       += Skills_GetValue(info, 5, level);
+        result->attack       += info->attack + (info->attack_gain * (level - 1));
+        break;
+    case SKILL_THORNS:
+        result->thorns += Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_HOLY_FIRE:
+    case SKILL_HOLY_SHOCK:
+    case SKILL_ENCHANT:
+    case SKILL_VENOM:
+        Skills__AddExtra(result, info, level);
+        break;
+    case SKILL_SHIVER_ARMOR:
+    case SKILL_CHILLING_ARMOR:
+        result->defense += Skills_GetValue(info, 1, level);
+        result->retaliation +=
+            (info->min_element + info->max_element) / 2 + Skills__GetGain(info->element_gains, level);
+        break;
+    case SKILL_HOLY_SHIELD:
+        result->defense += Skills_GetValue(info, 3, level);
+        result->block   += Skills_GetPart(info, 5, level);
+        break;
+    case SKILL_BATTLE_COMMAND:
+        result->skill_levels += 1;
         break;
     case SKILL_MIGHT:
     case SKILL_CONCENTRATION:
@@ -665,9 +809,14 @@ void Skills_StartBuff(Skills *skills, int index) {
         skills->absorb[index] = Skills_GetValue(info, 1, level);
         break;
     case SKILL_BATTLE_ORDERS:
+    case SKILL_ENCHANT:
+    case SKILL_HOLY_SHIELD:
+    case SKILL_BATTLE_COMMAND:
+    case SKILL_VENOM:
         skills->times[index] = Skills_GetValue(info, 1, level) * MILLISECONDS;
         break;
     case SKILL_BURST_OF_SPEED:
+    case SKILL_FADE:
         skills->times[index] = Skills_GetValue(info, 5, level) * MILLISECONDS;
         break;
     default:
@@ -690,4 +839,31 @@ double Skills_Absorb(Skills *skills, double damage) {
         damage             -= taken;
     }
     return damage;
+}
+
+SkillPulse Skills_GetPulse(const Skills *skills, int index, const Fighter *fighter, const SkillBonuses *bonuses) {
+    const SkillInfo *info   = &skills->infos[index];
+    const int        level  = Skills_GetLevel(skills, index);
+    SkillPulse       result = {.radius = 0, .pause = PULSE_PAUSE};
+    if (!Skills_IsActive(skills, index)) {
+        return result;
+    }
+    switch (info->id) {
+    case SKILL_HOLY_FIRE:
+    case SKILL_HOLY_SHOCK:
+    case SKILL_SANCTUARY:
+        result.radius          = Skills_GetValue(info, 1, level);
+        result.hit             = Skills_GetHit(info, level, fighter, bonuses);
+        result.hit.undead_only = info->id == SKILL_SANCTUARY;
+        result.hit.push        = info->id == SKILL_SANCTUARY ? PUSH_DISTANCE : 0;
+        break;
+    case SKILL_HOLY_FREEZE:
+    case SKILL_CONVICTION:
+    case SKILL_REDEMPTION:
+        result.radius = Skills_GetValue(info, 1, level);
+        break;
+    default:
+        break;
+    }
+    return result;
 }

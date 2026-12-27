@@ -57,9 +57,23 @@ typedef void (*MonsterKillCallback)(void *context, int monster);
 // Lasting effects of skills. A new curse replaces the old one.
 typedef enum Curse {
     CURSE_NONE,
-    CURSE_AMPLIFY, // Takes more damage of weapons, the amount is in percent
-    CURSE_WEAKEN,  // Does less damage
-    CURSE_CLOAK    // Sees nobody and has less defense
+    CURSE_AMPLIFY,      // Takes more damage of weapons, the amount is in percent
+    CURSE_WEAKEN,       // Does less damage
+    CURSE_CLOAK,        // Sees nobody and has less defense
+    CURSE_SIGHT,        // Less defense
+    CURSE_BLIND,        // Sees only what is very close
+    CURSE_MAIDEN,       // Its blows hurt itself
+    CURSE_LIFE_TAP,     // Blows of the hero heal the hero
+    CURSE_CONFUSE,      // Attacks other monsters
+    CURSE_ATTRACT,      // Other monsters attack it
+    CURSE_DECREPIFY,    // Slow, weak and easily hurt
+    CURSE_LOWER_RESIST, // Of all elements
+    CURSE_TAUNT,        // Weak, but comes closer
+    CURSE_BATTLE_CRY,   // Weak and with less defense
+    CURSE_CONVERT,      // Fights for the hero for a while
+    CURSE_FREEZE,       // Slow
+    CURSE_CONVICTION,   // Less defense and resistance
+    CURSE_COUNT
 } Curse;
 
 // A circle on the map, in subtiles
@@ -78,6 +92,10 @@ void Monsters_HitAll(Monsters *monsters, Circle circle, int except, const Hit *h
 void Monsters_Drain(Monsters *monsters, Circle circle, int percent); // Of the life they still have, never kills
 void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds);
 void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent, int milliseconds);
+
+// Auras do not replace curses
+void   Monsters_Touch(Monsters *monsters, Circle circle, Curse aura, int percent, int milliseconds);
+double Monsters_TakeHealing(Monsters *monsters); // What Life Tap gave since the last time
 
 // Uses up the closest dead monster in the circle. Returns NOBODY if there is none.
 int Monsters_TakeCorpse(Monsters *monsters, Circle circle);

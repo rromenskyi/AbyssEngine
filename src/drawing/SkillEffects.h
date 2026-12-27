@@ -24,4 +24,7 @@ typedef struct SkillCast {
 // Does what the skill does to others. Blows and buffs are up to the caller. Returns false if there was nothing to do.
 bool SkillEffects_Cast(const SkillCast *cast);
 
+// What auras and buffs do from time to time. Returns how many corpses were used up.
+int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse);
+
 #endif // ABYSS_SKILL_EFFECTS_H

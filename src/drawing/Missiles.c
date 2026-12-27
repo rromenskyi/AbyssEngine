@@ -76,6 +76,8 @@ struct Missiles {
     size_t         count;
     unsigned       volley;
     uint32_t       random;
+    int            slow; // What is left of the speed of the missiles of monsters, in percent, or zero
+    uint64_t       slow_time;
 };
 
 // What the table of the game does not tell
@@ -260,6 +262,11 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
     Missiles__PlayShot(missiles, kind);
 }
 
+void Missiles_Slow(Missiles *missiles, int percent, int milliseconds) {
+    missiles->slow      = percent;
+    missiles->slow_time = (uint64_t)milliseconds;
+}
+
 void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit, double x, double y,
                     double direction_x, double direction_y) {
     MissileKind kind = MISSILE_JAVELIN; // The others look alike
@@ -415,7 +422,7 @@ static bool Missiles__UpdateOne(Missile *missile, uint64_t delta, const PathGrid
         if (!Monsters_IsAlive(monsters, monster)) {
             on_kill(context, monster);
         }
-        if (info->stops) {
+        if (info->stops && Combat_Random(&missiles->random, 100) >= (uint32_t)SDL_max(missile->hit.pierce, 0)) {
             Missiles__Explode(missile, monster, monsters, on_kill, context);
             return false;
         }
@@ -425,10 +432,14 @@ static bool Missiles__UpdateOne(Missile *missile, uint64_t delta, const PathGrid
 
 void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Monsters *monsters,
                      MonsterKillCallback on_kill, void *context) {
-    const PathGrid cover = LevelMap_GetCover(map);
+    const PathGrid cover  = LevelMap_GetCover(map);
+    missiles->slow_time  -= SDL_min(missiles->slow_time, delta);
     // Explosions are added at the end while this goes on
     for (size_t i = 0; i < missiles->count;) {
-        if (Missiles__UpdateOne(&missiles->missiles[i], delta, &cover, monsters, on_kill, context)) {
+        const bool slow = missiles->slow_time > 0 && missiles->missiles[i].hero_damage > 0;
+        if (Missiles__UpdateOne(&missiles->missiles[i],
+                                slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta, &cover, monsters,
+                                on_kill, context)) {
             i++;
         } else {
             missiles->missiles[i] = missiles->missiles[--missiles->count];

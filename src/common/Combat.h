@@ -11,8 +11,10 @@ typedef struct Fighter {
     int defense;
     int min_damage;
     int max_damage;
-    int block;  // Chance to stop a blow, in percent
-    int thorns; // What a blow costs the attacker
+    int block;          // Chance to stop a blow, in percent
+    int dodge;          // Chance to avoid blows and arrows, in percent
+    int thorns;         // What a blow costs the attacker
+    int thorns_percent; // The same as a part of its damage
 } Fighter;
 
 typedef enum Element {
@@ -36,6 +38,7 @@ typedef struct Hit {
     int     chill;          // Milliseconds the target is slow
     int     stun;           // Milliseconds the target cannot move
     double  push;           // How far the target is thrown back, in subtiles
+    int     pierce;         // Chance that a missile goes on, in percent
     bool    undead_only;
     int     undead_damage; // Percent that are added to the damage of the weapon against the undead
     int     undead_attack;

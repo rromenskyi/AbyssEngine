@@ -180,12 +180,13 @@ typedef struct SceneGame {
     Lights        *lights;
     enum AreaId    portal_areas[PORTAL_END_COUNT];
     bool           portal_open;
-    enum PortalEnd found_portal;  // Below the mouse
-    enum PortalEnd wanted_portal; // The hero is walking to
-    int            found_warp;    // The way to another area below the mouse, or NO_WARP
-    int            wanted_warp;   // The hero is walking to, or NO_WARP
-    int            stones;        // How many of the Cairn Stones were touched in the right order
-    bool           in_pass;       // The hero was there at the last update, so it was not entered just now
+    enum PortalEnd found_portal;                  // Below the mouse
+    enum PortalEnd wanted_portal;                 // The hero is walking to
+    int            found_warp;                    // The way to another area below the mouse, or NO_WARP
+    int            wanted_warp;                   // The hero is walking to, or NO_WARP
+    int            stones;                        // How many of the Cairn Stones were touched in the right order
+    int            pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
+    bool           in_pass; // The hero was there at the last update, so it was not entered just now
     GamePanels    *panels;
     Dialog        *dialog;
     unsigned       gossip[PERSON_COUNT]; // How often they were asked
@@ -1892,6 +1893,38 @@ static int Game__GetHaste(const SceneGame *scene, const SkillBonuses *bonuses) {
     return kind == SKILL_KIND_STRIKE || kind == SKILL_KIND_SHOT ? bonuses->attack_speed : bonuses->cast_speed;
 }
 
+// Auras and some buffs also work on the monsters around the hero
+static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
+    const Skills      *skills  = GamePanels_GetSkills(scene->panels);
+    const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
+    const Fighter      hero    = GamePanels_GetFighter(scene->panels);
+    GamePanels_Heal(scene->panels, Monsters_TakeHealing(scene->monsters), 0);
+    for (int i = 0; i < Skills_GetTotal(skills) && scene->level != LEVEL_ID_ACT_1_TOWN; i++) {
+        scene->pulse_times[i] = SDL_max(scene->pulse_times[i] - (int)SDL_min(delta, 100), 0);
+        if (scene->pulse_times[i] > 0 || !Skills_IsActive(skills, i)) {
+            continue;
+        }
+        const SkillPulse pulse = Skills_GetPulse(skills, i, &hero, &bonuses);
+        if (pulse.radius <= 0) {
+            continue;
+        }
+        scene->pulse_times[i] = pulse.pause;
+        const SkillInfo *info = &skills->infos[i];
+        const SkillCast  cast = {.info     = info,
+                                 .level    = Skills_GetLevel(skills, i),
+                                 .x        = scene->walker.x,
+                                 .y        = scene->walker.y,
+                                 .missiles = scene->missiles,
+                                 .monsters = scene->monsters,
+                                 .on_kill  = Game__OnKill,
+                                 .context  = scene};
+        if (SkillEffects_Pulse(&cast, &pulse) > 0) {
+            const int gain = Skills_GetValue(info, 5, cast.level);
+            GamePanels_Heal(scene->panels, gain, gain);
+        }
+    }
+}
+
 void Game_Update(void *scene_ref, uint64_t delta) {
     SceneGame *scene = (SceneGame *)scene_ref;
 
@@ -2016,6 +2049,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdatePortal(scene, step);
         Game__HurtHero(scene, damage);
         Game__UpdateQuest(scene);
+        Game__UpdatePulses(scene, step);
         Game__UpdateWarp(scene); // These are last, because everything before belongs to the old area
         Game__UpdatePass(scene);
         Game__UpdateWaypoint(scene);

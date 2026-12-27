@@ -26,6 +26,9 @@ int Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *rand
     if (Combat_Random(random, 100) >= (uint32_t)Combat_GetHitChance(attacker, target)) {
         return 0;
     }
+    if (target->dodge > 0 && Combat_Random(random, 100) < (uint32_t)target->dodge) {
+        return 0;
+    }
     if (target->block > 0 && Combat_Random(random, 100) < (uint32_t)target->block) {
         return 0;
     }

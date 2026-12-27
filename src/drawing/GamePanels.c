@@ -929,6 +929,11 @@ void GamePanels_StartBuff(GamePanels *panels, int index) { Skills_StartBuff(&pan
 
 void GamePanels_SetGuard(GamePanels *panels, int percent) { panels->guard = percent; }
 
+void GamePanels_Heal(GamePanels *panels, double life, double mana) {
+    panels->life = SDL_min(panels->life + life, GamePanels_GetMaxLife(panels));
+    panels->mana = SDL_min(panels->mana + mana, GamePanels__GetMaxMana(panels));
+}
+
 void GamePanels_LoseLife(GamePanels *panels, double amount) {
     panels->life = SDL_max(panels->life - amount, SDL_min(panels->life, 1));
 }
@@ -1030,6 +1035,10 @@ static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
     const SkillBonuses bonuses  = GamePanels_GetBonuses(panels);
     result.attack_rating        = PERCENT(result.attack_rating, bonuses.attack);
     result.defense              = SDL_max(PERCENT(result.defense, bonuses.defense + panels->guard), 0);
+    result.dodge                = bonuses.dodge;
+    result.block                = shield ? SDL_min(result.block + bonuses.block, BLOCK_MAX) : 0;
+    result.thorns              += bonuses.retaliation;
+    result.thorns_percent       = bonuses.thorns;
     result.min_damage           = PERCENT(result.min_damage, bonuses.damage);
     result.max_damage           = PERCENT(result.max_damage, bonuses.damage);
     return result;
@@ -1203,7 +1212,13 @@ static void GamePanels__Repair(GamePanels *panels) {
 }
 
 static int GamePanels__GetResistance(const GamePanels *panels, ItemStat stat) {
-    return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES),
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    const Element      element = stat == ITEM_STAT_FIRE_RESISTANCE        ? ELEMENT_FIRE
+                                 : stat == ITEM_STAT_COLD_RESISTANCE      ? ELEMENT_COLD
+                                 : stat == ITEM_STAT_LIGHTNING_RESISTANCE ? ELEMENT_LIGHTNING
+                                                                          : ELEMENT_POISON;
+    return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES) +
+                       bonuses.resistances[element],
                    RESISTANCE_MAX);
 }
 
@@ -1228,6 +1243,12 @@ void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit) {
         hit->min[stats[i][0]] += min;
         hit->max[stats[i][0]] += SDL_max(GamePanels_GetItemStat(panels, (ItemStat)stats[i][2]), min);
     }
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    for (int i = 0; i < ELEMENT_COUNT; i++) {
+        hit->min[i] += bonuses.min_extra[i];
+        hit->max[i] += bonuses.max_extra[i];
+    }
+    hit->pierce        = bonuses.pierce;
     hit->undead_damage = GamePanels_GetItemStat(panels, ITEM_STAT_UNDEAD_DAMAGE);
     hit->undead_attack = GamePanels_GetItemStat(panels, ITEM_STAT_UNDEAD_ATTACK);
     if (GamePanels_GetItemStat(panels, ITEM_STAT_KNOCKBACK) > 0) {
@@ -2184,7 +2205,7 @@ static CharacterView GamePanels__GetView(const GamePanels *panels) {
           .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
                          GamePanels__GetDamage(panels, panels->skills.right)},
           .defense    = GamePanels_GetFighter(panels).defense,
-          .stamina    = panels->stats.stamina,
+          .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
           .life       = (int)ceil(panels->life),
           .max_life   = GamePanels_GetMaxLife(panels),
           .mana       = (int)panels->mana,

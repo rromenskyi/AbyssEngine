@@ -72,6 +72,9 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
 void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Monsters *monsters,
                      MonsterKillCallback on_kill, void *context);
 
+// Slows down everything that flies at the hero for some time
+void Missiles_Slow(Missiles *missiles, int percent, int milliseconds);
+
 // Throws a weapon with the given number in the table. The direction leads to the target, where grenades break.
 void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit, double x, double y,
                     double direction_x, double direction_y);
