@@ -24,6 +24,7 @@ target_sources(${PROJECT_NAME}
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
         Shop.c Shop.h
+        SkillText.c SkillText.h
         Skills.c Skills.h
         TextLines.c TextLines.h
         Treasure.c Treasure.h

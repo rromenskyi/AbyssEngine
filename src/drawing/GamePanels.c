@@ -6,6 +6,7 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
+#include "../common/SkillText.h"
 #include "../managers/InputManager.h"
 #include "CharacterPanel.h"
 #include "Cursor.h"
@@ -67,6 +68,11 @@
 #define CHOICE_COLUMNS          10
 #define HINT_LINES              30
 #define LINE_HEIGHT             16
+#define GAMBLE_AHEAD            5 // Levels that things to gamble for may be above the hero
+#define GAMBLE_SPREAD           10
+#define ALLIES_X                8 // Pictures of those who fight for the hero
+#define ALLIES_Y                8
+#define ALLIES_PITCH            56
 #define BLOCK_MAX               75
 #define BLOW_WEAR               25 // One of so many blows costs the weapon a point of durability
 #define ARMOR_WEAR              10 // The same for the armor
@@ -197,6 +203,8 @@ struct GamePanels {
     SDL_Point        backpack;
     SDL_Point        stash;
     Shop             shops[TRADER_COUNT];
+    Shop             gamble; // Used instead while the hero gambles
+    bool             gambling;
     bool             stocked[TRADER_COUNT]; // The wares stay the same until the game is left
     Trader           trader;
     ShopTab          tab;
@@ -253,6 +261,7 @@ struct GamePanels {
     int              guard;      // Percent of defense during an attack
     int              identifier; // The scroll or book that waits for an item, or NO_ITEM
     Label           *lines[HINT_LINES];
+    int              allies[SKILL_SLOT_COUNT]; // How many each skill has called
     DataTable       *skill_table;
     DataTable       *magic_files[MAGIC_FILE_COUNT];
     MagicTables      magic;
@@ -828,10 +837,38 @@ void GamePanels_OpenShop(GamePanels *panels, Trader trader) {
             Shop_Stock(shop, trader, ItemTable_GetKind(panels->item_table, i), panels->hero.level, &panels->random);
         }
     }
-    panels->trader = trader;
-    panels->tab    = trader == TRADER_AKARA ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
-    panels->left   = LEFT_SHOP;
-    panels->right  = RIGHT_INVENTORY;
+    panels->trader   = trader;
+    panels->gambling = false;
+    panels->tab      = trader == TRADER_AKARA ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
+    panels->left     = LEFT_SHOP;
+    panels->right    = RIGHT_INVENTORY;
+}
+
+void GamePanels_OpenGamble(GamePanels *panels, Trader trader) {
+    const int        level = panels->hero.level;
+    const int        total = ItemTable_GetCount(panels->item_table);
+    const ItemKind **kinds = calloc((size_t)total, sizeof(ItemKind *));
+    FAIL_IF_NULL(kinds);
+    int count = 0;
+    GamePanels_OpenShop(panels, trader);
+    panels->gamble   = (Shop){.rates = panels->shops[trader].rates};
+    panels->gambling = true;
+    for (int i = 0; i < total; i++) {
+        const ItemKind *kind = ItemTable_GetKind(panels->item_table, i);
+        if (!ItemMagic_IsPossible(kind) || !kind->spawnable || kind->socketable || kind->level > level + GAMBLE_AHEAD) {
+            continue;
+        }
+        kinds[count++] = kind;
+        if (ItemMagic_IsJewelry(kind)) { // There are always some of them
+            Shop_Add(&panels->gamble, kind, 0, false);
+        }
+    }
+    Shop_StockGamble(&panels->gamble, kinds, count, level, &panels->random);
+    free(kinds);
+}
+
+static const Shop *GamePanels__GetShop(const GamePanels *panels) {
+    return panels->gambling ? &panels->gamble : &panels->shops[panels->trader];
 }
 
 bool GamePanels_IsOpen(const GamePanels *panels) { return panels->left != LEFT_NONE || panels->right != RIGHT_NONE; }
@@ -928,6 +965,8 @@ void GamePanels_PayForSkill(GamePanels *panels, int index) {
 }
 
 void GamePanels_StartBuff(GamePanels *panels, int index) { Skills_StartBuff(&panels->skills, index); }
+
+void GamePanels_SetAllies(GamePanels *panels, int skill, int count) { panels->allies[skill] = count; }
 
 void GamePanels_SetGuard(GamePanels *panels, int percent) { panels->guard = percent; }
 
@@ -1038,6 +1077,7 @@ static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
     result.attack_rating        = PERCENT(result.attack_rating, bonuses.attack);
     result.defense              = SDL_max(PERCENT(result.defense, bonuses.defense + panels->guard), 0);
     result.dodge                = bonuses.dodge;
+    result.avoid                = bonuses.avoid;
     result.block                = shield ? SDL_min(result.block + bonuses.block, BLOCK_MAX) : 0;
     result.thorns              += bonuses.retaliation;
     result.thorns_percent       = bonuses.thorns;
@@ -1378,19 +1418,26 @@ static int GamePanels__FindWare(const GamePanels *panels, int x, int y) {
     if (!GamePanels_IsTrading(panels) || x < SHOP_GRID_X || y < SHOP_GRID_Y) {
         return NO_WARE;
     }
-    return Shop_FindAt(&panels->shops[panels->trader], panels->tab, (x - SHOP_GRID_X) / CELL_SIZE,
+    return Shop_FindAt(GamePanels__GetShop(panels), panels->tab, (x - SHOP_GRID_X) / CELL_SIZE,
                        (y - SHOP_GRID_Y) / CELL_SIZE);
 }
 
 static void GamePanels__Buy(GamePanels *panels, int index) {
-    Shop          *shop  = &panels->shops[panels->trader];
+    Shop          *shop  = panels->gambling ? &panels->gamble : &panels->shops[panels->trader];
     const ShopWare ware  = shop->wares[index];
     const int      price = Shop_GetPrice(shop, ware.kind, ware.quantity);
+    HeroItem       item  = {.quantity = ware.quantity};
     if (price > panels->hero.gold) {
         GamePanels__ShowMessage(panels, "You do not have enough gold");
         return;
     }
-    if (GamePanels_PickUp(panels, ware.kind, &(HeroItem){.quantity = ware.quantity})) {
+    if (panels->gambling) {
+        const int spread = (int)Combat_Random(&panels->random, GAMBLE_SPREAD) - (GAMBLE_SPREAD / 2);
+        ItemMagic_Enchant(&panels->magic, ware.kind, SDL_max(panels->hero.level + spread, 1),
+                          Shop_RollGamble(&panels->random), &panels->random, &item);
+        item.unidentified = false;
+    }
+    if (GamePanels_PickUp(panels, ware.kind, &item)) {
         panels->hero.gold -= price;
         Shop_Remove(shop, index);
     }
@@ -2132,7 +2179,7 @@ static void GamePanels__DrawControl(GamePanels *panels, enum PanelButton pressed
 }
 
 static void GamePanels__DrawShop(GamePanels *panels) {
-    const Shop *shop = &panels->shops[panels->trader];
+    const Shop *shop = GamePanels__GetShop(panels);
     char        gold[32];
     Sprite_DrawMulti(panels->shop_sprite, 0, STASH_X, PANEL_Y, 2, 2);
     for (int i = 0; i < SHOP_TAB_COUNT; i++) {
@@ -2368,20 +2415,6 @@ static void GamePanels__DrawSkillHint(GamePanels *panels, const SDL_Rect *area, 
     GamePanels__DrawHint(panels, area, text, help);
 }
 
-// Tells why a skill cannot be learned, or what it does
-static void GamePanels__DrawTreeHint(GamePanels *panels, int index) {
-    const SkillInfo *info = &panels->skills.infos[index];
-    const SDL_Rect   area = SkillPanel_GetIconArea(panels->skill_panel, info);
-    const char *obstacle  = Skills_GetObstacle(&panels->skills, index, panels->hero.level, panels->hero.skill_points);
-    char        second[128];
-    if (info->kind != SKILL_KIND_MISSING && panels->hero.level < info->required_level) {
-        snprintf(second, sizeof(second), "Required level: %d", info->required_level);
-    } else {
-        snprintf(second, sizeof(second), "%s", obstacle != NULL ? obstacle : SkillPanel_GetDescription(info));
-    }
-    GamePanels__DrawHint(panels, &area, SkillPanel_GetName(info), second);
-}
-
 SDL_Color GamePanels_GetColor(const HeroItem *item) {
     static const SDL_Color colors[ITEM_QUALITY_COUNT] = {
         {0xFF, 0xFF, 0xFF, 0xFF},
@@ -2400,6 +2433,23 @@ static void GamePanels__AddLine(GamePanels *panels, int *count, SDL_Color color,
         Label *label = panels->lines[(*count)++];
         Label_SetText(label, text);
         Label_SetColor(label, color.r, color.g, color.b, color.a);
+    }
+}
+
+// Shows the lines above an area, or below it if there is not enough room
+static void GamePanels__DrawLines(GamePanels *panels, const SDL_Rect *area, int count) {
+    int width = 0;
+    for (int i = 0; i < count; i++) {
+        width = SDL_max(width, Label_GetWidth(panels->lines[i]) + 12);
+    }
+    const int      height     = (count * LINE_HEIGHT) + 6;
+    const int      x          = SDL_clamp(area->x + (area->w / 2) - (width / 2), 0, SCREEN_WIDTH - width);
+    const int      above      = area->y - height;
+    const int      y          = above >= 0 ? above : SDL_max(SDL_min(area->y + area->h, SCREEN_HEIGHT - height), 0);
+    const SDL_Rect background = {x, y, width, height};
+    GamePanels__Fill(&background, 0, 0, 0, 0xD0);
+    for (int i = 0; i < count; i++) {
+        Label_Draw(panels->lines[i], x + (width / 2), y + 3 + (i * LINE_HEIGHT));
     }
 }
 
@@ -2518,19 +2568,49 @@ static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, c
     GamePanels__AddLine(panels, &count, red, saved->unidentified ? "Unidentified" : "");
     GamePanels__AddLine(panels, &count, gray, help);
 
-    int width = 0;
-    for (int i = 0; i < count; i++) {
-        width = SDL_max(width, Label_GetWidth(panels->lines[i]) + 12);
+    GamePanels__DrawLines(panels, area, count);
+}
+
+static void GamePanels__AddSkillLevel(GamePanels *panels, int *count, int index, int points, const char *title) {
+    const SDL_Color    white   = {0xFF, 0xFF, 0xFF, 0xFF};
+    const SDL_Color    gold    = {0xE0, 0xC8, 0x80, 0xFF};
+    const Fighter      hero    = GamePanels__GetFighter(panels, false);
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    const SkillText    text    = SkillText_Describe(&panels->skills, index, points, &hero, &bonuses);
+    GamePanels__AddLine(panels, count, gold, title);
+    for (int i = 0; i < text.count; i++) {
+        GamePanels__AddLine(panels, count, white, text.lines[i]);
     }
-    const int      height     = (count * LINE_HEIGHT) + 6;
-    const int      x          = SDL_clamp(area->x + (area->w / 2) - (width / 2), 0, SCREEN_WIDTH - width);
-    const int      above      = area->y - height;
-    const int      y          = above >= 0 ? above : SDL_min(area->y + area->h, SCREEN_HEIGHT - height);
-    const SDL_Rect background = {x, y, width, height};
-    GamePanels__Fill(&background, 0, 0, 0, 0xD0);
-    for (int i = 0; i < count; i++) {
-        Label_Draw(panels->lines[i], x + (width / 2), y + 3 + (i * LINE_HEIGHT));
+}
+
+// Tells what a skill does now and with one more point, and why it cannot be learned
+static void GamePanels__DrawTreeHint(GamePanels *panels, int index) {
+    const SDL_Color  green    = {0x30, 0xE0, 0x30, 0xFF};
+    const SDL_Color  white    = {0xFF, 0xFF, 0xFF, 0xFF};
+    const SDL_Color  red      = {0xFF, 0x50, 0x50, 0xFF};
+    const SkillInfo *info     = &panels->skills.infos[index];
+    const SDL_Rect   area     = SkillPanel_GetIconArea(panels->skill_panel, info);
+    const int        level    = panels->hero.level;
+    const int        points   = panels->skills.levels[index];
+    const char      *obstacle = Skills_GetObstacle(&panels->skills, index, level, panels->hero.skill_points);
+    int              count    = 0;
+    char             text[64] = "";
+    GamePanels__AddLine(panels, &count, green, SkillPanel_GetName(info));
+    GamePanels__AddLine(panels, &count, white, SkillPanel_GetDescription(info));
+    if (level < info->required_level + points) {
+        snprintf(text, sizeof(text), "Required level: %d", info->required_level + points);
+        obstacle = info->kind == SKILL_KIND_MISSING ? obstacle : text;
     }
+    GamePanels__AddLine(panels, &count, red, obstacle == NULL ? "" : obstacle);
+    if (points > 0) {
+        char title[64];
+        snprintf(title, sizeof(title), "Current level: %d", Skills_GetLevel(&panels->skills, index));
+        GamePanels__AddSkillLevel(panels, &count, index, points, title);
+    }
+    if (points < HERO_SKILL_LEVEL_MAX && info->kind != SKILL_KIND_MISSING) {
+        GamePanels__AddSkillLevel(panels, &count, index, points + 1, points > 0 ? "Next level" : "First level");
+    }
+    GamePanels__DrawLines(panels, &area, count);
 }
 
 static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
@@ -2587,7 +2667,7 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         snprintf(text, sizeof(text), "Stamina: %d / %d", panels->stats.stamina, panels->stats.stamina);
         GamePanels__DrawHint(panels, &stamina, text, "");
     } else if (GamePanels__FindWare(panels, x, y) != NO_WARE) {
-        const Shop     *shop = &panels->shops[panels->trader];
+        const Shop     *shop = GamePanels__GetShop(panels);
         const ShopWare *ware = &shop->wares[GamePanels__FindWare(panels, x, y)];
         const SDL_Rect  area = {SHOP_GRID_X + (ware->x * CELL_SIZE), SHOP_GRID_Y + (ware->y * CELL_SIZE),
                                 ware->kind->width * CELL_SIZE, ware->kind->height * CELL_SIZE};
@@ -2598,7 +2678,9 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         } else {
             snprintf(text, sizeof(text), "Price: %d", cost);
         }
-        const InventoryItem item = {ware->kind, {.quantity = ware->quantity}};
+        const InventoryItem item = {
+            ware->kind, {.quantity = ware->quantity, .unidentified = panels->gambling}
+        };
         GamePanels__DrawItemHint(panels, &area, &item, text);
     } else if (GamePanels__FindSpot(panels, x, y, &spot)) {
         const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
@@ -2651,6 +2733,24 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
     GamePanels__DrawItem(panels, kind, x, y);
 }
 
+static void GamePanels__DrawAllies(GamePanels *panels) {
+    int x = ALLIES_X;
+    for (int i = 0; i < Skills_GetTotal(&panels->skills) && panels->left == LEFT_NONE; i++) {
+        if (panels->allies[i] == 0) {
+            continue;
+        }
+        const SkillInfo *info  = &panels->skills.infos[i];
+        const Sprite    *icons = GamePanels__GetIcons(panels, info->hero_class);
+        char             text[16];
+        GamePanels__DrawFrame(icons, info->icon, x, ALLIES_Y);
+        snprintf(text, sizeof(text), "x%d", panels->allies[i]);
+        Label_SetText(panels->hint_labels[0], text);
+        Label_Draw(panels->hint_labels[0], x + ((SKILL_ICON_SIZE - Label_GetWidth(panels->hint_labels[0])) / 2),
+                   ALLIES_Y + SKILL_ICON_SIZE + 2);
+        x += ALLIES_PITCH;
+    }
+}
+
 void GamePanels_Draw(GamePanels *panels) {
     int x;
     int y;
@@ -2658,6 +2758,7 @@ void GamePanels_Draw(GamePanels *panels) {
     const enum PanelButton hovered = GamePanels__FindButton(panels, x, y);
     const enum PanelButton pressed = panels->armed == hovered ? hovered : BUTTON_NONE;
 
+    GamePanels__DrawAllies(panels);
     GamePanels__DrawRightPanel(panels, pressed);
     GamePanels__DrawLeftPanel(panels, pressed);
     GamePanels__DrawControl(panels, pressed);

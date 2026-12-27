@@ -24,7 +24,8 @@ void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draw
 bool GamePanels_IsMouseOver(const GamePanels *panels); // The mouse is not over the map
 void GamePanels_OpenStash(GamePanels *panels);
 void GamePanels_OpenShop(GamePanels *panels, Trader trader);
-bool GamePanels_IsOpen(const GamePanels *panels); // Anything but the control panel
+void GamePanels_OpenGamble(GamePanels *panels, Trader trader); // Other wares every time
+bool GamePanels_IsOpen(const GamePanels *panels);              // Anything but the control panel
 bool GamePanels_IsTrading(const GamePanels *panels);
 void GamePanels_ShowMessage(GamePanels *panels, const char *text);
 bool GamePanels_Close(GamePanels *panels);               // Returns false if nothing was open
@@ -84,8 +85,9 @@ int           GamePanels_GetChosenSkill(const GamePanels *panels, bool right);
 const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index);
 void        GamePanels_PayForSkill(GamePanels *panels, int index); // Takes the mana
 void        GamePanels_StartBuff(GamePanels *panels, int index);
-void        GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
-void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
+void        GamePanels_SetAllies(GamePanels *panels, int skill, int count); // Who fights for the hero, by index
+void        GamePanels_SetGuard(GamePanels *panels, int percent);           // Changes the defense during an attack
+void        GamePanels_LoseLife(GamePanels *panels, double amount);         // Never kills
 
 // The list of waypoints. The one with the given number is known from then on.
 void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);

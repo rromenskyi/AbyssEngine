@@ -292,7 +292,8 @@ typedef struct SkillBonuses {
     int    attack_speed;
     int    elements[ELEMENT_COUNT];
     double life_recovery; // Points per second
-    int    dodge;         // Chance to avoid a blow or an arrow
+    int    dodge;         // Chance to avoid a blow
+    int    avoid;         // The same for missiles
     int    pierce;        // Chance that a missile goes on after a hit
     int    block;
     int    stamina;
@@ -300,7 +301,6 @@ typedef struct SkillBonuses {
     int    retaliation; // The same in points
     int    mana_shield; // Of the damage, taken from the mana
     int    mana_price;  // How much mana a point of damage costs then
-    int    skill_levels;
     int    resistances[ELEMENT_COUNT];
     int    min_extra[ELEMENT_COUNT]; // Added to blows and shots, in points
     int    max_extra[ELEMENT_COUNT];
@@ -374,6 +374,17 @@ typedef struct Summon {
 } Summon;
 
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind
+
+// How far and how long curses, auras and buffs work
+typedef struct SkillReach {
+    int         radius;
+    int         milliseconds;
+    int         absorb; // Damage a buff takes
+    const char *effect; // Names the percentage
+    int         percent;
+} SkillReach;
+
+SkillReach Skills_GetReach(const SkillInfo *info, int level);
 
 // Returns what the weapon in the hand lacks for the skill, or NULL
 const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weapon);

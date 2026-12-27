@@ -46,6 +46,7 @@ Dialog *Dialog_Create(void) {
         [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"       },
         [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"             },
         [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"              },
+        [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"             },
         [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"},
         [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"     },
         [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"              },

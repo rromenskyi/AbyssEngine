@@ -918,6 +918,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     }
     if (Game__GetTrader(scene, index) != NO_TRADER) {
         choices |= 1U << DIALOG_CHOICE_TRADE;
+        choices |= Game__GetTrader(scene, index) == TRADER_GHEED ? 1U << DIALOG_CHOICE_GAMBLE : 0;
     }
     if (person == PERSON_CAIN) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
@@ -983,6 +984,10 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     case DIALOG_CHOICE_GOSSIP:
         line = Conversation_GetGossip(person, current_hero.hero_class, scene->gossip[person]++);
         break;
+    case DIALOG_CHOICE_GAMBLE:
+        Dialog_Close(scene->dialog);
+        GamePanels_OpenGamble(scene->panels, Game__GetTrader(scene, index));
+        return;
     case DIALOG_CHOICE_TRADE:
         Dialog_Close(scene->dialog);
         GamePanels_OpenShop(scene->panels, Game__GetTrader(scene, index));
@@ -1899,6 +1904,9 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
     const Fighter      hero    = GamePanels_GetFighter(scene->panels);
     GamePanels_Heal(scene->panels, Monsters_TakeHealing(scene->monsters), 0);
+    for (int i = 0; i < Skills_GetTotal(skills); i++) {
+        GamePanels_SetAllies(scene->panels, i, Monsters_CountAllies(scene->monsters, skills->infos[i].id));
+    }
     for (int i = 0; i < Skills_GetTotal(skills) && scene->level != LEVEL_ID_ACT_1_TOWN; i++) {
         scene->pulse_times[i] = SDL_max(scene->pulse_times[i] - (int)SDL_min(delta, 100), 0);
         if (scene->pulse_times[i] > 0 || !Skills_IsActive(skills, i)) {

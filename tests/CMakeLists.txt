@@ -99,7 +99,7 @@ add_executable(conversation_test ./ConversationTest.c ../src/common/Conversation
 
 add_test(NAME conversation_test COMMAND $<TARGET_FILE:conversation_test>)
 
-add_executable(skills_test ./SkillsTest.c ../src/common/Skills.c ../src/common/Combat.c ../src/types/DataTable.c)
+add_executable(skills_test ./SkillsTest.c ../src/common/Skills.c ../src/common/SkillText.c ../src/common/Combat.c ../src/types/DataTable.c)
 
 add_test(NAME skills_test COMMAND $<TARGET_FILE:skills_test>)
 

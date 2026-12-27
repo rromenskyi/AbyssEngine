@@ -25,6 +25,12 @@ int main(void) {
     assert(hits > 9000 && hits < 9600);
     assert(seen[2] > 0 && seen[3] > 0 && seen[4] > 0 && seen[5] > 0);
 
+    Fighter dancer = zombie;
+    dancer.dodge   = 100;
+    for (int i = 0; i < 100; i++) {
+        assert(Combat_Strike(&hero, &dancer, &random) == 0);
+    }
+
     assert(Combat_IsStaggering(5, 60) && !Combat_IsStaggering(4, 60) && !Combat_IsStaggering(0, 1));
 
     assert(Combat_ScaleExperience(33, 1, 1) == 33 && Combat_ScaleExperience(33, 1, 50) == 33);

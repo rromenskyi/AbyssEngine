@@ -2,7 +2,16 @@
 #include "Combat.h"
 #include <string.h>
 
-#define RATE_ONE    1024
+#define RATE_ONE 1024
+// Gambling is far more expensive than the plain item, how much is our own choice
+#define GAMBLE_WARES       14
+#define GAMBLE_FACTOR      3
+#define GAMBLE_LEVEL_PRICE 400 // For each level of the hero
+#define GAMBLE_ROLLS       1000
+#define GAMBLE_UNIQUE      3 // Out of all rolls
+#define GAMBLE_SET         6
+#define GAMBLE_RARE        100
+
 #define LEVEL_AHEAD 5 // Our own choice, the files do not tell when better items are offered
 
 Trader Shop_FindTrader(const char *name) {
@@ -98,7 +107,30 @@ static int64_t Shop__GetValue(const ItemKind *kind, int quantity, int rate) {
     return result < 1 ? 1 : (result > INT32_MAX ? INT32_MAX : result);
 }
 
+void Shop_StockGamble(Shop *shop, const ItemKind *const *kinds, int count, int hero_level, uint32_t *random) {
+    shop->gamble_level = hero_level > 1 ? hero_level : 1;
+    for (int i = 0; count > 0 && i < GAMBLE_WARES; i++) {
+        Shop_Add(shop, kinds[Combat_Random(random, (uint32_t)count)], 0, false);
+    }
+}
+
+ItemQuality Shop_RollGamble(uint32_t *random) {
+    const int roll = (int)Combat_Random(random, GAMBLE_ROLLS);
+    if (roll < GAMBLE_UNIQUE) {
+        return ITEM_QUALITY_UNIQUE;
+    }
+    if (roll < GAMBLE_UNIQUE + GAMBLE_SET) {
+        return ITEM_QUALITY_SET;
+    }
+    return roll < GAMBLE_UNIQUE + GAMBLE_SET + GAMBLE_RARE ? ITEM_QUALITY_RARE : ITEM_QUALITY_MAGIC;
+}
+
 int Shop_GetPrice(const Shop *shop, const ItemKind *kind, int quantity) {
+    if (shop->gamble_level > 0) {
+        const int64_t price =
+            ((int64_t)kind->cost * GAMBLE_FACTOR) + ((int64_t)shop->gamble_level * GAMBLE_LEVEL_PRICE);
+        return (int)(price > INT32_MAX ? INT32_MAX : price);
+    }
     return (int)Shop__GetValue(kind, quantity, shop->rates.sell);
 }
 

@@ -107,6 +107,7 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
 void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
 void Monsters_DismissAllies(Monsters *monsters);
 int  Monsters_GetAllyCount(const Monsters *monsters);
+int  Monsters_CountAllies(const Monsters *monsters, int skill); // Called by the skill with this id
 bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
 
 // Shots that are aimed at the hero may meet an ally. Returns false if there is none.

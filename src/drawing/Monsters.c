@@ -647,9 +647,11 @@ static void Monsters__Shoot(Monsters *monsters, const Monster *monster, const Fi
     if (kind->shaman) {
         damage = SDL_max(Monsters__Random(monsters, fighter.min_damage, fighter.max_damage) * SPELL_DAMAGE, 1);
     } else {
+        Fighter aim        = *target;
+        aim.dodge          = target->avoid;
         fighter.min_damage = kind->min_shot;
         fighter.max_damage = kind->max_shot;
-        damage             = Combat_Strike(&fighter, target, &monsters->random);
+        damage             = Combat_Strike(&fighter, &aim, &monsters->random);
     }
     damage = Monsters__Weaken(monster, damage);
     if (monsters->shot_count < MAX_SHOTS) {
@@ -939,6 +941,14 @@ bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, do
 }
 
 int Monsters_GetAllyCount(const Monsters *monsters) { return monsters->ally_count; }
+
+int Monsters_CountAllies(const Monsters *monsters, int skill) {
+    int result = 0;
+    for (int i = 0; i < monsters->ally_count; i++) {
+        result += monsters->allies[i].skill == skill && monsters->allies[i].state != MONSTER_STATE_DYING;
+    }
+    return result;
+}
 
 void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place) {
     for (int i = 0; from != to && i < from->ally_count && to->ally_count < MONSTERS_MAX_ALLIES; i++) {
@@ -1325,7 +1335,7 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
     }
     const Curse naked[] = {CURSE_CLOAK, CURSE_SIGHT, CURSE_BATTLE_CRY, CURSE_CONVICTION};
     for (size_t i = 0; i < sizeof(naked) / sizeof(naked[0]); i++) {
-        target.defense -= target.defense * Monsters__GetCurse(monster, naked[i]) / 100;
+        target.defense -= target.defense * SDL_min(Monsters__GetCurse(monster, naked[i]), 100) / 100;
     }
     Hit against = *hit;
     if (monster->kind->undead) {

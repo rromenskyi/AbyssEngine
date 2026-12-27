@@ -625,6 +625,9 @@ const char *Skills_GetWeaponObstacle(const SkillInfo *info, const ItemKind *weap
     return launcher ? "This skill does not work with a bow" : NULL;
 }
 
+// What gets through the first skill may still be avoided by the next one
+static void Skills__AddChance(int *chance, int percent) { *chance = 100 - ((100 - *chance) * (100 - percent) / 100); }
+
 static void Skills__AddResistances(SkillBonuses *result, int percent) {
     for (int i = ELEMENT_FIRE; i < ELEMENT_COUNT; i++) {
         result->resistances[i] += i == ELEMENT_MAGIC ? 0 : percent;
@@ -633,13 +636,12 @@ static void Skills__AddResistances(SkillBonuses *result, int percent) {
 
 // The element of the skill burns with every blow
 static void Skills__AddExtra(SkillBonuses *result, const SkillInfo *info, int level) {
-    const double unit = (double)(1 << info->damage_shift) / 256.0;
-    const int    gain = Skills__GetGain(info->element_gains, level);
-    int          max  = (int)((info->max_element + gain) * unit);
     // Poison is given for each tick
-    const int time                    = info->element == ELEMENT_POISON ? info->element_time : 1;
-    max                              *= time;
-    result->min_extra[info->element] += (int)((info->min_element + gain) * unit) * time;
+    const int    time                 = info->element == ELEMENT_POISON ? info->element_time : 1;
+    const double unit                 = (double)(1 << info->damage_shift) * time / 256.0;
+    const int    gain                 = Skills__GetGain(info->element_gains, level);
+    const int    max                  = (int)((info->max_element + gain) * unit);
+    result->min_extra[info->element] += (int)((info->min_element + gain) * unit);
     result->max_extra[info->element] += max > 1 ? max : 1;
 }
 
@@ -674,11 +676,15 @@ static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int 
         result->damage += Skills_GetValue(info, 3, level);
         break;
     case SKILL_DODGE:
+        Skills__AddChance(&result->dodge, Skills_GetPart(info, 1, level));
+        break;
     case SKILL_AVOID:
+        Skills__AddChance(&result->avoid, Skills_GetPart(info, 1, level));
+        break;
     case SKILL_EVADE:
     case SKILL_WEAPON_BLOCK:
-        // What gets through the first one may still be avoided by the next one
-        result->dodge = 100 - ((100 - result->dodge) * (100 - Skills_GetPart(info, 1, level)) / 100);
+        Skills__AddChance(&result->dodge, Skills_GetPart(info, 1, level));
+        Skills__AddChance(&result->avoid, Skills_GetPart(info, 1, level));
         break;
     case SKILL_PIERCE:
         result->pierce += Skills_GetPart(info, 1, level);
@@ -740,9 +746,6 @@ static void Skills__AddBonuses(SkillBonuses *result, const SkillInfo *info, int 
         result->defense += Skills_GetValue(info, 3, level);
         result->block   += Skills_GetPart(info, 5, level);
         break;
-    case SKILL_BATTLE_COMMAND:
-        result->skill_levels += 1;
-        break;
     case SKILL_MIGHT:
     case SKILL_CONCENTRATION:
         result->damage += Skills_GetValue(info, 3, level);
@@ -799,30 +802,93 @@ SkillBonuses Skills_GetBonuses(const Skills *skills, const ItemKind *weapon) {
     return result;
 }
 
-void Skills_StartBuff(Skills *skills, int index) {
-    const SkillInfo *info  = &skills->infos[index];
-    const int        level = Skills_GetLevel(skills, index);
+SkillReach Skills_GetReach(const SkillInfo *info, int level) {
+    SkillReach result = {.effect = "Effect"};
     switch (info->id) {
     case SKILL_BONE_ARMOR:
     case SKILL_CYCLONE_ARMOR:
         // TODO: Cyclone Armor should only take damage of the elements, once monsters do such damage
-        skills->absorb[index] = Skills_GetValue(info, 1, level);
+        result.absorb = Skills_GetValue(info, 1, level);
         break;
     case SKILL_BATTLE_ORDERS:
     case SKILL_ENCHANT:
     case SKILL_HOLY_SHIELD:
     case SKILL_BATTLE_COMMAND:
     case SKILL_VENOM:
-        skills->times[index] = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        result.milliseconds = Skills_GetValue(info, 1, level) * MILLISECONDS;
         break;
     case SKILL_BURST_OF_SPEED:
     case SKILL_FADE:
-        skills->times[index] = Skills_GetValue(info, 5, level) * MILLISECONDS;
+        result.milliseconds = Skills_GetValue(info, 5, level) * MILLISECONDS;
+        break;
+    case SKILL_HOLY_FIRE:
+    case SKILL_HOLY_SHOCK:
+    case SKILL_SANCTUARY:
+    case SKILL_REDEMPTION:
+        result.radius = Skills_GetValue(info, 1, level);
+        break;
+    case SKILL_HOLY_FREEZE:
+        result.radius  = Skills_GetValue(info, 1, level);
+        result.effect  = "Slows down by";
+        result.percent = Skills_GetPart(info, 3, level);
+        break;
+    case SKILL_CONVICTION:
+        result.radius  = Skills_GetValue(info, 1, level);
+        result.effect  = "Resistances";
+        result.percent = -Skills_GetValue(info, 3, level);
+        break;
+    case SKILL_AMPLIFY_DAMAGE:
+    case SKILL_WEAKEN:
+    case SKILL_DIM_VISION:
+    case SKILL_IRON_MAIDEN:
+    case SKILL_TERROR:
+    case SKILL_CONFUSE:
+    case SKILL_LIFE_TAP:
+    case SKILL_ATTRACT:
+    case SKILL_DECREPIFY:
+    case SKILL_LOWER_RESIST:
+        result.radius       = Skills_GetValue(info, 1, level);
+        result.milliseconds = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        if (info->id == SKILL_AMPLIFY_DAMAGE || info->id == SKILL_WEAKEN) {
+            result.effect  = info->id == SKILL_WEAKEN ? "Damage of monsters" : "Damage taken";
+            result.percent = info->parameters[PARAMETER(5)] * (info->id == SKILL_WEAKEN ? -1 : 1);
+        } else if (info->id == SKILL_IRON_MAIDEN || info->id == SKILL_LIFE_TAP) {
+            result.effect  = info->id == SKILL_LIFE_TAP ? "Damage healed" : "Damage returned";
+            result.percent = Skills_GetValue(info, 5, level);
+        } else if (info->id == SKILL_LOWER_RESIST) {
+            result.effect  = "Resistances";
+            result.percent = -Skills_GetPart(info, 5, level);
+        }
+        break;
+    case SKILL_INNER_SIGHT:
+        result.effect  = "Defense of monsters";
+        result.percent = -Skills_GetPart(info, 1, level);
+        // Falls through
+    case SKILL_SLOW_MISSILES:
+        result.radius       = info->parameters[PARAMETER(5)];
+        result.milliseconds = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        break;
+    case SKILL_BATTLE_CRY:
+        result.effect       = "Damage of monsters";
+        result.percent      = Skills_GetValue(info, 5, level);
+        result.milliseconds = Skills_GetValue(info, 1, level) * MILLISECONDS;
+        break;
+    case SKILL_HOWL:
+        result.milliseconds = Skills_GetValue(info, 5, level) * MILLISECONDS;
         break;
     default:
-        skills->times[index] = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        if (info->kind == SKILL_KIND_BUFF) {
+            result.milliseconds = Skills_GetValue(info, 3, level) * MILLISECONDS;
+        }
         break;
     }
+    return result;
+}
+
+void Skills_StartBuff(Skills *skills, int index) {
+    const SkillReach reach = Skills_GetReach(&skills->infos[index], Skills_GetLevel(skills, index));
+    skills->absorb[index]  = reach.absorb;
+    skills->times[index]   = reach.milliseconds;
 }
 
 void Skills_Update(Skills *skills, int milliseconds) {

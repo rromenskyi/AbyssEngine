@@ -12,7 +12,8 @@ typedef struct Fighter {
     int min_damage;
     int max_damage;
     int block;          // Chance to stop a blow, in percent
-    int dodge;          // Chance to avoid blows and arrows, in percent
+    int dodge;          // Chance to avoid a blow, in percent
+    int avoid;          // The same for missiles
     int thorns;         // What a blow costs the attacker
     int thorns_percent; // The same as a part of its damage
 } Fighter;

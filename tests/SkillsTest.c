@@ -1,5 +1,5 @@
 #undef NDEBUG
-#include "../src/common/Skills.h"
+#include "../src/common/SkillText.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -81,6 +81,15 @@ int main(void) {
     assert(hit.chill == 2000 && hit.stun == 0);
     assert(is_near(Skills_GetMana(&skills.infos[bolt], 1), 2.5) &&
            is_near(Skills_GetMana(&skills.infos[bolt], 3), 3.5));
+
+    // The player sees what one more point is worth
+    const SkillText now  = SkillText_Describe(&skills, armor, 2, &fighter, &bonuses);
+    const SkillText next = SkillText_Describe(&skills, armor, 3, &fighter, &bonuses);
+    assert(now.count == 3 && strcmp(now.lines[1], "Defense: +35%") == 0);
+    assert(next.count == 3 && strcmp(next.lines[1], "Defense: +40%") == 0);
+    assert(strcmp(now.lines[2], "Lasts: 4.4 seconds") == 0);
+    assert(SkillText_Describe(&skills, ball, 0, &fighter, &bonuses).count == 0);
+    assert(skills.levels[armor] == 2);
 
     // Buffs end
     assert(!Skills_IsActive(&skills, armor));
