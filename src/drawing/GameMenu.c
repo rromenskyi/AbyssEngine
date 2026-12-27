@@ -28,6 +28,7 @@ struct GameMenu {
     Sprite  *texts[ENTRY_COUNT];
     SDL_Rect bounds[ENTRY_COUNT];
     Sprite  *mark;
+    int      mark_width; // Of the widest image, the others are centered by their offsets
     uint64_t time;
     int      selected;
     int      mouse_x; // The mouse only chooses when it moves, so that it does not fight with the keys
@@ -42,6 +43,12 @@ GameMenu *GameMenu_Create(const char *palette_name) {
     FAIL_IF_NULL(result);
     result->mark = Sprite_Create(MENU_MARK, palette_name);
     Sprite_SetBlendMode(result->mark, SDL_BLENDMODE_BLEND);
+    for (uint32_t frame = 0; frame < Sprite_GetFrameCount(result->mark); frame++) {
+        int width;
+        int height;
+        Sprite_GetFrameSize(result->mark, frame, &width, &height);
+        result->mark_width = SDL_max(result->mark_width, width);
+    }
     for (int i = 0; i < ENTRY_COUNT; i++) {
         SDL_Rect *bounds = &result->bounds[i];
         result->texts[i] = Sprite_Create(entries[i].path, palette_name);
@@ -138,7 +145,7 @@ void GameMenu_Draw(const GameMenu *menu) {
             int            height;
             Sprite_GetFrameSize(menu->mark, frame, &width, &height);
             const int y = bounds->y + ((bounds->h + height) / 2); // Its lower edge
-            Sprite_Draw(menu->mark, frame, bounds->x - width - MARK_GAP, y);
+            Sprite_Draw(menu->mark, frame, bounds->x - menu->mark_width - MARK_GAP, y);
             Sprite_Draw(menu->mark, count - 1 - frame, bounds->x + bounds->w + MARK_GAP, y); // Turns the other way
         }
     }
