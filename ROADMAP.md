@@ -16,6 +16,7 @@ everything under "Done when" can be done in the running game.
 - [x] Monsters, melee combat, bows and crossbows, experience and levels
 - [x] Loot, gold and trading
 - [x] Equipment shown on the hero, town portals
+- [x] Chests with loot in the Blood Moor
 - [x] File lookups are case-insensitive so the game loads on macOS
 
 ## M1: The first quest
@@ -107,7 +108,10 @@ To be picked up when a milestone touches them.
   come before single skills.
 - **Saves change with every milestone.** Older heroes should keep loading, so each change of the format needs a test.
 
+## Later
+
+- [ ] Multiplayer, not designed yet
+
 ## Not planned
 
-- Multiplayer
 - Compatibility with original save files
