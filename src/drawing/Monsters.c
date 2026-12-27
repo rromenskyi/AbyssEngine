@@ -25,6 +25,7 @@
 #define ACTIVE_DISTANCE 60 // Those further away from the hero do nothing
 #define SIGHT_DISTANCE  18
 #define LOSE_DISTANCE   35
+#define RUN_FACTOR      1.7 // Our own choice
 #define ATTACK_DISTANCE 2.2
 #define CROWD_DISTANCE  1.0
 #define FLEE_DISTANCE   12
@@ -268,10 +269,13 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
     kind->reach      = ATTACK_DISTANCE + SDL_max(DataTable_GetInt(table, row, "MeleeRng") - 1, 0);
     kind->walk_speed = SDL_max(DataTable_GetInt(table, row, "Velocity"), 1);
     kind->run_speed  = SDL_max(DataTable_GetInt(table, row, "Run"), 1);
-    kind->coward     = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
-    kind->shaman     = strcmp(DataTable_GetString(table, row, "Type"), "FallenShaman") == 0;
-    kind->undead     = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
-    kind->light      = DataTable_GetInt(table, row, "Light");
+    if (DataTable_GetInt(table, row, "ModeRN") != 0) { // The table lets some of them run as slowly as they walk
+        kind->run_speed = SDL_max(kind->run_speed, kind->walk_speed * RUN_FACTOR);
+    }
+    kind->coward = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
+    kind->shaman = strcmp(DataTable_GetString(table, row, "Type"), "FallenShaman") == 0;
+    kind->undead = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
+    kind->light  = DataTable_GetInt(table, row, "Light");
     for (int i = 0; i < ELEMENT_COUNT; i++) {
         kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
     }

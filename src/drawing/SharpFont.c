@@ -110,8 +110,11 @@ SDL_Texture *SharpFont_Render(const SharpFont *font, const char *text, const Tex
     if (capital <= 0 || length <= 0 || style->capital_height <= 0 || width <= 0 || height <= 0) {
         return NULL;
     }
-    const float scale_y = style->capital_height * scale / capital;
-    const float stretch = SDL_clamp((float)style->width * scale / (length * scale_y), MIN_STRETCH, MAX_STRETCH);
+    const float normal  = style->capital_height * scale / capital;
+    const float wanted  = (float)style->width * scale / (length * normal);
+    const float stretch = SDL_clamp(wanted, MIN_STRETCH, MAX_STRETCH);
+    // Texts that are still too long get smaller, so that nothing is cut off
+    const float scale_y = normal * SDL_min(wanted / stretch, 1);
     const float scale_x = scale_y * stretch;
     uint8_t    *opacity = calloc((size_t)width * (size_t)height, 1);
     uint32_t   *pixels  = malloc((size_t)width * (size_t)height * sizeof(uint32_t));
