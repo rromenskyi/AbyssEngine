@@ -468,8 +468,14 @@ static void Game__DrawFoe(const SceneGame *scene) {
     Label_Draw(scene->foe_label, VIEW_WIDTH / 2, back.y + 2);
 }
 
-// Alt shows the names of everything on the ground
+// Alt shows the names of everything on the ground. On a Mac the key at its place is Command.
 static bool Game__ShowsNames(void) {
+#ifdef __APPLE__
+    if (InputManager_IsKeyPressed(SDL_SCANCODE_LGUI) || InputManager_IsKeyPressed(SDL_SCANCODE_RGUI) ||
+        (SDL_GetModState() & KMOD_GUI) != 0) {
+        return true;
+    }
+#endif
     return InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT) ||
            (SDL_GetModState() & KMOD_ALT) != 0;
 }

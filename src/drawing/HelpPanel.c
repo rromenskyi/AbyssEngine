@@ -14,7 +14,12 @@
 #define TEXT_X     (AREA_X + 190)
 #define FIRST_Y    (AREA_Y + 52)
 #define ROW_HEIGHT 24
-#define SHADE      0xC8
+#ifdef __APPLE__
+#define NAMES_KEY "Command or Alt"
+#else
+#define NAMES_KEY "Alt"
+#endif
+#define SHADE 0xC8
 
 static const struct {
     const char *key;
@@ -23,7 +28,7 @@ static const struct {
     {"Left button",  "Walk, attack, pick up"            },
     {"Right button", "Use the chosen skill"             },
     {"Shift",        "Attack without walking"           },
-    {"Alt",          "Names of what lies on the ground" },
+    {NAMES_KEY,      "Names of what lies on the ground" },
     {"R",            "Walk or run"                      },
     {"1 - 4",        "Use a potion from the belt"       },
     {"F1 - F8",      "Choose or assign a skill"         },
