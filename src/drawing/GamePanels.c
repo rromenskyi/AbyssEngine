@@ -781,6 +781,12 @@ void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint) {
     panels->left     = LEFT_WAYPOINTS;
 }
 
+void GamePanels_CloseWaypoints(GamePanels *panels) {
+    if (panels->left == LEFT_WAYPOINTS) {
+        panels->left = LEFT_NONE;
+    }
+}
+
 int GamePanels_TakeWaypoint(GamePanels *panels) {
     const int result        = panels->chosen_waypoint;
     panels->chosen_waypoint = NO_WAYPOINT;
@@ -945,7 +951,7 @@ void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->r
 
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
-Fighter GamePanels_GetFighter(const GamePanels *panels) {
+static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
     const HeroStats *stats     = &panels->stats;
     Fighter          result    = {.level = panels->hero.level,
                                   .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
@@ -972,12 +978,13 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
         result.block += item->kind->block;
         // A bow without arrows is no better than bare hands
         if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
-            // TODO: Thrown weapons should hit from a distance
             added =
                 Combat_GetAttributeDamage(strength, item->kind->strength_bonus, dexterity, item->kind->dexterity_bonus);
             const int percent = 100 + added.percent + GamePanels__GetProperty(&item->saved, ITEM_STAT_DAMAGE_PERCENT);
-            result.min_damage = (item->kind->min_damage * percent / 100) + added.min;
-            result.max_damage = (item->kind->max_damage * percent / 100) + added.max;
+            const int min     = thrown ? item->kind->min_throw : item->kind->min_damage;
+            const int max     = thrown ? item->kind->max_throw : item->kind->max_damage;
+            result.min_damage = (min * percent / 100) + added.min;
+            result.max_damage = (max * percent / 100) + added.max;
         }
     }
     // Without a shield nothing is blocked
@@ -997,12 +1004,36 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
     return result;
 }
 
+Fighter GamePanels_GetFighter(const GamePanels *panels) { return GamePanels__GetFighter(panels, false); }
+
+const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit) {
+    const int index = Inventory_FindThrown(&panels->inventory);
+    if (index == NO_ITEM) {
+        return NULL;
+    }
+    const ItemKind *kind = panels->inventory.items[index].kind;
+    *hit = (Hit){.fighter = GamePanels__GetFighter(panels, true), .critical = GamePanels_GetBonuses(panels).critical};
+    if (kind->grenade) {
+        // They never miss. Strong heroes throw them a bit harder, that is our own choice.
+        const AttributeDamage added =
+            Combat_GetAttributeDamage(panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH], 100, 0, 0);
+        hit->min[ELEMENT_PHYSICAL]     = kind->min_throw + added.min;
+        hit->max[ELEMENT_PHYSICAL]     = kind->max_throw + added.max;
+        hit->min[kind->throw_element] += kind->min_throw_element;
+        hit->max[kind->throw_element] += kind->max_throw_element;
+    } else {
+        hit->weapon = true;
+        GamePanels_AddItemDamage(panels, hit);
+    }
+    return kind;
+}
+
 static bool GamePanels__IsForCrossbows(const char *quiver_type) { return strcmp(quiver_type, "xboq") == 0; }
 
 Shot GamePanels_GetShot(GamePanels *panels) {
     const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
     if (launcher == NULL) {
-        return SHOT_NONE;
+        return Inventory_FindThrown(&panels->inventory) == NO_ITEM ? SHOT_NONE : SHOT_THROW;
     }
     if (!Inventory_Reload(&panels->inventory)) {
         return SHOT_EMPTY;
@@ -1012,7 +1043,11 @@ Shot GamePanels_GetShot(GamePanels *panels) {
 
 Shot GamePanels_TakeShot(GamePanels *panels) {
     const Shot result = GamePanels_GetShot(panels);
-    if (result > SHOT_EMPTY) {
+    if (result == SHOT_THROW) {
+        Inventory_Throw(&panels->inventory);
+        GamePanels__UpdateStats(panels);
+        panels->changed = true;
+    } else if (result > SHOT_EMPTY) {
         Inventory_UseAmmunition(&panels->inventory);
         panels->changed = true;
         if (GamePanels_GetShot(panels) == SHOT_EMPTY) {
@@ -2065,6 +2100,13 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
     DamageRange   result = {"Attack", hero.min_damage, hero.max_damage, hero.attack_rating};
     Hit           plain  = {.fighter = hero};
     GamePanels_AddItemDamage(panels, &plain);
+    Hit             thrown;
+    const ItemKind *weapon = index == NO_SKILL ? GamePanels_GetThrow(panels, &thrown) : NULL;
+    if (weapon != NULL) {
+        result = (DamageRange){"Throw", weapon->grenade ? 0 : thrown.fighter.min_damage,
+                               weapon->grenade ? 0 : thrown.fighter.max_damage, hero.attack_rating};
+        plain  = thrown;
+    }
     if (index == NO_SKILL) {
         for (int i = 0; i < ELEMENT_COUNT; i++) {
             result.min += plain.min[i];

@@ -65,7 +65,7 @@ Levels start to matter, and classes start to play differently.
 - [ ] Stony Field, Dark Wood, Black Marsh and Tamoe Highland
 - [ ] Caves, crypts, the Tower, the Monastery, the Jail, the Cathedral and the Catacombs
 - [x] The automap
-- [ ] Waypoints
+- [ ] Waypoints of the other levels
 - [ ] All six quests, with Cain, Tristram, Blood Raven, the Countess and the Smith
 - [ ] The remaining monsters of the act
 - [ ] Hirelings

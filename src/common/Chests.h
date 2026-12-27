@@ -4,7 +4,7 @@
 #include "../types/DataTable.h"
 #include "PathFinder.h"
 
-#define CHESTS_MAX             12 // On a level
+#define CHESTS_MAX             8 // On a level
 #define CHEST_CLASS_MAX_LENGTH 31
 
 typedef struct ChestPlace {

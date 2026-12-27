@@ -134,8 +134,9 @@ static bool Population__CreateCharacter(Population *population, Entity *entity, 
     entity->name      = kind->name;
     entity->character = Population__FindImages(population, kind);
     if (entity->character == NULL) {
-        entity->character =
-            Character_CreateMonster(DataTable_GetString(monsters, row, "Code"), CHARACTER_NO_WEAPON, 0, palette_name);
+        const char    *token = DataTable_GetString(monsters, row, "Code");
+        const HeroLook look  = Character_PickLook(token, CHARACTER_NO_WEAPON, 0);
+        entity->character    = Character_CreateMonster(token, &look, palette_name);
     }
     if (entity->source->path_length > 0 || kind->wanders) {
         entity->speed = DataTable_GetInt(monsters, row, "Velocity");

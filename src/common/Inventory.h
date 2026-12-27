@@ -1,6 +1,7 @@
 #ifndef ABYSS_INVENTORY_H
 #define ABYSS_INVENTORY_H
 
+#include "Combat.h"
 #include "HeroSave.h"
 
 #define NO_ITEM          (-1)
@@ -52,6 +53,13 @@ typedef struct ItemKind {
     bool     prefers_belt;
     int      min_damage;
     int      max_damage;
+    int      missile; // What it looks like when it is thrown, a number in the table of missiles, or zero
+    bool     grenade; // Breaks where it lands and only does the damage of a throw
+    int      min_throw;
+    int      max_throw;
+    Element  throw_element;
+    int      min_throw_element;
+    int      max_throw_element;
     int      strength_bonus; // Percent of the strength that is added to the damage, in percent
     int      dexterity_bonus;
     int      defense;
@@ -111,6 +119,12 @@ const ItemKind *Inventory_GetLauncher(const Inventory *inventory);
 bool Inventory_Reload(Inventory *inventory);
 
 bool Inventory_UseAmmunition(Inventory *inventory); // Takes one shot. Returns false if there is none left.
+
+// Finds the weapon in the hand that can be thrown, or NO_ITEM
+int Inventory_FindThrown(const Inventory *inventory);
+
+// Takes one of them from the hand. When the last one is gone, others of the same kind follow from the backpack.
+void Inventory_Throw(Inventory *inventory);
 
 void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 

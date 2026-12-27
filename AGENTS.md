@@ -28,6 +28,7 @@ Working:
 - Skeletons, clay golems, ravens and spirit wolves that fight for the hero, follow through portals and levels, and are
   attacked by monsters (`Monsters.c` keeps them apart from the monsters)
 - Waypoints in the town and the Cold Plains with the list of the first act, saved with the hero
+- Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
 - Shadows of everybody who stands, and a menu on Esc that stops the game
 - The control panel, the inventory, the belt and the stash; heroes start with the items of their class, and items are saved
@@ -75,7 +76,7 @@ stock. What lies on the ground is gone when the game is left. The amount of gold
 number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
 open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,
 like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
-uniques. Monsters other than shamans, and thrown weapons, only hit from close by. How many followers shamans have, how
+uniques. Monsters other than shamans only hit from close by. Poison works at once instead of over time. How many followers shamans have, how
 often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
 in the tables. Fights are silent except for shots, as is everything but music, speech and falling items. Death costs
 nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. About

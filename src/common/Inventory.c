@@ -290,6 +290,32 @@ bool Inventory_UseAmmunition(Inventory *inventory) {
     return true;
 }
 
+int Inventory_FindThrown(const Inventory *inventory) {
+    for (int i = 0; i < inventory->count; i++) {
+        const InventoryItem *item = &inventory->items[i];
+        if (item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->missile > 0 && item->saved.quantity > 0) {
+            return i;
+        }
+    }
+    return NO_ITEM;
+}
+
+void Inventory_Throw(Inventory *inventory) {
+    const int index = Inventory_FindThrown(inventory);
+    if (index == NO_ITEM || --inventory->items[index].saved.quantity > 0) {
+        return;
+    }
+    const ItemKind *kind = inventory->items[index].kind;
+    Inventory_Remove(inventory, index);
+    for (int i = 0; i < inventory->count; i++) {
+        const InventoryItem *item = &inventory->items[i];
+        if (item->kind == kind && item->saved.place == ITEM_PLACE_BACKPACK && item->saved.quantity > 0) {
+            Inventory_Equip(inventory, i);
+            return;
+        }
+    }
+}
+
 void Inventory_Remove(Inventory *inventory, int index) {
     if (index < 0 || index >= inventory->count) {
         return;

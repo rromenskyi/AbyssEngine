@@ -27,6 +27,16 @@ typedef enum MissileKind {
     MISSILE_TWISTER,
     MISSILE_TORNADO,
     MISSILE_FIRE_BOMB,
+    MISSILE_JAVELIN,
+    MISSILE_GLAIVE,
+    MISSILE_THROWN_AXE,
+    MISSILE_THROWN_KNIFE,
+    MISSILE_OIL_POTION,
+    MISSILE_EXPLOSIVE_POTION,
+    MISSILE_FULMINATING_POTION,
+    MISSILE_RANCID_POTION,
+    MISSILE_CHOKING_POTION,
+    MISSILE_STRANGLING_POTION,
     MISSILE_NOVA, // The rest is only for show
     MISSILE_FROST_NOVA,
     MISSILE_GROUND_FIRE,
@@ -39,6 +49,8 @@ typedef enum MissileKind {
     MISSILE_CORPSE_EXPLOSION,
     MISSILE_SHAMAN_FIRE,
     MISSILE_SHAMAN_EXPLOSION,
+    MISSILE_POTION_EXPLOSION,
+    MISSILE_GAS_CLOUD,
     MISSILE_KIND_COUNT,
     NO_MISSILE
 } MissileKind;
@@ -56,6 +68,10 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
                     double direction_x, double direction_y);
 void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Monsters *monsters,
                      MonsterKillCallback on_kill, void *context);
+
+// Throws a weapon with the given number in the table. The direction leads to the target, where grenades break.
+void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit, double x, double y,
+                    double direction_x, double direction_y);
 
 // Shoots at the hero instead of the monsters
 void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot);

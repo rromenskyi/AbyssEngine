@@ -41,6 +41,7 @@
 #define WARP_LIMIT      10  // The way may end a bit earlier
 #define MIN_REGION      500 // Smaller places without a way out are not entered
 #define SHOT_RANGE      25
+#define THROW_RANGE     14 // Our own choice
 #define SWING_REACH     1.5
 #define LOOT_RANGE      2
 #define MAX_PLATES      64
@@ -1156,6 +1157,9 @@ static void Game__UpdateWarp(SceneGame *scene) {
 
 // Takes the hero to the waypoint that was chosen in the list
 static void Game__UpdateWaypoint(SceneGame *scene) {
+    if (scene->walker.path != NULL && scene->visited == NOBODY) {
+        GamePanels_CloseWaypoints(scene->panels); // The hero walks away
+    }
     const int waypoint = GamePanels_TakeWaypoint(scene->panels);
     for (enum AreaId id = AREA_ACT_1; waypoint != NO_WAYPOINT && id < AREA_COUNT; id++) {
         if (area_infos[id].waypoint != waypoint) {
@@ -1388,7 +1392,10 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
     double y;
     Game__GetAim(scene, &x, &y);
     Character_LookAt(scene->hero, x, y);
-    Game__PlayHero(scene, Game__GetAttackMode(scene, info));
+    const bool throws = shooting && info == NULL && GamePanels_GetShot(scene->panels) == SHOT_THROW;
+    Game__PlayHero(scene, throws && Character_HasMode(scene->hero, CHARACTER_MODE_THROW)
+                              ? CHARACTER_MODE_THROW
+                              : Game__GetAttackMode(scene, info));
     scene->attacking = true;
     scene->shooting  = shooting;
 }
@@ -1494,8 +1501,17 @@ static void Game__FinishAttack(SceneGame *scene) {
         Game__Strike(scene, &hit, 1);
         return;
     }
-    const Shot shot = GamePanels_TakeShot(scene->panels);
-    if (shot > SHOT_EMPTY) {
+    Hit             thrown;
+    const ItemKind *weapon = GamePanels_GetThrow(scene->panels, &thrown); // Before it is gone
+    const Shot      shot   = GamePanels_TakeShot(scene->panels);
+    if (shot == SHOT_THROW && weapon != NULL) {
+        double x;
+        double y;
+        Game__GetAim(scene, &x, &y);
+        Character_LookAt(scene->hero, x, y);
+        Missiles_Throw(scene->missiles, weapon->missile, weapon->grenade, &thrown, scene->walker.x, scene->walker.y, x,
+                       y);
+    } else if (shot > SHOT_EMPTY) {
         double x;
         double y;
         Game__GetAim(scene, &x, &y);
@@ -1556,8 +1572,14 @@ static void Game__UpdateFight(SceneGame *scene) {
     const PathGrid  grid  = LevelMap_GetCollision(scene->map);
     const PathPoint cell  = {(int)floor(x), (int)floor(y)};
     const PathGrid  cover = LevelMap_GetCover(scene->map);
-    const bool      shoot = distance <= SHOT_RANGE && scene->level != LEVEL_ID_ACT_1_TOWN &&
-                       Walker_IsWayFree(&scene->walker, &cover, cell) && !Game__IsBlow(scene);
+    // Weapons that can be thrown are also good for blows, except for grenades
+    const Shot shot = GamePanels_GetShot(scene->panels);
+    Hit        thrown;
+    const bool throws = scene->skill == NO_SKILL && shot == SHOT_THROW;
+    const bool close  = throws && distance <= HIT_RANGE && !GamePanels_GetThrow(scene->panels, &thrown)->grenade;
+    const bool shoot  = !close && distance <= (throws ? THROW_RANGE : SHOT_RANGE) &&
+                       scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
+                       !Game__IsBlow(scene);
     if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
         Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {

@@ -29,7 +29,7 @@ void GamePanels_ShowMessage(GamePanels *panels, const char *text);
 bool GamePanels_Close(GamePanels *panels);               // Returns false if nothing was open
 int  GamePanels_GetViewCenter(const GamePanels *panels); // The middle of the visible part of the map
 // What the hero can shoot with
-typedef enum Shot { SHOT_NONE, SHOT_EMPTY, SHOT_ARROW, SHOT_BOLT } Shot;
+typedef enum Shot { SHOT_NONE, SHOT_EMPTY, SHOT_ARROW, SHOT_BOLT, SHOT_THROW } Shot;
 
 void GamePanels_ToggleRunning(GamePanels *panels);
 bool GamePanels_IsRunning(const GamePanels *panels);
@@ -85,6 +85,10 @@ void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kil
 // The list of waypoints. The one with the given number is known from then on.
 void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);
 bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint);
+void GamePanels_CloseWaypoints(GamePanels *panels);
 int  GamePanels_TakeWaypoint(GamePanels *panels); // The one that was chosen just now, or NO_WAYPOINT
+
+// Fills in what the weapon in the hand does when it is thrown and returns it, or NULL if it stays in the hand
+const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit);
 
 #endif // ABYSS_GAME_PANELS_H

@@ -9,9 +9,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ITEM_SIZE 4
-#define GROUP_LEVELS  3
-#define MAX_STOCK     100
+#define FIRST_FIRE_POTION 44 // Rows of the table of missiles, from the weakest to the strongest
+#define LAST_FIRE_POTION  46
+#define FIRST_GAS_POTION  47
+#define LAST_GAS_POTION   49
+#define POISON_UNIT       256 // Poison is given in parts of a point for each tick
+#define MAX_ITEM_SIZE     4
+#define GROUP_LEVELS      3
+#define MAX_STOCK         100
 
 struct ItemTable {
     DataTable *types;
@@ -106,6 +111,19 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
         kind->strength_bonus  = DataTable_GetInt(items, row, "StrBonus");
         kind->dexterity_bonus = DataTable_GetInt(items, row, "DexBonus");
     }
+    // Bows have missiles in the table, too
+    if (kind->weapon && kind->ammunition[0] == '\0' && DataTable_GetInt(items, row, "stackable") != 0) {
+        kind->missile   = DataTable_GetInt(items, row, "missiletype");
+        kind->min_throw = DataTable_GetInt(items, row, "minmisdam");
+        kind->max_throw = DataTable_GetInt(items, row, "maxmisdam");
+        kind->grenade   = ItemMagic_IsOfType(types, type, "tpot");
+        // The table mixes up the small and the large ones
+        if (kind->grenade && kind->missile >= FIRST_FIRE_POTION && kind->missile <= LAST_FIRE_POTION) {
+            kind->missile = FIRST_FIRE_POTION + LAST_FIRE_POTION - kind->missile;
+        } else if (kind->grenade && kind->missile >= FIRST_GAS_POTION && kind->missile <= LAST_GAS_POTION) {
+            kind->missile = FIRST_GAS_POTION + LAST_GAS_POTION - kind->missile;
+        }
+    }
     // TODO: Roll the defense of each item
     kind->defense            = (DataTable_GetInt(items, row, "minac") + DataTable_GetInt(items, row, "maxac")) / 2;
     kind->cost               = DataTable_GetInt(items, row, "cost");
@@ -149,6 +167,29 @@ static DataTable *ItemTable__ReadFile(const char *path) {
     return result;
 }
 
+// What grenades do is in the table of missiles
+static void ItemTable__LoadGrenades(ItemTable *table) {
+    DataTable *missiles = ItemTable__ReadFile(TABLE_MISSILES);
+    for (int i = 0; i < table->count; i++) {
+        ItemKind *kind = &table->kinds[i];
+        if (!kind->grenade) {
+            continue;
+        }
+        const int  row    = DataTable_FindRow(missiles, "Id", kind->missile);
+        const bool poison = strcmp(DataTable_GetString(missiles, row, "EType"), "pois") == 0;
+        const int  min    = DataTable_GetInt(missiles, row, "EMin");
+        const int  max    = DataTable_GetInt(missiles, row, "EMax");
+        const int  time   = DataTable_GetInt(missiles, row, "ELen");
+        kind->min_throw   = DataTable_GetInt(missiles, row, "MinDamage");
+        kind->max_throw   = DataTable_GetInt(missiles, row, "MaxDamage");
+        // TODO: Poison should work over time
+        kind->throw_element     = poison ? ELEMENT_POISON : ELEMENT_FIRE;
+        kind->min_throw_element = poison ? min * time / POISON_UNIT : min;
+        kind->max_throw_element = poison ? (max > min ? max : min) * time / POISON_UNIT : (max > min ? max : min);
+    }
+    DataTable_Destroy(&missiles);
+}
+
 ItemTable *ItemTable_Create(void) {
     static const char *const paths[] = {TABLE_WEAPONS, TABLE_ARMOR, TABLE_MISC_ITEMS};
     ItemTable               *result  = calloc(1, sizeof(ItemTable));
@@ -169,6 +210,7 @@ ItemTable *ItemTable_Create(void) {
         DataTable_Destroy(&items);
     }
     result->types = types;
+    ItemTable__LoadGrenades(result);
     LOG_DEBUG("%d kinds of items loaded", result->count);
     return result;
 }

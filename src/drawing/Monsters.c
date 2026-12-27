@@ -175,12 +175,21 @@ static const char *const resistance_columns[ELEMENT_COUNT] = {
     [ELEMENT_LIGHTNING] = "LightResist", [ELEMENT_MAGIC] = "MagicResist", [ELEMENT_POISON] = "PoisonResist"};
 
 static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int row, const char *palette_name) {
+    const char *token = DataTable_GetString(table, row, "Code");
+    HeroLook    looks[MAX_VARIANTS];
     for (uint32_t i = 0; i < MAX_VARIANTS; i++) {
         if (kind->images[i] != NULL) {
             continue; // Shared with another one of its kind
         }
-        kind->images[i] = Character_CreateMonster(DataTable_GetString(table, row, "Code"),
-                                                  DataTable_GetString(table, row, "BaseW"), i, palette_name);
+        looks[i] = Character_PickLook(token, DataTable_GetString(table, row, "BaseW"), i);
+        for (uint32_t k = 0; k < i && kind->images[i] == NULL; k++) {
+            if (memcmp(&looks[k], &looks[i], sizeof(HeroLook)) == 0) {
+                kind->images[i] = Character_Clone(kind->images[k]);
+            }
+        }
+        if (kind->images[i] == NULL) {
+            kind->images[i] = Character_CreateMonster(token, &looks[i], palette_name);
+        }
         if (kind->images[i] == NULL) {
             while (i > 0) {
                 Character_Destroy(&kind->images[--i]);

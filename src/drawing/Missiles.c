@@ -25,6 +25,8 @@
 #define MAX_STRUCK       16
 #define TRAIL_TIME       120  // Milliseconds between two parts of a trail
 #define REPEAT_TIME      1000 // Until something that stays with a monster hits it again
+#define THROW_SOUND      "ESOUND_WEAPON_THROW_%d"
+#define THROW_SOUNDS     3
 #define PI               3.14159265358979323846
 
 typedef struct Image {
@@ -33,7 +35,8 @@ typedef struct Image {
 } Image;
 
 typedef struct KindInfo {
-    uint8_t  *data; // NULL if there is nothing to show
+    int       number; // In the table
+    uint8_t  *data;   // NULL if there is nothing to show
     size_t    size;
     double    speed; // Subtiles per second
     double    time;  // Milliseconds until it is gone
@@ -85,45 +88,61 @@ static const struct {
     MissileKind trail;
     bool        repeats; // Hits the same monster again after some time
 } kind_infos[MISSILE_KIND_COUNT] = {
-    [MISSILE_ARROW]       = {"Arrow",                 "ESOUND_WEAPON_BOW_%d",             5, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_BOLT]        = {"Bolt",                  "ESOUND_WEAPON_XBOW_%d",            4, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_MAGIC_ARROW] = {"MagicArrow",            "ESOUND_AMAZON_MAGICARROW_%d",      3, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRE_ARROW] = {"FireArrow",             "ESOUND_AMAZON_FIREARROW_%d",       3, MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
-    [MISSILE_COLD_ARROW] = {"ColdArrow",             "ESOUND_AMAZON_COLDARROW_%d",       3, MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_ICE_ARROW]  = {"IceArrow",              "ESOUND_AMAZON_COLDARROW_%d",       3, MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_EXPLODING_ARROW] = {"ExplodingArrow",        "ESOUND_AMAZON_FIREARROW_%d",       3, MISSILE_BIG_EXPLOSION,    3,
-                             NO_MISSILE,                                                                                                       false},
-    [MISSILE_FIRE_BOLT] = {"FireBolt",              "ESOUND_SORCERESS_FIREBOLT_%d",     3, MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
-    [MISSILE_FIRE_BALL] = {"FireBall",              "ESOUND_SORCERESS_FIREBALL_%d",     3, MISSILE_BIG_EXPLOSION,    3, NO_MISSILE,          false},
-    [MISSILE_CHARGED_BOLT] = {"ChargedBolt",           "ESOUND_SORCERESS_CHARGEDBOLT_%d",  1, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_ICE_BOLT]     = {"IceBolt",               "ESOUND_SORCERESS_ICEBOLT_%d",      3, MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_ICE_BLAST] = {"IceBlast",              "ESOUND_SORCERESS_ICEBOLT_%d",      3, MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_GLACIAL_SPIKE] = {"GlacialSpike",          "ESOUND_SORCERESS_GLACIALSPIKE_%d", 3, MISSILE_FREEZE_EXPLOSION, 4,
-                             NO_MISSILE,                                                                                                       false},
-    [MISSILE_TEETH]      = {"Teeth",                 "ESOUND_NECROMANCER_TEETH_%d",      3, MISSILE_TEETH_EXPLOSION,  0, NO_MISSILE,          false},
-    [MISSILE_BONE_SPEAR] = {"BoneSpear",             "ESOUND_NECROMANCER_BONESPEAR_%d",  3, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_HOLY_BOLT]  = {"HolyBolt",              "ESOUND_PALADIN_HOLYBOLT_%d",       3, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRESTORM]  = {"FireStormMaker",        NULL,                               0, NO_MISSILE,               0, MISSILE_GROUND_FIRE, false},
-    [MISSILE_MOLTEN_BOULDER]   = {"Moltenboulder",         "ESOUND_DRUID_BOULDEREREMERGE",     1, MISSILE_BIG_EXPLOSION,    3,
-                             MISSILE_GROUND_FIRE,                                                                                              false},
-    [MISSILE_ARCTIC_BLAST]     = {"ArcticBlast1",          NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_TWISTER]          = {"Twister",               "ESOUND_DRUID_TWISTER",             1, NO_MISSILE,               0, NO_MISSILE,          true },
-    [MISSILE_TORNADO]          = {"Tornado",               "ESOUND_DRUID_TORNADO",             1, NO_MISSILE,               0, NO_MISSILE,          true },
-    [MISSILE_FIRE_BOMB]        = {"Bomb in Air",           NULL,                               0, MISSILE_BOMB_EXPLOSION,   2, NO_MISSILE,          false},
-    [MISSILE_NOVA]             = {"Nova",                  NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FROST_NOVA]       = {"FrostNova",             NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_GROUND_FIRE]      = {"FireStorm",             NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRE_EXPLOSION]   = {"FireExplode",           "ESOUND_EXPLOSION_SMALL_%d",        3, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_BIG_EXPLOSION]    = {"ExplodingArrowExplode", "ESOUND_EXPLOSION_MEDIUM_%d",       3, NO_MISSILE,               0, NO_MISSILE,
-                             false                                                                                                                  },
-    [MISSILE_BOMB_EXPLOSION]   = {"Bomb Explosion",        "ESOUND_EXPLOSION_SMALL_%d",        3, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_ICE_EXPLOSION]    = {"IceExplode",            NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FREEZE_EXPLOSION] = {"FreezingArrowExplode1", NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_TEETH_EXPLOSION]  = {"TeethExplode",          NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_CORPSE_EXPLOSION] = {"CorpseExplosion",       "ESOUND_NECROMANCER_CORPSEEXP_%d",  6, NO_MISSILE,               0, NO_MISSILE,
-                             false                                                                                                                  },
-    [MISSILE_SHAMAN_FIRE] = {"ShaFire1",              "ESOUND_MONSTER_FIREBALL",          1, MISSILE_SHAMAN_EXPLOSION, 0, NO_MISSILE,          false},
-    [MISSILE_SHAMAN_EXPLOSION] = {"ShamanExp",             NULL,                               0, NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_ARROW]       = {"Arrow",                 "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_BOLT]        = {"Bolt",                  "ESOUND_WEAPON_XBOW_%d",            4,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_MAGIC_ARROW] = {"MagicArrow",            "ESOUND_AMAZON_MAGICARROW_%d",      3,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_FIRE_ARROW] = {"FireArrow",             "ESOUND_AMAZON_FIREARROW_%d",       3,            MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
+    [MISSILE_COLD_ARROW] = {"ColdArrow",             "ESOUND_AMAZON_COLDARROW_%d",       3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
+    [MISSILE_ICE_ARROW]  = {"IceArrow",              "ESOUND_AMAZON_COLDARROW_%d",       3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
+    [MISSILE_EXPLODING_ARROW] = {"ExplodingArrow",        "ESOUND_AMAZON_FIREARROW_%d",       3,            MISSILE_BIG_EXPLOSION,    3,
+                             NO_MISSILE,                                                                                                                  false},
+    [MISSILE_FIRE_BOLT] = {"FireBolt",              "ESOUND_SORCERESS_FIREBOLT_%d",     3,            MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
+    [MISSILE_FIRE_BALL] = {"FireBall",              "ESOUND_SORCERESS_FIREBALL_%d",     3,            MISSILE_BIG_EXPLOSION,    3, NO_MISSILE,          false},
+    [MISSILE_CHARGED_BOLT] = {"ChargedBolt",           "ESOUND_SORCERESS_CHARGEDBOLT_%d",  1,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_ICE_BOLT]     = {"IceBolt",               "ESOUND_SORCERESS_ICEBOLT_%d",      3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
+    [MISSILE_ICE_BLAST] = {"IceBlast",              "ESOUND_SORCERESS_ICEBOLT_%d",      3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
+    [MISSILE_GLACIAL_SPIKE] = {"GlacialSpike",          "ESOUND_SORCERESS_GLACIALSPIKE_%d", 3,            MISSILE_FREEZE_EXPLOSION, 4,
+                             NO_MISSILE,                                                                                                                  false},
+    [MISSILE_TEETH]      = {"Teeth",                 "ESOUND_NECROMANCER_TEETH_%d",      3,            MISSILE_TEETH_EXPLOSION,  0, NO_MISSILE,          false},
+    [MISSILE_BONE_SPEAR] = {"BoneSpear",             "ESOUND_NECROMANCER_BONESPEAR_%d",  3,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_HOLY_BOLT]  = {"HolyBolt",              "ESOUND_PALADIN_HOLYBOLT_%d",       3,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_FIRESTORM]  = {"FireStormMaker",        NULL,                               0,            NO_MISSILE,               0, MISSILE_GROUND_FIRE, false},
+    [MISSILE_MOLTEN_BOULDER] = {"Moltenboulder",         "ESOUND_DRUID_BOULDEREREMERGE",     1,            MISSILE_BIG_EXPLOSION,    3,
+                             MISSILE_GROUND_FIRE,                                                                                                         false},
+    [MISSILE_ARCTIC_BLAST]   = {"ArcticBlast1",          NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_TWISTER]        = {"Twister",               "ESOUND_DRUID_TWISTER",             1,            NO_MISSILE,               0, NO_MISSILE,          true },
+    [MISSILE_TORNADO]        = {"Tornado",               "ESOUND_DRUID_TORNADO",             1,            NO_MISSILE,               0, NO_MISSILE,          true },
+    [MISSILE_FIRE_BOMB]      = {"Bomb in Air",           NULL,                               0,            MISSILE_BOMB_EXPLOSION,   2, NO_MISSILE,          false},
+    [MISSILE_JAVELIN]        = {"Javelin",               THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_GLAIVE]         = {"Glaive",                THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_THROWN_AXE]     = {"ThrowAxe",              THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_THROWN_KNIFE]   = {"ThrowKnife",            THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_OIL_POTION]     = {"OilPotion",             THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 2, NO_MISSILE,          false},
+    [MISSILE_EXPLOSIVE_POTION] = {"ExplosivePotion",       THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 3, NO_MISSILE,
+                             false                                                                                                                             },
+    [MISSILE_FULMINATING_POTION] = {"FulminatingPotion",     THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 3,
+                             NO_MISSILE,                                                                                                                  false},
+    [MISSILE_RANCID_POTION]  = {"RancidGasPotion",       THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,          false},
+    [MISSILE_CHOKING_POTION] = {"ChokingGasPotion",      THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,          false},
+    [MISSILE_STRANGLING_POTION] = {"StranglingGasPotion",   THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,
+                             false                                                                                                                             },
+    [MISSILE_POTION_EXPLOSION]  = {"ExplosivePotionExp",    "ESOUND_EXPLOSION_MEDIUM_%d",       3,            NO_MISSILE,               0, NO_MISSILE,
+                             false                                                                                                                             },
+    [MISSILE_GAS_CLOUD]         = {"RancidGasCloud",        NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_NOVA]              = {"Nova",                  NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_FROST_NOVA]        = {"FrostNova",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_GROUND_FIRE]       = {"FireStorm",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_FIRE_EXPLOSION]    = {"FireExplode",           "ESOUND_EXPLOSION_SMALL_%d",        3,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_BIG_EXPLOSION]     = {"ExplodingArrowExplode", "ESOUND_EXPLOSION_MEDIUM_%d",       3,            NO_MISSILE,               0, NO_MISSILE,
+                             false                                                                                                                             },
+    [MISSILE_BOMB_EXPLOSION]    = {"Bomb Explosion",        "ESOUND_EXPLOSION_SMALL_%d",        3,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_ICE_EXPLOSION]     = {"IceExplode",            NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_FREEZE_EXPLOSION]  = {"FreezingArrowExplode1", NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_TEETH_EXPLOSION]   = {"TeethExplode",          NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_CORPSE_EXPLOSION]  = {"CorpseExplosion",       "ESOUND_NECROMANCER_CORPSEEXP_%d",  6,            NO_MISSILE,               0, NO_MISSILE,
+                             false                                                                                                                             },
+    [MISSILE_SHAMAN_FIRE] = {"ShaFire1",              "ESOUND_MONSTER_FIREBALL",          1,            MISSILE_SHAMAN_EXPLOSION, 0, NO_MISSILE,          false},
+    [MISSILE_SHAMAN_EXPLOSION] = {"ShamanExp",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
 };
 
 static void Missiles__LoadSounds(GameSound *sounds, const DataTable *table, const char *format, int count) {
@@ -136,6 +155,7 @@ static void Missiles__LoadSounds(GameSound *sounds, const DataTable *table, cons
 
 static void Missiles__LoadKind(KindInfo *kind, const DataTable *table, int row) {
     char path[128];
+    kind->number          = DataTable_GetInt(table, row, "Id");
     kind->speed           = SDL_max(DataTable_GetInt(table, row, "Vel"), 0);
     kind->time            = SDL_max(DataTable_GetInt(table, row, "Range"), 1) * 1000.0 / TICKS_PER_SECOND;
     kind->direction_count = SDL_clamp(DataTable_GetInt(table, row, "NumDirections"), 1, DIRECTIONS);
@@ -235,6 +255,20 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
         }
     }
     Missiles__PlayShot(missiles, kind);
+}
+
+void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit, double x, double y,
+                    double direction_x, double direction_y) {
+    MissileKind kind = MISSILE_JAVELIN; // The others look alike
+    for (int i = MISSILE_JAVELIN; i <= MISSILE_STRANGLING_POTION; i++) {
+        kind = missiles->kinds[i].number == number ? (MissileKind)i : kind;
+    }
+    const size_t index = missiles->count;
+    Missiles_Shoot(missiles, kind, 1, 0, hit, x, y, direction_x, direction_y);
+    if (grenade && missiles->count > index) {
+        Flight *flight = &missiles->missiles[index].flight;
+        flight->left   = SDL_min(flight->left, hypot(direction_x, direction_y));
+    }
 }
 
 void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {

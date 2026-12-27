@@ -16,7 +16,8 @@ typedef enum CharacterMode {
     CHARACTER_MODE_DEATH,
     CHARACTER_MODE_DEAD,
     CHARACTER_MODE_CAST,
-    CHARACTER_MODE_KICK, // Only assassins have it
+    CHARACTER_MODE_KICK,  // Only assassins have it
+    CHARACTER_MODE_THROW, // Depends on the weapon
     CHARACTER_MODE_COUNT
 } CharacterMode;
 
@@ -27,8 +28,8 @@ typedef struct Character Character;
 // animation; a frame count of zero stands for all frames. The variants of a monster wear different things, the first
 // one is zero. Those without a weapon have a class, too.
 Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, const char *palette_name);
-Character *Character_CreateMonster(const char *token, const char *weapon_class, uint32_t variant,
-                                   const char *palette_name);
+HeroLook   Character_PickLook(const char *token, const char *weapon_class, uint32_t variant);
+Character *Character_CreateMonster(const char *token, const HeroLook *look, const char *palette_name);
 Character *Character_CreateObject(const char *token, const char *mode, uint32_t frame_count, uint32_t speed,
                                   const char *palette_name);
 Character *Character_Clone(const Character *character); // Shares the images with the original

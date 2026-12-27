@@ -58,8 +58,10 @@ struct Character {
 };
 
 static const char *class_tokens[HERO_CLASS_COUNT]            = {"am", "ai", "ne", "ba", "pa", "so", "dz"};
-static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh", "dt", "dd", "sc", "kk"};
-static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh", "dt", "dd", "sc", "kk"};
+static const char *hero_mode_tokens[CHARACTER_MODE_COUNT]    = {"tn", "tw", "rn", "a1", "gh",
+                                                                "dt", "dd", "sc", "kk", "th"};
+static const char *monster_mode_tokens[CHARACTER_MODE_COUNT] = {"nu", "wl", "rn", "a1", "gh",
+                                                                "dt", "dd", "sc", "kk", "th"};
 static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg", "ra", "la", "rh", "lh", "sh",
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
@@ -177,6 +179,18 @@ static Character *Character__CreateEmpty(const char *palette_name) {
     return result;
 }
 
+// Not all animations depend on the weapon
+static const char *Character__FindWeaponClass(const char *folder, const char *token, const char *mode,
+                                              const char *weapon_class) {
+    char path[256];
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode, weapon_class);
+    if (FileManager_FileExists(path)) {
+        return weapon_class;
+    }
+    snprintf(path, sizeof(path), CHARACTER_COF_PATH, folder, token, token, mode, CHARACTER_NO_WEAPON);
+    return FileManager_FileExists(path) ? CHARACTER_NO_WEAPON : NULL;
+}
+
 Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, const char *palette_name) {
     if ((int)hero_class < 0 || hero_class >= HERO_CLASS_COUNT) {
         return NULL;
@@ -184,6 +198,10 @@ Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, cons
     Character *result = Character__CreateEmpty(palette_name);
     for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
         if (i == CHARACTER_MODE_KICK && hero_class != HERO_CLASS_ASSASSIN) {
+            continue;
+        }
+        if (i == CHARACTER_MODE_THROW && Character__FindWeaponClass(CHARACTER_FOLDER_HEROES, class_tokens[hero_class],
+                                                                    hero_mode_tokens[i], look->weapon_class) == NULL) {
             continue;
         }
         if (!Character__LoadAnimation(&result->images->animations[i], CHARACTER_FOLDER_HEROES, class_tokens[hero_class],
@@ -196,36 +214,28 @@ Character *Character_CreateHero(HeroClass hero_class, const HeroLook *look, cons
     return result;
 }
 
-// Not all animations depend on the weapon
-static const char *Character__FindWeaponClass(const char *token, const char *mode, const char *weapon_class) {
-    char path[256];
-    snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode, weapon_class);
-    if (FileManager_FileExists(path)) {
-        return weapon_class;
-    }
-    snprintf(path, sizeof(path), CHARACTER_COF_PATH, CHARACTER_FOLDER_MONSTERS, token, token, mode,
-             CHARACTER_NO_WEAPON);
-    return FileManager_FileExists(path) ? CHARACTER_NO_WEAPON : NULL;
+HeroLook Character_PickLook(const char *token, const char *weapon_class, uint32_t variant) {
+    HeroLook result = {0};
+    snprintf(result.weapon_class, sizeof(result.weapon_class), "%s", weapon_class);
+    Character__PickParts(&result, token, variant);
+    return result;
 }
 
-Character *Character_CreateMonster(const char *token, const char *weapon_class, uint32_t variant,
-                                   const char *palette_name) {
-    Character *result = Character__CreateEmpty(palette_name);
-    HeroLook   look   = {0};
-    snprintf(look.weapon_class, sizeof(look.weapon_class), "%s", weapon_class);
-    if (variant > 0) {
-        Character__PickParts(&look, token, variant);
-    }
+Character *Character_CreateMonster(const char *token, const HeroLook *look, const char *palette_name) {
+    Character  *result       = Character__CreateEmpty(palette_name);
+    const char *weapon_class = look->weapon_class;
     for (int i = 0; i < CHARACTER_MODE_COUNT; i++) {
         const char *mode = monster_mode_tokens[i];
-        if (i == CHARACTER_MODE_CAST && Character__FindWeaponClass(token, mode, weapon_class) == NULL) {
+        if (i == CHARACTER_MODE_CAST &&
+            Character__FindWeaponClass(CHARACTER_FOLDER_MONSTERS, token, mode, weapon_class) == NULL) {
             mode = MONSTER_SPELL_MODE;
         }
-        if (i > CHARACTER_MODE_WALK && Character__FindWeaponClass(token, mode, weapon_class) == NULL) {
+        if (i > CHARACTER_MODE_WALK &&
+            Character__FindWeaponClass(CHARACTER_FOLDER_MONSTERS, token, mode, weapon_class) == NULL) {
             continue; // Not every monster can do everything
         }
         Animation *animation = &result->images->animations[i];
-        if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_MONSTERS, token, mode, &look)) {
+        if (!Character__LoadAnimation(animation, CHARACTER_FOLDER_MONSTERS, token, mode, look)) {
             Character_Destroy(&result);
             return NULL;
         }

@@ -7,7 +7,7 @@
 static const ItemKind potion = {.code = "hp1", .width = 1, .height = 1, .beltable = true, .prefers_belt = true};
 static const ItemKind sword  = {.code = "ssd", .width = 1, .height = 3, .slots = ARMS, .weapon = true};
 static const ItemKind staff  = {
-     .code = "sst", .width = 1, .height = 3, .slots = ARMS, .weapon = true, .two_handed = true};
+    .code = "sst", .width = 1, .height = 3, .slots = ARMS, .weapon = true, .two_handed = true};
 static const ItemKind shield = {.code = "buc", .width = 2, .height = 2, .slots = ARMS};
 
 static int add(Inventory *inventory, const ItemKind *kind, ItemPlace place, int x, int y) {
@@ -157,6 +157,22 @@ int main(void) {
     }
     assert(!Inventory_UseAmmunition(&archer));
     assert(archer.count == 3); // The bow, the bolts and what is in the stash
+
+    // Weapons that are thrown come from the hand, the next ones from the backpack
+    static const ItemKind potion = {
+        .code = "opl", .type = "tpot", .width = 1, .height = 1, .slots = ARMS, .weapon = true, .missile = 46};
+    static Inventory thrower;
+    assert(Inventory_FindThrown(&thrower) == NO_ITEM);
+    Inventory_Throw(&thrower);
+    thrower.items[add(&thrower, &potion, ITEM_PLACE_BACKPACK, 0, 0)].saved.quantity = 1;
+    assert(Inventory_FindThrown(&thrower) == NO_ITEM);
+    thrower.items[add(&thrower, &potion, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_RIGHT_ARM, 0)].saved.quantity = 2;
+    Inventory_Throw(&thrower);
+    assert(thrower.items[Inventory_FindThrown(&thrower)].saved.quantity == 1 && thrower.count == 2);
+    Inventory_Throw(&thrower);
+    assert(Inventory_FindThrown(&thrower) != NO_ITEM && thrower.count == 1);
+    Inventory_Throw(&thrower);
+    assert(Inventory_FindThrown(&thrower) == NO_ITEM && thrower.count == 0);
 
     // Other weapons do not keep the quiver
     static Inventory hunter;
