@@ -53,7 +53,7 @@ Levels start to matter, and classes start to play differently.
 - [x] Set and unique items
 - [x] Sockets, gems, runes and runewords
 - [x] Durability and repairs
-- [ ] Gambling
+- [x] Gambling
 - [ ] Gold in the stash, and the cost of death
 
 **Done when** a magic item can be found, identified, worn and felt in a fight.

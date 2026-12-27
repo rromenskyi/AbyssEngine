@@ -49,7 +49,8 @@ Working:
 - Chests in the wilderness, chosen by the tables of the game files and placed by the seed of the hero, with loot by
   their treasure classes
 - Skills of all seven classes: the skill tree, a skill point for each level, a skill for each mouse button, function keys
-  and mana. The table in `src/common/Skills.c` lists the skills that work
+  and mana. The table in `src/common/Skills.c` lists the skills that work, and `src/common/SkillText.c` tells the player
+  what the current and the next level do
 - The automap over the picture of the game, put together from the table and the images of the game files
 - The character panel, with five points for the attributes at each new level
 - A second weapon and shield to swap with
@@ -58,7 +59,7 @@ Working:
 - Requirements of items, durability, and repairs by Charsi
 - Items that add to skills, or that have charges of a skill of any class
 - Darkness in the cave, with light around the hero, fires, portals and missiles
-- Trading with Akara, Gheed and Charsi, with the wares and prices of the game files
+- Trading with Akara, Gheed and Charsi, with the wares and prices of the game files, and gambling with Gheed
 - Smooth scaling of the finished 800x600 picture and sharpening (`Smoothing` and `Sharpness` in `abyss.ini`)
 - Texts and the cursor with all pixels of the window, if the user has an archive with outline fonts. `Screen.c` keeps
   the order of everything that is drawn
