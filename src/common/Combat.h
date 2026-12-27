@@ -40,6 +40,11 @@ typedef struct Hit {
     int     stun;           // Milliseconds the target cannot move
     double  push;           // How far the target is thrown back, in subtiles
     int     pierce;         // Chance that a missile goes on, in percent
+    int     jumps;          // How many further targets lightning goes to
+    int     split;          // How many new missiles come out of one that ends
+    int     poison_time;    // Milliseconds in which the poison does its damage, zero for the usual time
+    int     convert;        // Chance that the target changes sides for a while, in percent
+    int     convert_time;
     bool    undead_only;
     int     undead_damage; // Percent that are added to the damage of the weapon against the undead
     int     undead_attack;
@@ -49,7 +54,10 @@ uint32_t Combat_Random(uint32_t *state, uint32_t limit);                      //
 int      Combat_GetHitChance(const Fighter *attacker, const Fighter *target); // In percent
 int      Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *random); // The damage, zero if missed
 
-// The damage after the resistances of the target, which are in percent. Zero if it missed.
+// The poison that does its work later. Only for hits that did not miss.
+double Combat_GetPoison(const Hit *hit, const int resistances[ELEMENT_COUNT], uint32_t *random);
+
+// The damage after the resistances of the target, without poison, which are in percent. Zero if it missed.
 double Combat_Hit(const Hit *hit, const Fighter *target, const int resistances[ELEMENT_COUNT], uint32_t *random);
 
 bool Combat_IsStaggering(int damage, int max_life); // Whether a hit interrupts the target

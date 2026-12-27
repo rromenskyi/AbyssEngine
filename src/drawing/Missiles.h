@@ -5,6 +5,7 @@
 
 // To add one, describe it in the table in Missiles.c
 typedef enum MissileKind {
+    NO_MISSILE,
     MISSILE_ARROW,
     MISSILE_BOLT,
     MISSILE_MAGIC_ARROW,
@@ -37,7 +38,45 @@ typedef enum MissileKind {
     MISSILE_RANCID_POTION,
     MISSILE_CHOKING_POTION,
     MISSILE_STRANGLING_POTION,
+    MISSILE_POISON_JAVELIN,
+    MISSILE_LIGHTNING_JAVELIN,
+    MISSILE_PLAGUE_JAVELIN,
+    MISSILE_LIGHTNING_FURY,
+    MISSILE_GUIDED_ARROW,
+    MISSILE_IMMOLATION_ARROW,
+    MISSILE_FREEZING_ARROW,
+    MISSILE_INFERNO,
+    MISSILE_LIGHTNING,
+    MISSILE_CHAIN_LIGHTNING,
+    MISSILE_FROZEN_ORB,
+    MISSILE_ORB_BOLT,
+    MISSILE_POISON_NOVA,
+    MISSILE_BONE_SPIRIT,
+    MISSILE_BLESSED_HAMMER,
+    MISSILE_BLADE,
+    MISSILE_METEOR,
+    MISSILE_BLIZZARD,
+    MISSILE_ICE_SHARD,
+    MISSILE_FISSURE,
+    MISSILE_VENT,
+    MISSILE_VOLCANO,
+    MISSILE_VOLCANO_ROCK,
+    MISSILE_HEAVEN_BOLT,
+    MISSILE_HEAVEN_RAY,
+    MISSILE_ARMAGEDDON_ROCK,
+    MISSILE_WALL_FIRE,
+    MISSILE_LOW_FIRE,
+    MISSILE_POISON_CLOUD,
+    MISSILE_SHOCK_WEB,
     MISSILE_NOVA, // The rest is only for show
+    MISSILE_LIGHTNING_PIECE,
+    MISSILE_THUNDER,
+    MISSILE_METEOR_MARK,
+    MISSILE_ORB_EXPLOSION,
+    MISSILE_SPIRIT_EXPLOSION,
+    MISSILE_SHARD_EXPLOSION,
+    MISSILE_WARCRY,
+    MISSILE_HURRICANE,
     MISSILE_FROST_NOVA,
     MISSILE_GROUND_FIRE,
     MISSILE_FIRE_EXPLOSION,
@@ -54,8 +93,7 @@ typedef enum MissileKind {
     MISSILE_QUILL,
     MISSILE_POTION_EXPLOSION,
     MISSILE_GAS_CLOUD,
-    MISSILE_KIND_COUNT,
-    NO_MISSILE
+    MISSILE_KIND_COUNT
 } MissileKind;
 
 // Everything that flies, and the explosions
@@ -71,6 +109,12 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
                     double direction_x, double direction_y);
 void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Monsters *monsters,
                      MonsterKillCallback on_kill, void *context);
+
+// Puts something down that does not fly. The time is in milliseconds, zero for the usual one. A row is one single thing
+// for those who are hit by it.
+void Missiles_Place(Missiles *missiles, MissileKind kind, const Hit *hit, double x, double y, double time);
+void Missiles_PlaceRow(Missiles *missiles, MissileKind kind, int count, const Hit *hit, double x, double y,
+                       double step_x, double step_y, double time);
 
 // Slows down everything that flies at the hero for some time
 void Missiles_Slow(Missiles *missiles, int percent, int milliseconds);

@@ -1,18 +1,25 @@
 #include "SkillEffects.h"
 #include "Population.h"
 #include <math.h>
-#include <stdlib.h>
 
-#define PI            3.14159265358979323846
-#define MILLISECONDS  40  // Per tick
-#define MAX_RADIUS    15  // Nothing works further away than on the screen
-#define RING_COUNT    24  // Missiles of a ring that is only for show
-#define SINGLE_RADIUS 1.5 // For curses that only one monster gets
-#define MIND_RADIUS   4
-#define TAUNT_TIME    10000
-#define NOVA_RADIUS   10
-#define HAMMER_RADIUS 2
-#define CORPSE_RADIUS 3 // Around the mouse
+#define PI               3.14159265358979323846
+#define MILLISECONDS     40 // Per tick
+#define MAX_RADIUS       15 // Nothing works further away than on the screen
+#define RING_COUNT       24 // Missiles of a ring that is only for show
+#define WALL_PARTS       7
+#define WALL_STEP        1.5 // Subtiles between two of them
+#define METEOR_MARK_TIME 1300
+#define WEB_ANGLE        2.4
+#define BOLT_SPREAD      0.5
+#define SWOOSH_COUNT     3
+#define SINGLE_RADIUS    1.5 // For curses that only one monster gets
+#define WARCRY_RADIUS    7
+#define GAS_RADIUS       5
+#define MIND_RADIUS      4
+#define TAUNT_TIME       10000
+#define NOVA_RADIUS      10
+#define HAMMER_RADIUS    2
+#define CORPSE_RADIUS    3 // Around the mouse
 
 // How the missiles of a skill fly. The angles between them are our own choice.
 static const struct {
@@ -20,27 +27,43 @@ static const struct {
     MissileKind kind;
     double      spread;
 } skill_missiles[] = {
-    {SKILL_MAGIC_ARROW,     MISSILE_MAGIC_ARROW,     0   },
-    {SKILL_FIRE_ARROW,      MISSILE_FIRE_ARROW,      0   },
-    {SKILL_COLD_ARROW,      MISSILE_COLD_ARROW,      0   },
-    {SKILL_MULTIPLE_SHOT,   MISSILE_ARROW,           0.08},
-    {SKILL_EXPLODING_ARROW, MISSILE_EXPLODING_ARROW, 0   },
-    {SKILL_ICE_ARROW,       MISSILE_ICE_ARROW,       0   },
-    {SKILL_FIRE_BOLT,       MISSILE_FIRE_BOLT,       0   },
-    {SKILL_CHARGED_BOLT,    MISSILE_CHARGED_BOLT,    0.2 },
-    {SKILL_ICE_BOLT,        MISSILE_ICE_BOLT,        0   },
-    {SKILL_ICE_BLAST,       MISSILE_ICE_BLAST,       0   },
-    {SKILL_FIRE_BALL,       MISSILE_FIRE_BALL,       0   },
-    {SKILL_GLACIAL_SPIKE,   MISSILE_GLACIAL_SPIKE,   0   },
-    {SKILL_TEETH,           MISSILE_TEETH,           0.12},
-    {SKILL_BONE_SPEAR,      MISSILE_BONE_SPEAR,      0   },
-    {SKILL_HOLY_BOLT,       MISSILE_HOLY_BOLT,       0   },
-    {SKILL_FIRESTORM,       MISSILE_FIRESTORM,       0.3 },
-    {SKILL_MOLTEN_BOULDER,  MISSILE_MOLTEN_BOULDER,  0   },
-    {SKILL_ARCTIC_BLAST,    MISSILE_ARCTIC_BLAST,    0.15},
-    {SKILL_TWISTER,         MISSILE_TWISTER,         0.4 },
-    {SKILL_TORNADO,         MISSILE_TORNADO,         0   },
-    {SKILL_FIRE_BLAST,      MISSILE_FIRE_BOMB,       0   }
+    {SKILL_MAGIC_ARROW,      MISSILE_MAGIC_ARROW,       0          },
+    {SKILL_FIRE_ARROW,       MISSILE_FIRE_ARROW,        0          },
+    {SKILL_COLD_ARROW,       MISSILE_COLD_ARROW,        0          },
+    {SKILL_MULTIPLE_SHOT,    MISSILE_ARROW,             0.08       },
+    {SKILL_EXPLODING_ARROW,  MISSILE_EXPLODING_ARROW,   0          },
+    {SKILL_ICE_ARROW,        MISSILE_ICE_ARROW,         0          },
+    {SKILL_FIRE_BOLT,        MISSILE_FIRE_BOLT,         0          },
+    {SKILL_CHARGED_BOLT,     MISSILE_CHARGED_BOLT,      0.2        },
+    {SKILL_ICE_BOLT,         MISSILE_ICE_BOLT,          0          },
+    {SKILL_ICE_BLAST,        MISSILE_ICE_BLAST,         0          },
+    {SKILL_FIRE_BALL,        MISSILE_FIRE_BALL,         0          },
+    {SKILL_GLACIAL_SPIKE,    MISSILE_GLACIAL_SPIKE,     0          },
+    {SKILL_TEETH,            MISSILE_TEETH,             0.12       },
+    {SKILL_BONE_SPEAR,       MISSILE_BONE_SPEAR,        0          },
+    {SKILL_HOLY_BOLT,        MISSILE_HOLY_BOLT,         0          },
+    {SKILL_FIRESTORM,        MISSILE_FIRESTORM,         0.3        },
+    {SKILL_MOLTEN_BOULDER,   MISSILE_MOLTEN_BOULDER,    0          },
+    {SKILL_ARCTIC_BLAST,     MISSILE_ARCTIC_BLAST,      0.15       },
+    {SKILL_TWISTER,          MISSILE_TWISTER,           0.4        },
+    {SKILL_TORNADO,          MISSILE_TORNADO,           0          },
+    {SKILL_FIRE_BLAST,       MISSILE_FIRE_BOMB,         0          },
+    {SKILL_GUIDED_ARROW,     MISSILE_GUIDED_ARROW,      0          },
+    {SKILL_IMMOLATION_ARROW, MISSILE_IMMOLATION_ARROW,  0          },
+    {SKILL_FREEZING_ARROW,   MISSILE_FREEZING_ARROW,    0          },
+    {SKILL_POISON_JAVELIN,   MISSILE_POISON_JAVELIN,    0          },
+    {SKILL_LIGHTNING_BOLT,   MISSILE_LIGHTNING_JAVELIN, 0          },
+    {SKILL_PLAGUE_JAVELIN,   MISSILE_PLAGUE_JAVELIN,    0          },
+    {SKILL_LIGHTNING_FURY,   MISSILE_LIGHTNING_FURY,    0          },
+    {SKILL_DOUBLE_THROW,     MISSILE_JAVELIN,           0.1        },
+    {SKILL_INFERNO,          MISSILE_INFERNO,           0.12       },
+    {SKILL_LIGHTNING,        MISSILE_LIGHTNING,         0          },
+    {SKILL_CHAIN_LIGHTNING,  MISSILE_CHAIN_LIGHTNING,   0          },
+    {SKILL_FROZEN_ORB,       MISSILE_FROZEN_ORB,        0          },
+    {SKILL_POISON_NOVA,      MISSILE_POISON_NOVA,       2 * PI / 24},
+    {SKILL_BONE_SPIRIT,      MISSILE_BONE_SPIRIT,       0          },
+    {SKILL_BLESSED_HAMMER,   MISSILE_BLESSED_HAMMER,    0          },
+    {SKILL_BLADE_FURY,       MISSILE_BLADE,             0          }
 };
 
 static bool SkillEffects__Shoot(const SkillCast *cast) {
@@ -61,6 +84,82 @@ static Circle SkillEffects__GetCircle(double x, double y, double radius) {
     return (Circle){x, y, radius > MAX_RADIUS ? MAX_RADIUS : radius};
 }
 
+// One arrow for each of the closest monsters
+static bool SkillEffects__Strafe(const SkillCast *cast) {
+    const MissileKind kind  = cast->bolt ? MISSILE_BOLT : MISSILE_ARROW;
+    const int         total = Skills_GetMissileCount(cast->info, cast->level);
+    int               count = 0;
+    for (int i = 0; i < (int)Monsters_GetCount(cast->monsters) && count < total; i++) {
+        double x;
+        double y;
+        Monsters_GetPosition(cast->monsters, i, &x, &y);
+        if (Monsters_IsAlive(cast->monsters, i) && hypot(x - cast->x, y - cast->y) <= MAX_RADIUS) {
+            Missiles_Shoot(cast->missiles, kind, 1, 0, &cast->hit, cast->x, cast->y, x - cast->x, y - cast->y);
+            count++;
+        }
+    }
+    if (count == 0) {
+        Missiles_Shoot(cast->missiles, kind, 1, 0, &cast->hit, cast->x, cast->y, cast->target_x - cast->x,
+                       cast->target_y - cast->y);
+    }
+    return true;
+}
+
+static bool SkillEffects__Place(const SkillCast *cast) {
+    const SkillInfo *info  = cast->info;
+    const double     x     = cast->target_x;
+    const double     y     = cast->target_y;
+    const double     far   = hypot(x - cast->x, y - cast->y);
+    const double     ahead = far > 0 ? WALL_STEP / far : 0;
+    const Hit       *hit   = &cast->hit;
+    switch (info->id) {
+    case SKILL_FIRE_WALL: // Across the way to the mouse
+        Missiles_PlaceRow(cast->missiles, MISSILE_WALL_FIRE, WALL_PARTS, hit, x, y, -(y - cast->y) * ahead,
+                          (x - cast->x) * ahead, 0);
+        return true;
+    case SKILL_METEOR:
+        Missiles_Place(cast->missiles, MISSILE_METEOR, hit, x, y, 0);
+        Missiles_Place(cast->missiles, MISSILE_METEOR_MARK, NULL, x, y, METEOR_MARK_TIME);
+        return true;
+    case SKILL_BLIZZARD:
+        Missiles_Place(cast->missiles, MISSILE_BLIZZARD, hit, x, y, 0);
+        return true;
+    case SKILL_FISSURE:
+        Missiles_Place(cast->missiles, MISSILE_FISSURE, hit, x, y, 0);
+        return true;
+    case SKILL_VOLCANO:
+        Missiles_Place(cast->missiles, MISSILE_VOLCANO, hit, x, y, 0);
+        return true;
+    case SKILL_FIST_OF_THE_HEAVENS:
+        Missiles_Place(cast->missiles, MISSILE_HEAVEN_BOLT, hit, x, y, 0);
+        return true;
+    case SKILL_SHOCK_WEB:
+        for (int i = 0; i < Skills_GetMissileCount(info, cast->level); i++) {
+            const double angle  = i * WEB_ANGLE;
+            const double radius = sqrt(i);
+            Missiles_Place(cast->missiles, MISSILE_SHOCK_WEB, hit, x + (cos(angle) * radius), y + (sin(angle) * radius),
+                           0);
+        }
+        return true;
+    default:
+        return false;
+    }
+}
+
+void SkillEffects_FollowBlow(const SkillCast *cast, int target) {
+    double x;
+    double y;
+    Hit    hit = cast->hit;
+    hit.weapon = false;
+    Monsters_GetPosition(cast->monsters, target, &x, &y);
+    if (cast->info->id == SKILL_CHARGED_STRIKE) {
+        Missiles_Shoot(cast->missiles, MISSILE_CHARGED_BOLT, hit.split, BOLT_SPREAD, &hit, x, y, x - cast->x,
+                       y - cast->y);
+    } else if (cast->info->id == SKILL_LIGHTNING_STRIKE) {
+        Missiles_Shoot(cast->missiles, MISSILE_CHAIN_LIGHTNING, 1, 0, &hit, x, y, x - cast->x, y - cast->y);
+    }
+}
+
 static void SkillEffects__ShowRing(const SkillCast *cast, MissileKind kind) {
     Missiles_Shoot(cast->missiles, kind, RING_COUNT, 2 * PI / RING_COUNT, NULL, cast->x, cast->y, 1, 0);
 }
@@ -78,6 +177,11 @@ static bool SkillEffects__CastAround(const SkillCast *cast) {
     case SKILL_FROST_NOVA:
         SkillEffects__ShowRing(cast, info->id == SKILL_NOVA ? MISSILE_NOVA : MISSILE_FROST_NOVA);
         Monsters_HitAll(cast->monsters, SkillEffects__GetCircle(cast->x, cast->y, NOVA_RADIUS), NOBODY, &cast->hit,
+                        cast->on_kill, cast->context);
+        return true;
+    case SKILL_WAR_CRY:
+        SkillEffects__ShowRing(cast, MISSILE_WARCRY);
+        Monsters_HitAll(cast->monsters, SkillEffects__GetCircle(cast->x, cast->y, WARCRY_RADIUS), NOBODY, &cast->hit,
                         cast->on_kill, cast->context);
         return true;
     case SKILL_HOWL:
@@ -166,12 +270,7 @@ static bool SkillEffects__Curse(const SkillCast *cast) {
         break;
     case SKILL_MIND_BLAST: {
         const Circle circle = SkillEffects__GetCircle(cast->target_x, cast->target_y, MIND_RADIUS);
-        Hit          hit    = cast->hit;
-        hit.stun            = Skills_GetValue(info, 1, level) * MILLISECONDS;
-        Monsters_HitAll(cast->monsters, circle, NOBODY, &hit, cast->on_kill, cast->context);
-        if (rand() % 100 < Skills_GetPart(info, 5, level)) {
-            Monsters_Curse(cast->monsters, circle, CURSE_CONVERT, 100, info->parameters[2] * MILLISECONDS);
-        }
+        Monsters_HitAll(cast->monsters, circle, NOBODY, &cast->hit, cast->on_kill, cast->context);
         return true;
     }
     default:
@@ -189,8 +288,16 @@ static bool SkillEffects__ExplodeCorpse(const SkillCast *cast) {
     if (corpse == NOBODY) {
         return false;
     }
-    double       x;
-    double       y;
+    double x;
+    double y;
+    if (info->id == SKILL_POISON_EXPLOSION) {
+        Monsters_GetPosition(cast->monsters, corpse, &x, &y);
+        Missiles_Shoot(cast->missiles, MISSILE_CORPSE_EXPLOSION, 1, 0, NULL, x, y, 1, 0);
+        Missiles_Shoot(cast->missiles, MISSILE_GAS_CLOUD, 1, 0, NULL, x, y, 1, 0);
+        Monsters_HitAll(cast->monsters, SkillEffects__GetCircle(x, y, GAS_RADIUS), corpse, &cast->hit, cast->on_kill,
+                        cast->context);
+        return true;
+    }
     Hit          hit          = {.fighter = cast->hit.fighter};
     const double half         = Monsters_GetMaxLife(cast->monsters, corpse) / 200.0;
     hit.min[ELEMENT_PHYSICAL] = hit.min[ELEMENT_FIRE] = half * info->parameters[0];
@@ -205,9 +312,12 @@ static bool SkillEffects__ExplodeCorpse(const SkillCast *cast) {
 
 bool SkillEffects_Cast(const SkillCast *cast) {
     switch (cast->info->kind) {
+    case SKILL_KIND_PLACE:
+        return SkillEffects__Place(cast);
     case SKILL_KIND_SHOT:
+    case SKILL_KIND_THROW:
     case SKILL_KIND_MISSILE:
-        return SkillEffects__Shoot(cast);
+        return cast->info->id == SKILL_STRAFE ? SkillEffects__Strafe(cast) : SkillEffects__Shoot(cast);
     case SKILL_KIND_AREA:
         return SkillEffects__CastAround(cast);
     case SKILL_KIND_CURSE:
@@ -235,8 +345,24 @@ int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse) {
                        pulse->pause + 500);
         return 0;
     case SKILL_REDEMPTION:
-        return rand() % 100 < Skills_GetPart(info, 3, cast->level) &&
+        return (int)Combat_Random(cast->random, 100) < Skills_GetPart(info, 3, cast->level) &&
                Monsters_TakeCorpse(cast->monsters, circle) != NOBODY;
+    case SKILL_BLAZE:
+        Missiles_Place(cast->missiles, MISSILE_WALL_FIRE, &pulse->hit, cast->x, cast->y, 0);
+        return 0;
+    case SKILL_ARMAGEDDON: {
+        const double angle    = (int)Combat_Random(cast->random, 360) * PI / 180;
+        const double distance = pulse->radius * sqrt((int)Combat_Random(cast->random, 100) / 100.0);
+        Missiles_Place(cast->missiles, MISSILE_ARMAGEDDON_ROCK, &pulse->hit, cast->x + (cos(angle) * distance),
+                       cast->y + (sin(angle) * distance), 0);
+        return 0;
+    }
+    case SKILL_HURRICANE: {
+        const double angle = (int)Combat_Random(cast->random, 360) * PI / 180;
+        Missiles_Shoot(cast->missiles, MISSILE_HURRICANE, SWOOSH_COUNT, 2 * PI / SWOOSH_COUNT, NULL, cast->x, cast->y,
+                       cos(angle), sin(angle));
+        break;
+    }
     default:
         break;
     }
@@ -246,6 +372,12 @@ int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse) {
     }
     const int monster = Monsters_FindNear(cast->monsters, cast->x, cast->y, pulse->radius);
     if (monster != NOBODY) {
+        double x;
+        double y;
+        Monsters_GetPosition(cast->monsters, monster, &x, &y);
+        if (info->id == SKILL_THUNDER_STORM) {
+            Missiles_Place(cast->missiles, MISSILE_THUNDER, NULL, x, y, 0);
+        }
         Monsters_Hit(cast->monsters, monster, &pulse->hit);
         if (!Monsters_IsAlive(cast->monsters, monster)) {
             cast->on_kill(cast->context, monster);

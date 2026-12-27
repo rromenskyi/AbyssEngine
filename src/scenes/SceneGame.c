@@ -1603,6 +1603,8 @@ static CharacterMode Game__GetAttackMode(const SceneGame *scene, const SkillInfo
     CharacterMode result = CHARACTER_MODE_ATTACK;
     if (info != NULL && info->id == SKILL_DRAGON_TALON) {
         result = CHARACTER_MODE_KICK;
+    } else if (info != NULL && info->kind == SKILL_KIND_THROW) {
+        result = CHARACTER_MODE_THROW;
     } else if (info != NULL && info->kind != SKILL_KIND_STRIKE && info->kind != SKILL_KIND_SHOT) {
         result = CHARACTER_MODE_CAST;
     }
@@ -1662,7 +1664,8 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
     }
 }
 
-static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
+// Returns who was hit, or NOBODY
+static int Game__Strike(SceneGame *scene, const Hit *hit, int count) {
     double x;
     double y;
     Game__GetAim(scene, &x, &y);
@@ -1675,13 +1678,13 @@ static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
                                    SWING_REACH);
     }
     if (target == NOBODY) {
-        return;
+        return NOBODY;
     }
     const PathGrid grid = LevelMap_GetCover(scene->map);
     Monsters_GetPosition(scene->monsters, target, &x, &y);
     if (hypot(x - scene->walker.x, y - scene->walker.y) > HIT_RANGE + 1 ||
         !Walker_IsWayFree(&scene->walker, &grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
-        return;
+        return NOBODY;
     }
     double damage = 0;
     for (int i = 0; i < count && Monsters_IsAlive(scene->monsters, target); i++) {
@@ -1703,6 +1706,7 @@ static void Game__Strike(SceneGame *scene, const Hit *hit, int count) {
     if (damage > 0 && !Monsters_IsAlive(scene->monsters, target)) {
         Game__OnKill(scene, target);
     }
+    return damage > 0 ? target : NOBODY;
 }
 
 // The moment in which a skill works
@@ -1711,19 +1715,24 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     const SkillInfo   *info    = &skills->infos[scene->skill];
     const int          level   = Skills_GetLevel(skills, scene->skill);
     const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
-    SkillCast          cast    = {.info     = info,
-                                  .level    = level,
-                                  .hit      = Skills_GetHit(info, level, hero, &bonuses),
-                                  .x        = scene->walker.x,
-                                  .y        = scene->walker.y,
-                                  .missiles = scene->missiles,
-                                  .monsters = scene->monsters,
-                                  .on_kill  = Game__OnKill,
-                                  .context  = scene};
+    Hit                thrown;
+    if (info->kind == SKILL_KIND_THROW && GamePanels_GetThrow(scene->panels, &thrown) != NULL) {
+        hero = &thrown.fighter;
+    }
+    SkillCast cast = {.info     = info,
+                      .level    = level,
+                      .hit      = Skills_GetHit(info, level, hero, &bonuses),
+                      .x        = scene->walker.x,
+                      .y        = scene->walker.y,
+                      .missiles = scene->missiles,
+                      .monsters = scene->monsters,
+                      .random   = &scene->random,
+                      .on_kill  = Game__OnKill,
+                      .context  = scene};
     if (cast.hit.weapon) {
         GamePanels_AddItemDamage(scene->panels, &cast.hit);
     }
-    if (info->kind == SKILL_KIND_SHOT) {
+    if (info->kind == SKILL_KIND_SHOT || info->kind == SKILL_KIND_THROW) {
         const Shot shot = GamePanels_TakeShot(scene->panels);
         if (shot <= SHOT_EMPTY) {
             return;
@@ -1741,7 +1750,10 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
     cast.target_x = scene->walker.x + x;
     cast.target_y = scene->walker.y + y;
     if (info->kind == SKILL_KIND_STRIKE) {
-        Game__Strike(scene, &cast.hit, Skills_GetStrikeCount(info, level));
+        const int target = Game__Strike(scene, &cast.hit, Skills_GetStrikeCount(info, level));
+        if (target != NOBODY) {
+            SkillEffects_FollowBlow(&cast, target);
+        }
     } else if (info->kind == SKILL_KIND_BUFF) {
         GamePanels_StartBuff(scene->panels, scene->skill);
     } else if (!SkillEffects_Cast(&cast)) {
@@ -1895,7 +1907,8 @@ static int Game__GetHaste(const SceneGame *scene, const SkillBonuses *bonuses) {
     }
     const SkillKind kind =
         scene->skill == NO_SKILL ? SKILL_KIND_STRIKE : GamePanels_GetSkills(scene->panels)->infos[scene->skill].kind;
-    return kind == SKILL_KIND_STRIKE || kind == SKILL_KIND_SHOT ? bonuses->attack_speed : bonuses->cast_speed;
+    return kind == SKILL_KIND_STRIKE || kind == SKILL_KIND_SHOT || kind == SKILL_KIND_THROW ? bonuses->attack_speed
+                                                                                            : bonuses->cast_speed;
 }
 
 // Auras and some buffs also work on the monsters around the hero
@@ -1924,6 +1937,7 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
                                  .y        = scene->walker.y,
                                  .missiles = scene->missiles,
                                  .monsters = scene->monsters,
+                                 .random   = &scene->random,
                                  .on_kill  = Game__OnKill,
                                  .context  = scene};
         if (SkillEffects_Pulse(&cast, &pulse) > 0) {

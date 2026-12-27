@@ -37,6 +37,17 @@ int Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *rand
     return min + (int)Combat_Random(random, (uint32_t)(max - min) + 1);
 }
 
+static double Combat__GetPart(const Hit *hit, int element, const int resistances[ELEMENT_COUNT], uint32_t *random) {
+    const double part   = Combat_Random(random, 1001) / 1000.0;
+    const double damage = hit->min[element] + ((hit->max[element] - hit->min[element]) * part);
+    return damage * (100 - resistances[element]) / 100.0;
+}
+
+double Combat_GetPoison(const Hit *hit, const int resistances[ELEMENT_COUNT], uint32_t *random) {
+    const double result = Combat__GetPart(hit, ELEMENT_POISON, resistances, random);
+    return result > 0 ? result : 0;
+}
+
 double Combat_Hit(const Hit *hit, const Fighter *target, const int resistances[ELEMENT_COUNT], uint32_t *random) {
     double result = 0;
     if (hit->weapon) {
@@ -48,9 +59,7 @@ double Combat_Hit(const Hit *hit, const Fighter *target, const int resistances[E
         result             = damage * (doubled ? 2 : 1) * (100 - resistances[hit->weapon_element]) / 100.0;
     }
     for (int i = 0; i < ELEMENT_COUNT; i++) {
-        const double part    = Combat_Random(random, 1001) / 1000.0;
-        const double damage  = hit->min[i] + ((hit->max[i] - hit->min[i]) * part);
-        result              += damage * (100 - resistances[i]) / 100.0;
+        result += i == ELEMENT_POISON ? 0 : Combat__GetPart(hit, i, resistances, random);
     }
     return result > 0 ? result : 0;
 }

@@ -17,12 +17,16 @@ typedef struct SkillCast {
     double              target_y;
     Missiles           *missiles;
     Monsters           *monsters;
+    uint32_t           *random;
     MonsterKillCallback on_kill;
     void               *context;
 } SkillCast;
 
 // Does what the skill does to others. Blows and buffs are up to the caller. Returns false if there was nothing to do.
 bool SkillEffects_Cast(const SkillCast *cast);
+
+// What comes out of a monster after a blow that hit it
+void SkillEffects_FollowBlow(const SkillCast *cast, int target);
 
 // What auras and buffs do from time to time. Returns how many corpses were used up.
 int SkillEffects_Pulse(const SkillCast *cast, const SkillPulse *pulse);

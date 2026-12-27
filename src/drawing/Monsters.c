@@ -21,7 +21,8 @@
 #define MAX_GROUP_SIZE  8
 #define GROUP_RADIUS    4 // Subtiles
 #define SPAWN_ATTEMPTS  4000
-#define TOWN_DISTANCE   25 // No monsters start closer to the town
+#define TOWN_DISTANCE   25   // No monsters start closer to the town
+#define POISON_TIME     3000 // Of weapons and potions
 #define BLIND_DISTANCE  4
 #define TRAITOR_SIGHT   14 // How far those who attack other monsters look for them
 #define ACTIVE_DISTANCE 60 // Those further away from the hero do nothing
@@ -130,8 +131,11 @@ typedef struct Monster {
     uint32_t           curse_time;
     Curse              curse;
     int                curse_percent;
+    int                shield; // Of allies, percent of the damage of missiles that they resist
     uint32_t           aura_time;
     Curse              aura;
+    uint32_t           poison_time;
+    double             poison; // Damage per millisecond
     int                aura_percent;
     bool               used;     // There is nothing left of the corpse
     bool               raised;   // By a shaman
@@ -628,12 +632,13 @@ static void Monsters__Raise(Monsters *monsters, int index) {
     if (monster == NULL || monster->state != MONSTER_STATE_DEAD || monster->used) {
         return; // Somebody else was faster
     }
-    monster->life       = monster->max_life;
-    monster->raised     = true;
-    monster->flee_time  = 0;
-    monster->stun_time  = 0;
-    monster->chill_time = 0;
-    monster->curse      = CURSE_NONE;
+    monster->life        = monster->max_life;
+    monster->raised      = true;
+    monster->flee_time   = 0;
+    monster->stun_time   = 0;
+    monster->chill_time  = 0;
+    monster->curse       = CURSE_NONE;
+    monster->poison_time = 0;
     Character_SetMode(monster->character, CHARACTER_MODE_NEUTRAL);
     Monsters__SetState(monster, MONSTER_STATE_CHASE);
     GameSound_Play(&monsters->raise_sound);
@@ -669,7 +674,8 @@ static bool Monsters__StartShot(Monsters *monsters, Monster *monster, double tar
     const PathGrid cover    = LevelMap_GetCover(monsters->map);
     const double   distance = Monsters__GetDistance(monster, target_x, target_y);
     const bool     shaman   = monster->kind->shaman;
-    if ((!shaman && monster->kind->missile == 0) || monster->attack_time > 0 || distance > LOSE_DISTANCE) {
+    if (Monsters__GetCurse(monster, CURSE_TAUNT) > 0 || (!shaman && monster->kind->missile == 0) ||
+        monster->attack_time > 0 || distance > LOSE_DISTANCE) {
         return false;
     }
     const PathPoint target = {(int)floor(target_x), (int)floor(target_y)};
@@ -770,8 +776,12 @@ static void Monsters__UpdateColor(const Monster *monster) {
           [CURSE_FREEZE] = {0x90, 0xA8, 0xFF},
         [CURSE_CONVICTION] = {0xC0, 0xC0, 0xFF}
     };
-    const bool     alive = monster->state < MONSTER_STATE_DYING;
-    const uint8_t *color = curse_colors[alive ? monster->curse : CURSE_NONE];
+    const bool           alive       = monster->state < MONSTER_STATE_DYING;
+    static const uint8_t poisoned[3] = {0x90, 0xFF, 0x70};
+    const uint8_t       *color       = curse_colors[alive ? monster->curse : CURSE_NONE];
+    if (alive && monster->poison_time > 0 && monster->curse == CURSE_NONE) {
+        color = poisoned;
+    }
     if (alive && monster->chill_time > 0) {
         Character_SetColor(monster->character, 0x70, 0x90, 0xFF);
     } else {
@@ -781,6 +791,14 @@ static void Monsters__UpdateColor(const Monster *monster) {
 
 static void Monsters__Kill(Monsters *monsters, Monster *monster);
 
+// Kills a monster that the hero did not hit just now. The hero gets the experience soon.
+static void Monsters__KillLater(Monsters *monsters, Monster *monster) {
+    Monsters__Kill(monsters, monster);
+    if (monsters->pierced_count < MAX_SHOTS) {
+        monsters->pierced[monsters->pierced_count++] = (int)(monster - monsters->monsters);
+    }
+}
+
 static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathGrid *grid, uint64_t delta,
                                const Fighter *hero, double hero_x, double hero_y) {
     const uint32_t step    = (uint32_t)delta;
@@ -789,6 +807,13 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
     monster->curse_time   -= SDL_min(monster->curse_time, step);
     if (monster->curse_time == 0) {
         monster->curse = CURSE_NONE;
+    }
+    if (monster->poison_time > 0 && monster->state < MONSTER_STATE_DYING) {
+        monster->life        -= monster->poison * SDL_min(monster->poison_time, step);
+        monster->poison_time -= SDL_min(monster->poison_time, step);
+        if (monster->life < 1) {
+            Monsters__KillLater(monsters, monster);
+        }
     }
     monster->aura_time -= SDL_min(monster->aura_time, step);
     if (monster->aura_time == 0) {
@@ -1037,6 +1062,7 @@ bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place) {
                               .own_kind  = kind,
                               .skill     = summon->skill,
                               .blows     = summon->blows,
+                              .shield    = summon->resistance,
                               .life      = kind->max_life,
                               .max_life  = kind->max_life,
                               .raising   = NOBODY,
@@ -1083,7 +1109,7 @@ bool Monsters_HurtAllyAt(Monsters *monsters, double x, double y, double radius, 
     for (int i = 0; i < monsters->ally_count; i++) {
         Monster *ally = &monsters->allies[i];
         if (ally->state != MONSTER_STATE_DYING && Monsters__GetDistance(ally, x, y) <= radius) {
-            Monsters__HurtAlly(monsters, ally, damage);
+            Monsters__HurtAlly(monsters, ally, damage * (100 - ally->shield) / 100);
             return true;
         }
     }
@@ -1230,10 +1256,7 @@ static void Monsters__HurtMonster(Monsters *monsters, Monster *monster, int dama
     if (monster->life >= 1) {
         return;
     }
-    Monsters__Kill(monsters, monster);
-    if (monsters->pierced_count < MAX_SHOTS) {
-        monsters->pierced[monsters->pierced_count++] = (int)(monster - monsters->monsters);
-    }
+    Monsters__KillLater(monsters, monster);
 }
 
 int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y) {
@@ -1343,14 +1366,29 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         against.fighter.min_damage    += against.fighter.min_damage * hit->undead_damage / 100;
         against.fighter.max_damage    += against.fighter.max_damage * hit->undead_damage / 100;
     }
-    const double result = Combat_Hit(&against, &target, resistances, &monsters->random);
+    const double damage = Combat_Hit(&against, &target, resistances, &monsters->random);
+    if (hit->weapon && damage <= 0) {
+        return 0;
+    }
+    const double poison = Combat_GetPoison(&against, resistances, &monsters->random);
+    const int    time   = hit->poison_time > 0 ? hit->poison_time : POISON_TIME;
+    if (poison > monster->poison * monster->poison_time) { // The stronger one stays
+        monster->poison      = poison / time;
+        monster->poison_time = (uint32_t)time;
+    }
+    const double result = damage > 0 ? damage : (poison > 0 ? 1 : 0);
     if (result <= 0) {
         return 0;
+    }
+    if (hit->convert > 0 && !monster->kind->unique && Monsters__Random(monsters, 0, 99) < hit->convert) {
+        monster->curse         = CURSE_CONVERT;
+        monster->curse_percent = 100;
+        monster->curse_time    = (uint32_t)hit->convert_time;
     }
     if (hit->weapon) {
         monsters->healing += result * Monsters__GetCurse(monster, CURSE_LIFE_TAP) / 100;
     }
-    monster->life -= result;
+    monster->life -= damage;
     if (monster->life < 1) { // Less than one point would be shown as nothing
         Monsters__Kill(monsters, monster);
         return result;
@@ -1362,7 +1400,7 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
     if (hit->push > 0 && !monster->kind->unique) {
         Monsters__Push(monsters, monster, hit->push);
     }
-    if (Combat_IsStaggering((int)result, monster->max_life)) {
+    if (Combat_IsStaggering((int)damage, monster->max_life)) {
         monster->casting = false;
         Monsters__SetState(monster, MONSTER_STATE_HIT);
         Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
@@ -1425,6 +1463,9 @@ void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent,
             monster->curse         = curse;
             monster->curse_percent = percent;
             monster->curse_time    = (uint32_t)milliseconds;
+            if (curse == CURSE_TAUNT && monster->state < MONSTER_STATE_ATTACK) {
+                Monsters__SetState(monster, MONSTER_STATE_CHASE);
+            }
         }
     }
 }

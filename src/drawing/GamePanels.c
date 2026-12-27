@@ -1315,7 +1315,14 @@ bool GamePanels_TakeMap(GamePanels *panels) {
 void GamePanels_TakeDamage(GamePanels *panels, int damage) {
     panels->mana = SDL_min(panels->mana + (damage * GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_TO_MANA) / 100.0),
                            GamePanels__GetMaxMana(panels));
-    panels->life = SDL_max(panels->life - Skills_Absorb(&panels->skills, damage), 0);
+    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
+    double             rest    = Skills_Absorb(&panels->skills, damage);
+    if (bonuses.mana_shield > 0 && bonuses.mana_price > 0) {
+        const double taken  = SDL_min(rest * bonuses.mana_shield / 100, panels->mana * 100 / bonuses.mana_price);
+        panels->mana       -= taken * bonuses.mana_price / 100;
+        rest               -= taken;
+    }
+    panels->life = SDL_max(panels->life - rest, 0);
     if (GamePanels_IsDead(panels)) {
         panels->life    = 0;
         panels->healing = 0;

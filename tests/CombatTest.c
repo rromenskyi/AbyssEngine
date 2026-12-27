@@ -31,6 +31,15 @@ int main(void) {
         assert(Combat_Strike(&hero, &dancer, &random) == 0);
     }
 
+    // Poison works later
+    const Hit poison = {
+        .min = {[ELEMENT_FIRE] = 5, [ELEMENT_POISON] = 40},
+          .max = {[ELEMENT_FIRE] = 5, [ELEMENT_POISON] = 40}
+    };
+    const int half[ELEMENT_COUNT] = {[ELEMENT_POISON] = 50};
+    assert((int)Combat_Hit(&poison, &zombie, half, &random) == 5);
+    assert((int)Combat_GetPoison(&poison, half, &random) == 20);
+
     assert(Combat_IsStaggering(5, 60) && !Combat_IsStaggering(4, 60) && !Combat_IsStaggering(0, 1));
 
     assert(Combat_ScaleExperience(33, 1, 1) == 33 && Combat_ScaleExperience(33, 1, 50) == 33);

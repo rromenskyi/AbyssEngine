@@ -234,7 +234,9 @@ typedef enum SkillKind {
     SKILL_KIND_PASSIVE, // Always works
     SKILL_KIND_STRIKE,  // A blow with the weapon in the hand
     SKILL_KIND_SHOT,    // With a bow or a crossbow
+    SKILL_KIND_THROW,   // With a weapon that can be thrown
     SKILL_KIND_MISSILE, // Flies without a weapon
+    SKILL_KIND_PLACE,   // Happens at a place for some time
     SKILL_KIND_AREA,    // Works around the hero
     SKILL_KIND_CURSE,   // Works on the monsters around a place
     SKILL_KIND_CORPSE,  // Needs a dead monster
@@ -370,7 +372,8 @@ typedef struct Summon {
     int         max_damage;
     int         damage_percent;
     int         attack;
-    int         blows; // It leaves after that many, or never if this is zero
+    int         resistance; // Against missiles, in percent
+    int         blows;      // It leaves after that many, or never if this is zero
 } Summon;
 
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind

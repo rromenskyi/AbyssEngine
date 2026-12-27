@@ -23,10 +23,15 @@
 #define HIT_RADIUS       1.2
 #define MAX_SOUNDS       6
 #define MAX_STRUCK       16
+#define SEEK_RADIUS      14 // How far missiles look for monsters
+#define JUMP_RADIUS      8  // The same for lightning
+#define SPIRAL_WIDTH     0.7
 #define TRAIL_TIME       120  // Milliseconds between two parts of a trail
 #define REPEAT_TIME      1000 // Until something that stays with a monster hits it again
 #define THROW_SOUND      "ESOUND_WEAPON_THROW_%d"
 #define THROW_SOUNDS     3
+#define VENT_TIME        500  // Until the ground breaks open
+#define METEOR_TIME      1300 // Our own choice, the original takes longer
 #define PI               3.14159265358979323846
 
 typedef struct Image {
@@ -66,6 +71,11 @@ typedef struct Missile {
     int         struck_count;
     double      repeat_time;
     double      trail_time;
+    double      time; // Milliseconds until it is gone
+    double      emit_time;
+    double      angle; // Of the next thing it sends out, or its place in the spiral
+    double      origin_x;
+    double      origin_y;
 } Missile;
 
 struct Missiles {
@@ -80,75 +90,168 @@ struct Missiles {
     uint64_t       slow_time;
 };
 
+// How something moves that does not fly straight ahead
+enum Motion {
+    MOTION_STRAIGHT,
+    MOTION_SEEK,   // Turns to the closest monster
+    MOTION_SPIRAL, // Around the place where it started
+    MOTION_FALL    // From the sky
+};
+
 // What the table of the game does not tell
-static const struct {
+typedef struct KindExtra {
     const char *name; // In the table of missiles
     const char *sound;
     int         sound_count;
-    MissileKind explosion; // NO_MISSILE if there is none
-    double      radius;    // Of the explosion, which hits everybody around
+    MissileKind explosion;
+    double      radius; // Of the explosion, which hits everybody around
     MissileKind trail;
-    bool        repeats; // Hits the same monster again after some time
-} kind_infos[MISSILE_KIND_COUNT] = {
-    [MISSILE_ARROW]       = {"Arrow",                 "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_BOLT]        = {"Bolt",                  "ESOUND_WEAPON_XBOW_%d",            4,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_MAGIC_ARROW] = {"MagicArrow",            "ESOUND_AMAZON_MAGICARROW_%d",      3,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRE_ARROW] = {"FireArrow",             "ESOUND_AMAZON_FIREARROW_%d",       3,            MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
-    [MISSILE_COLD_ARROW] = {"ColdArrow",             "ESOUND_AMAZON_COLDARROW_%d",       3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_ICE_ARROW]  = {"IceArrow",              "ESOUND_AMAZON_COLDARROW_%d",       3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_EXPLODING_ARROW] = {"ExplodingArrow",        "ESOUND_AMAZON_FIREARROW_%d",       3,            MISSILE_BIG_EXPLOSION,    3,
-                             NO_MISSILE,                                                                                                                  false},
-    [MISSILE_FIRE_BOLT] = {"FireBolt",              "ESOUND_SORCERESS_FIREBOLT_%d",     3,            MISSILE_FIRE_EXPLOSION,   0, NO_MISSILE,          false},
-    [MISSILE_FIRE_BALL] = {"FireBall",              "ESOUND_SORCERESS_FIREBALL_%d",     3,            MISSILE_BIG_EXPLOSION,    3, NO_MISSILE,          false},
-    [MISSILE_CHARGED_BOLT] = {"ChargedBolt",           "ESOUND_SORCERESS_CHARGEDBOLT_%d",  1,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_ICE_BOLT]     = {"IceBolt",               "ESOUND_SORCERESS_ICEBOLT_%d",      3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_ICE_BLAST] = {"IceBlast",              "ESOUND_SORCERESS_ICEBOLT_%d",      3,            MISSILE_ICE_EXPLOSION,    0, NO_MISSILE,          false},
-    [MISSILE_GLACIAL_SPIKE] = {"GlacialSpike",          "ESOUND_SORCERESS_GLACIALSPIKE_%d", 3,            MISSILE_FREEZE_EXPLOSION, 4,
-                             NO_MISSILE,                                                                                                                  false},
-    [MISSILE_TEETH]      = {"Teeth",                 "ESOUND_NECROMANCER_TEETH_%d",      3,            MISSILE_TEETH_EXPLOSION,  0, NO_MISSILE,          false},
-    [MISSILE_BONE_SPEAR] = {"BoneSpear",             "ESOUND_NECROMANCER_BONESPEAR_%d",  3,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_HOLY_BOLT]  = {"HolyBolt",              "ESOUND_PALADIN_HOLYBOLT_%d",       3,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRESTORM]  = {"FireStormMaker",        NULL,                               0,            NO_MISSILE,               0, MISSILE_GROUND_FIRE, false},
-    [MISSILE_MOLTEN_BOULDER] = {"Moltenboulder",         "ESOUND_DRUID_BOULDEREREMERGE",     1,            MISSILE_BIG_EXPLOSION,    3,
-                             MISSILE_GROUND_FIRE,                                                                                                         false},
-    [MISSILE_ARCTIC_BLAST]   = {"ArcticBlast1",          NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_TWISTER]        = {"Twister",               "ESOUND_DRUID_TWISTER",             1,            NO_MISSILE,               0, NO_MISSILE,          true },
-    [MISSILE_TORNADO]        = {"Tornado",               "ESOUND_DRUID_TORNADO",             1,            NO_MISSILE,               0, NO_MISSILE,          true },
-    [MISSILE_FIRE_BOMB]      = {"Bomb in Air",           NULL,                               0,            MISSILE_BOMB_EXPLOSION,   2, NO_MISSILE,          false},
-    [MISSILE_JAVELIN]        = {"Javelin",               THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_GLAIVE]         = {"Glaive",                THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_THROWN_AXE]     = {"ThrowAxe",              THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_THROWN_KNIFE]   = {"ThrowKnife",            THROW_SOUND,                        THROW_SOUNDS, NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_OIL_POTION]     = {"OilPotion",             THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 2, NO_MISSILE,          false},
-    [MISSILE_EXPLOSIVE_POTION] = {"ExplosivePotion",       THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 3, NO_MISSILE,
-                             false                                                                                                                             },
-    [MISSILE_FULMINATING_POTION] = {"FulminatingPotion",     THROW_SOUND,                        THROW_SOUNDS, MISSILE_POTION_EXPLOSION, 3,
-                             NO_MISSILE,                                                                                                                  false},
-    [MISSILE_RANCID_POTION]  = {"RancidGasPotion",       THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,          false},
-    [MISSILE_CHOKING_POTION] = {"ChokingGasPotion",      THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,          false},
-    [MISSILE_STRANGLING_POTION] = {"StranglingGasPotion",   THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,
-                             false                                                                                                                             },
-    [MISSILE_ROGUE_ARROW]       = {"CRArrow1",              "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_SKELETON_ARROW]    = {"SKBowArrow1",           "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_QUILL]             = {"Spike1",                NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_POTION_EXPLOSION]  = {"ExplosivePotionExp",    "ESOUND_EXPLOSION_MEDIUM_%d",       3,            NO_MISSILE,               0, NO_MISSILE,
-                             false                                                                                                                             },
-    [MISSILE_GAS_CLOUD]         = {"RancidGasCloud",        NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_NOVA]              = {"Nova",                  NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FROST_NOVA]        = {"FrostNova",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_GROUND_FIRE]       = {"FireStorm",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FIRE_EXPLOSION]    = {"FireExplode",           "ESOUND_EXPLOSION_SMALL_%d",        3,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_BIG_EXPLOSION]     = {"ExplodingArrowExplode", "ESOUND_EXPLOSION_MEDIUM_%d",       3,            NO_MISSILE,               0, NO_MISSILE,
-                             false                                                                                                                             },
-    [MISSILE_BOMB_EXPLOSION]    = {"Bomb Explosion",        "ESOUND_EXPLOSION_SMALL_%d",        3,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_ICE_EXPLOSION]     = {"IceExplode",            NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_FREEZE_EXPLOSION]  = {"FreezingArrowExplode1", NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_TEETH_EXPLOSION]   = {"TeethExplode",          NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
-    [MISSILE_CORPSE_EXPLOSION]  = {"CorpseExplosion",       "ESOUND_NECROMANCER_CORPSEEXP_%d",  6,            NO_MISSILE,               0, NO_MISSILE,
-                             false                                                                                                                             },
-    [MISSILE_SHAMAN_FIRE] = {"ShaFire1",              "ESOUND_MONSTER_FIREBALL",          1,            MISSILE_SHAMAN_EXPLOSION, 0, NO_MISSILE,          false},
-    [MISSILE_SHAMAN_EXPLOSION] = {"ShamanExp",             NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
+    int         trail_time; // Milliseconds between two parts of it, zero for the usual time
+    bool        trail_hits; // With everything but the weapon
+    bool        repeats;    // Hits the same monster again after some time
+    enum Motion motion;
+    int         height;      // From where it falls, in pixels
+    MissileKind emits;       // It sends these out all the time, but does no harm itself
+    int         emit_time;   // Milliseconds between two of them
+    double      emit_radius; // They come down somewhere around it, or fly away if this is zero
+    double      emit_turn;   // Angle between two that fly away
+    MissileKind splits;      // Into these at the end, in all directions
+    MissileKind leaves;      // What stays on the ground
+    int         leaves_part; // How much of the damage that does each second, in percent
+} KindExtra;
+
+// clang-format off
+static const KindExtra kind_infos[MISSILE_KIND_COUNT] = {
+    [MISSILE_ARROW] = {.name = "Arrow", .sound = "ESOUND_WEAPON_BOW_%d", .sound_count = 5},
+    [MISSILE_BOLT] = {.name = "Bolt", .sound = "ESOUND_WEAPON_XBOW_%d", .sound_count = 4},
+    [MISSILE_MAGIC_ARROW] = {.name = "MagicArrow", .sound = "ESOUND_AMAZON_MAGICARROW_%d", .sound_count = 3},
+    [MISSILE_FIRE_ARROW] = {.name = "FireArrow", .sound = "ESOUND_AMAZON_FIREARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_FIRE_EXPLOSION},
+    [MISSILE_COLD_ARROW] = {.name = "ColdArrow", .sound = "ESOUND_AMAZON_COLDARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_ICE_EXPLOSION},
+    [MISSILE_ICE_ARROW] = {.name = "IceArrow", .sound = "ESOUND_AMAZON_COLDARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_ICE_EXPLOSION},
+    [MISSILE_EXPLODING_ARROW] = {.name = "ExplodingArrow", .sound = "ESOUND_AMAZON_FIREARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_BIG_EXPLOSION, .radius = 3},
+    [MISSILE_FIRE_BOLT] = {.name = "FireBolt", .sound = "ESOUND_SORCERESS_FIREBOLT_%d", .sound_count = 3,
+        .explosion = MISSILE_FIRE_EXPLOSION},
+    [MISSILE_FIRE_BALL] = {.name = "FireBall", .sound = "ESOUND_SORCERESS_FIREBALL_%d", .sound_count = 3,
+        .explosion = MISSILE_BIG_EXPLOSION, .radius = 3},
+    [MISSILE_CHARGED_BOLT] = {.name = "ChargedBolt", .sound = "ESOUND_SORCERESS_CHARGEDBOLT_%d", .sound_count = 1},
+    [MISSILE_ICE_BOLT] = {.name = "IceBolt", .sound = "ESOUND_SORCERESS_ICEBOLT_%d", .sound_count = 3,
+        .explosion = MISSILE_ICE_EXPLOSION},
+    [MISSILE_ICE_BLAST] = {.name = "IceBlast", .sound = "ESOUND_SORCERESS_ICEBOLT_%d", .sound_count = 3,
+        .explosion = MISSILE_ICE_EXPLOSION},
+    [MISSILE_GLACIAL_SPIKE] = {.name = "GlacialSpike", .sound = "ESOUND_SORCERESS_GLACIALSPIKE_%d", .sound_count = 3,
+        .explosion = MISSILE_FREEZE_EXPLOSION, .radius = 4},
+    [MISSILE_TEETH] = {.name = "Teeth", .sound = "ESOUND_NECROMANCER_TEETH_%d", .sound_count = 3,
+        .explosion = MISSILE_TEETH_EXPLOSION},
+    [MISSILE_BONE_SPEAR] = {.name = "BoneSpear", .sound = "ESOUND_NECROMANCER_BONESPEAR_%d", .sound_count = 3},
+    [MISSILE_HOLY_BOLT] = {.name = "HolyBolt", .sound = "ESOUND_PALADIN_HOLYBOLT_%d", .sound_count = 3},
+    [MISSILE_FIRESTORM] = {.name = "FireStormMaker", .trail = MISSILE_GROUND_FIRE},
+    [MISSILE_MOLTEN_BOULDER] = {.name = "Moltenboulder", .sound = "ESOUND_DRUID_BOULDEREREMERGE", .sound_count = 1,
+        .explosion = MISSILE_BIG_EXPLOSION, .radius = 3, .trail = MISSILE_GROUND_FIRE},
+    [MISSILE_ARCTIC_BLAST] = {.name = "ArcticBlast1"},
+    [MISSILE_TWISTER] = {.name = "Twister", .sound = "ESOUND_DRUID_TWISTER", .sound_count = 1, .repeats = true},
+    [MISSILE_TORNADO] = {.name = "Tornado", .sound = "ESOUND_DRUID_TORNADO", .sound_count = 1, .repeats = true},
+    [MISSILE_FIRE_BOMB] = {.name = "Bomb in Air", .explosion = MISSILE_BOMB_EXPLOSION, .radius = 2},
+    [MISSILE_JAVELIN] = {.name = "Javelin", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS},
+    [MISSILE_GLAIVE] = {.name = "Glaive", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS},
+    [MISSILE_THROWN_AXE] = {.name = "ThrowAxe", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS},
+    [MISSILE_THROWN_KNIFE] = {.name = "ThrowKnife", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS},
+    [MISSILE_OIL_POTION] = {.name = "OilPotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_POTION_EXPLOSION, .radius = 2},
+    [MISSILE_EXPLOSIVE_POTION] = {.name = "ExplosivePotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_POTION_EXPLOSION, .radius = 3},
+    [MISSILE_FULMINATING_POTION] = {.name = "FulminatingPotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_POTION_EXPLOSION, .radius = 3},
+    [MISSILE_RANCID_POTION] = {.name = "RancidGasPotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_GAS_CLOUD, .radius = 3},
+    [MISSILE_CHOKING_POTION] = {.name = "ChokingGasPotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_GAS_CLOUD, .radius = 3},
+    [MISSILE_STRANGLING_POTION] = {.name = "StranglingGasPotion", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_GAS_CLOUD, .radius = 3},
+    [MISSILE_ROGUE_ARROW] = {.name = "CRArrow1", .sound = "ESOUND_WEAPON_BOW_%d", .sound_count = 5},
+    [MISSILE_SKELETON_ARROW] = {.name = "SKBowArrow1", .sound = "ESOUND_WEAPON_BOW_%d", .sound_count = 5},
+    [MISSILE_QUILL] = {.name = "Spike1"},
+    [MISSILE_POTION_EXPLOSION] = {.name = "ExplosivePotionExp", .sound = "ESOUND_EXPLOSION_MEDIUM_%d",
+        .sound_count = 3},
+    [MISSILE_GAS_CLOUD] = {.name = "RancidGasCloud"},
+    [MISSILE_NOVA] = {.name = "Nova"},
+    [MISSILE_FROST_NOVA] = {.name = "FrostNova"},
+    [MISSILE_GROUND_FIRE] = {.name = "FireStorm"},
+    [MISSILE_FIRE_EXPLOSION] = {.name = "FireExplode", .sound = "ESOUND_EXPLOSION_SMALL_%d", .sound_count = 3},
+    [MISSILE_BIG_EXPLOSION] = {.name = "ExplodingArrowExplode", .sound = "ESOUND_EXPLOSION_MEDIUM_%d",
+        .sound_count = 3},
+    [MISSILE_BOMB_EXPLOSION] = {.name = "Bomb Explosion", .sound = "ESOUND_EXPLOSION_SMALL_%d", .sound_count = 3},
+    [MISSILE_ICE_EXPLOSION] = {.name = "IceExplode"},
+    [MISSILE_FREEZE_EXPLOSION] = {.name = "FreezingArrowExplode1"},
+    [MISSILE_TEETH_EXPLOSION] = {.name = "TeethExplode"},
+    [MISSILE_CORPSE_EXPLOSION] = {.name = "CorpseExplosion", .sound = "ESOUND_NECROMANCER_CORPSEEXP_%d",
+        .sound_count = 6},
+    [MISSILE_SHAMAN_FIRE] = {.name = "ShaFire1", .sound = "ESOUND_MONSTER_FIREBALL", .sound_count = 1,
+        .explosion = MISSILE_SHAMAN_EXPLOSION},
+    [MISSILE_SHAMAN_EXPLOSION] = {.name = "ShamanExp"},
+    [MISSILE_POISON_JAVELIN] = {.name = "PoisonJav", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .trail = MISSILE_POISON_CLOUD, .trail_hits = true},
+    [MISSILE_LIGHTNING_JAVELIN] = {.name = "LightningJavelin", .sound = "ESOUND_AMAZON_LIGHTNING_%d", .sound_count = 3},
+    [MISSILE_PLAGUE_JAVELIN] = {.name = "PlagueJavelin", .sound = THROW_SOUND, .sound_count = THROW_SOUNDS,
+        .explosion = MISSILE_GAS_CLOUD, .radius = 4},
+    [MISSILE_LIGHTNING_FURY] = {.name = "LightningFury", .sound = "ESOUND_AMAZON_LIGHTNING_%d", .sound_count = 3,
+        .splits = MISSILE_LIGHTNING},
+    [MISSILE_GUIDED_ARROW] = {.name = "GuidedArrow", .sound = "ESOUND_AMAZON_MAGICARROW_%d", .sound_count = 3,
+        .motion = MOTION_SEEK},
+    [MISSILE_IMMOLATION_ARROW] = {.name = "ImmolationArrow", .sound = "ESOUND_AMAZON_FIREARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_BIG_EXPLOSION, .radius = 3, .leaves = MISSILE_WALL_FIRE, .leaves_part = 50},
+    [MISSILE_FREEZING_ARROW] = {.name = "FreezingArrow", .sound = "ESOUND_AMAZON_COLDARROW_%d", .sound_count = 3,
+        .explosion = MISSILE_FREEZE_EXPLOSION, .radius = 5},
+    [MISSILE_INFERNO] = {.name = "InfernoFlame1", .sound = "ESOUND_SORCERESS_INFERNO", .sound_count = 1},
+    [MISSILE_LIGHTNING] = {.name = "LightningBolt", .sound = "ESOUND_SORCERESS_LIGHTNING_%d", .sound_count = 3,
+        .trail = MISSILE_LIGHTNING_PIECE, .trail_time = 35},
+    [MISSILE_CHAIN_LIGHTNING] = {.name = "ChainLightning", .sound = "ESOUND_SORCERESS_LIGHTNING_%d", .sound_count = 3,
+        .trail = MISSILE_LIGHTNING_PIECE, .trail_time = 35},
+    [MISSILE_FROZEN_ORB] = {.name = "FrozenOrb", .sound = "ESOUND_SORCERESS_GLACIALSPIKE_%d", .sound_count = 3,
+        .emits = MISSILE_ORB_BOLT, .emit_time = 60, .emit_turn = 2.1, .explosion = MISSILE_ORB_EXPLOSION,
+        .splits = MISSILE_ORB_BOLT},
+    [MISSILE_ORB_BOLT] = {.name = "FrozenOrbBolt"},
+    [MISSILE_POISON_NOVA] = {.name = "PoisonNova", .sound = "ESOUND_NECROMANCER_POISONNOVA", .sound_count = 1},
+    [MISSILE_BONE_SPIRIT] = {.name = "BoneSpirit", .sound = "ESOUND_NECROMANCER_BONESPIRIT_%d", .sound_count = 3,
+        .motion = MOTION_SEEK, .explosion = MISSILE_SPIRIT_EXPLOSION},
+    [MISSILE_BLESSED_HAMMER] = {.name = "BlessedHammer", .sound = "ESOUND_PALADIN_BLESSEDHAMMER_%d", .sound_count = 3,
+        .motion = MOTION_SPIRAL},
+    [MISSILE_BLADE] = {.name = "BladeFragment1", .sound = "ESOUND_ASSASSIN_BLADEFURY_THROW_%d", .sound_count = 3},
+    [MISSILE_METEOR] = {.name = "Meteor", .sound = "ESOUND_SORCERESS_METEOR", .sound_count = 1, .motion = MOTION_FALL,
+        .height = 450, .explosion = MISSILE_BIG_EXPLOSION, .radius = 4, .leaves = MISSILE_LOW_FIRE, .leaves_part = 15},
+    [MISSILE_BLIZZARD] = {.name = "BlizzardCenter", .sound = "ESOUND_SORCERESS_BLIZZARD_LOOP", .sound_count = 1,
+        .emits = MISSILE_ICE_SHARD, .emit_time = 90, .emit_radius = 6},
+    [MISSILE_ICE_SHARD] = {.name = "Blizzard1", .motion = MOTION_FALL, .explosion = MISSILE_SHARD_EXPLOSION,
+        .radius = 1.5},
+    [MISSILE_FISSURE] = {.name = "Erruption Center", .sound = "ESOUND_DRUID_VOLCANO", .sound_count = 1,
+        .emits = MISSILE_VENT, .emit_time = 240, .emit_radius = 6},
+    [MISSILE_VENT] = {.name = "Erruption Crack 1", .motion = MOTION_FALL, .explosion = MISSILE_FIRE_EXPLOSION,
+        .radius = 2.5, .leaves = MISSILE_LOW_FIRE, .leaves_part = 20},
+    [MISSILE_VOLCANO] = {.name = "Volcano", .sound = "ESOUND_DRUID_VOLCANO", .sound_count = 1,
+        .emits = MISSILE_VOLCANO_ROCK, .emit_time = 120, .emit_turn = 2.4},
+    [MISSILE_VOLCANO_ROCK] = {.name = "Volcano Debris 2", .explosion = MISSILE_FIRE_EXPLOSION, .radius = 1.5},
+    [MISSILE_HEAVEN_BOLT] = {.name = "HandOfGod", .sound = "ESOUND_PALADIN_HANDOFGOD_BOLT", .sound_count = 1,
+        .motion = MOTION_FALL, .radius = 1.5, .splits = MISSILE_HEAVEN_RAY},
+    [MISSILE_HEAVEN_RAY] = {.name = "FistoftheHeavensBolt"},
+    [MISSILE_ARMAGEDDON_ROCK] = {.name = "ArmageddonRock", .motion = MOTION_FALL, .explosion = MISSILE_BIG_EXPLOSION,
+        .radius = 2.5, .height = 300},
+    [MISSILE_WALL_FIRE] = {.name = "Firewall", .repeats = true},
+    [MISSILE_LOW_FIRE] = {.name = "MeteorFire", .repeats = true},
+    [MISSILE_POISON_CLOUD] = {.name = "PoisonJavCloud", .repeats = true},
+    [MISSILE_SHOCK_WEB] = {.name = "Shock Field On Ground", .repeats = true},
+    [MISSILE_LIGHTNING_PIECE] = {.name = "LightningHit"},
+    [MISSILE_THUNDER] = {.name = "ThunderStorm1", .sound = "ESOUND_SORCERESS_THUNDER_BOLT", .sound_count = 1},
+    [MISSILE_METEOR_MARK] = {.name = "MeteorCenter"},
+    [MISSILE_ORB_EXPLOSION] = {.name = "FrozenOrbExplode"},
+    [MISSILE_SPIRIT_EXPLOSION] = {.name = "BoneSpiritExplode"},
+    [MISSILE_SHARD_EXPLOSION] = {.name = "BlizzardExplode1"},
+    [MISSILE_WARCRY] = {.name = "Warcry"},
+    [MISSILE_HURRICANE] = {.name = "HurricaneSwoosh"},
 };
+// clang-format on
 
 static void Missiles__LoadSounds(GameSound *sounds, const DataTable *table, const char *format, int count) {
     for (int i = 0; i < count; i++) {
@@ -196,7 +299,7 @@ Missiles *Missiles_Create(const char *palette_name) {
     FAIL_IF_NULL(table);
     free(data);
     DataTable *sounds = GameSound_LoadTable();
-    for (int i = 0; i < MISSILE_KIND_COUNT; i++) {
+    for (int i = NO_MISSILE + 1; i < MISSILE_KIND_COUNT; i++) {
         const int row = DataTable_FindRowByText(table, "Missile", kind_infos[i].name);
         if (row == DATA_TABLE_NOT_FOUND) {
             LOG_WARN("Unknown missile '%s'", kind_infos[i].name);
@@ -205,6 +308,8 @@ Missiles *Missiles_Create(const char *palette_name) {
         result->kinds[i].sound_count = kind_infos[i].sound_count;
         Missiles__LoadSounds(result->kinds[i].sounds, sounds, kind_infos[i].sound, kind_infos[i].sound_count);
     }
+    result->kinds[MISSILE_VENT].time       = VENT_TIME;
+    result->kinds[MISSILE_METEOR].time     = METEOR_TIME;
     result->kinds[MISSILE_FIRE_BOMB].stops = true; // It lies on the ground first in the original
     Missiles__LoadSounds(result->impacts, sounds, "ESOUND_IMPACT_ARROW_%d", MAX_SOUNDS);
     DataTable_Destroy(&sounds);
@@ -254,12 +359,33 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
         missile->kind     = kind;
         missile->flight   = Flight_Start(x, y, cos(angle + (spread * i)), sin(angle + (spread * i)), range);
         missile->volley   = missiles->volley;
+        missile->time     = info->time;
+        missile->origin_x = x;
+        missile->origin_y = y;
+        missile->angle    = kind_infos[kind].motion == MOTION_SPIRAL ? 0 : angle;
         missile->harmless = hit == NULL;
         if (hit != NULL) {
             missile->hit = *hit;
         }
     }
     Missiles__PlayShot(missiles, kind);
+}
+
+void Missiles_PlaceRow(Missiles *missiles, MissileKind kind, int count, const Hit *hit, double x, double y,
+                       double step_x, double step_y, double time) {
+    const size_t first = missiles->count;
+    Missiles_Shoot(missiles, kind, count, 0, hit, x, y, step_x, step_y);
+    for (size_t i = first; i < missiles->count; i++) {
+        Missile     *missile  = &missiles->missiles[i];
+        const double steps    = (double)(i - first) - ((count - 1) / 2.0);
+        missile->flight.x    += step_x * steps;
+        missile->flight.y    += step_y * steps;
+        missile->time         = time > 0 ? time : missile->time;
+    }
+}
+
+void Missiles_Place(Missiles *missiles, MissileKind kind, const Hit *hit, double x, double y, double time) {
+    Missiles_PlaceRow(missiles, kind, 1, hit, x, y, 0, 0, time);
 }
 
 void Missiles_Slow(Missiles *missiles, int percent, int milliseconds) {
@@ -351,79 +477,179 @@ static void Missiles__MarkStruck(Missiles *missiles, unsigned volley, int monste
     }
 }
 
-static int Missiles__FindTarget(const Missile *missile, const Monsters *monsters) {
+// Returns the closest monster it did not meet yet, or NOBODY
+static int Missiles__FindTarget(const Missile *missile, const Monsters *monsters, double radius) {
+    int result = NOBODY;
     for (int i = 0; i < (int)Monsters_GetCount(monsters); i++) {
         double x;
         double y;
         Monsters_GetPosition(monsters, i, &x, &y);
-        if (hypot(x - missile->flight.x, y - missile->flight.y) <= HIT_RADIUS && Monsters_IsAlive(monsters, i) &&
-            !Missiles__WasStruck(missile, i)) {
-            return i;
+        const double distance = hypot(x - missile->flight.x, y - missile->flight.y);
+        if (distance <= radius && Monsters_IsAlive(monsters, i) && !Missiles__WasStruck(missile, i)) {
+            result = i;
+            radius = distance;
         }
     }
-    return NOBODY;
+    return result;
+}
+
+// Only the magic of a missile reaches the others
+static Hit Missiles__GetMagic(const Hit *hit) {
+    Hit result    = *hit;
+    result.weapon = false;
+    result.split  = 0;
+    result.jumps  = 0;
+    return result;
 }
 
 static void Missiles__Explode(const Missile *missile, int target, Monsters *monsters, MonsterKillCallback on_kill,
                               void *context) {
-    const MissileKind explosion = kind_infos[missile->kind].explosion;
-    const double      radius    = kind_infos[missile->kind].radius;
-    const double      x         = missile->flight.x;
-    const double      y         = missile->flight.y;
-    if (explosion != NO_MISSILE) {
-        Missiles_Shoot(missile->owner, explosion, 1, 0, NULL, x, y, 1, 0);
+    const KindExtra *extra    = &kind_infos[missile->kind];
+    Missiles        *missiles = missile->owner;
+    const double     x        = missile->flight.x;
+    const double     y        = missile->flight.y;
+    Hit              hit      = Missiles__GetMagic(&missile->hit);
+    const int        split    = missile->hit.split;
+    if (extra->explosion != NO_MISSILE) {
+        Missiles_Shoot(missiles, extra->explosion, 1, 0, NULL, x, y, 1, 0);
     }
-    if (radius > 0) {
-        Hit hit    = missile->hit; // Only the fire of an arrow reaches the others
-        hit.weapon = false;
-        Monsters_HitAll(monsters, (Circle){x, y, radius}, target, &hit, on_kill, context);
+    if (extra->radius > 0) {
+        Monsters_HitAll(monsters, (Circle){x, y, extra->radius}, target, &hit, on_kill, context);
     }
+    if (extra->splits != NO_MISSILE && split > 0) {
+        hit.undead_only = extra->splits == MISSILE_HEAVEN_RAY;
+        Missiles_Shoot(missiles, extra->splits, split, 2 * PI / split, &hit, x, y, 1, 0);
+    }
+    if (extra->leaves != NO_MISSILE) {
+        for (int i = 0; i < ELEMENT_COUNT; i++) {
+            hit.min[i] *= extra->leaves_part / 100.0;
+            hit.max[i] *= extra->leaves_part / 100.0;
+        }
+        Missiles_Place(missiles, extra->leaves, &hit, x, y, 0);
+    }
+}
+
+// Returns false when the missile is gone
+static bool Missiles__Meet(Missile *missile, int monster, Monsters *monsters, MonsterKillCallback on_kill,
+                           void *context) {
+    Missiles *missiles = missile->owner;
+    Missiles__MarkStruck(missiles, missile->volley, monster);
+    if (Monsters_Hit(monsters, monster, &missile->hit) <= 0) {
+        return true;
+    }
+    if (missile->hit.weapon) {
+        GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
+    }
+    if (!Monsters_IsAlive(monsters, monster)) {
+        on_kill(context, monster);
+    }
+    const int next = missile->hit.jumps > 0 ? Missiles__FindTarget(missile, monsters, JUMP_RADIUS) : NOBODY;
+    if (next != NOBODY) {
+        double x;
+        double y;
+        Monsters_GetPosition(monsters, next, &x, &y);
+        missile->hit.jumps--;
+        missile->flight = Flight_Start(missile->flight.x, missile->flight.y, x - missile->flight.x,
+                                       y - missile->flight.y, JUMP_RADIUS * 2);
+        missile->age    = 0;
+        return true;
+    }
+    if (missiles->kinds[missile->kind].stops &&
+        Combat_Random(&missiles->random, 100) >= (uint32_t)SDL_max(missile->hit.pierce, 0)) {
+        Missiles__Explode(missile, monster, monsters, on_kill, context);
+        return false;
+    }
+    return true;
+}
+
+static void Missiles__Emit(Missile *missile, const PathGrid *cover) {
+    const KindExtra *extra    = &kind_infos[missile->kind];
+    Missiles        *missiles = missile->owner;
+    const Hit        hit      = Missiles__GetMagic(&missile->hit);
+    if (extra->emit_radius <= 0) {
+        missile->angle += extra->emit_turn;
+        Missiles_Shoot(missiles, extra->emits, 1, 0, &hit, missile->flight.x, missile->flight.y, cos(missile->angle),
+                       sin(missile->angle));
+        return;
+    }
+    const double angle    = Combat_Random(&missiles->random, 6283) / 1000.0;
+    const double distance = extra->emit_radius * sqrt(Combat_Random(&missiles->random, 1000) / 1000.0);
+    const double x        = missile->flight.x + (cos(angle) * distance);
+    const double y        = missile->flight.y + (sin(angle) * distance);
+    if (!PathFinder_IsBlocked(cover, (int)floor(x), (int)floor(y))) {
+        Missiles_Place(missiles, extra->emits, &hit, x, y, 0);
+    }
+}
+
+// Moves a step ahead. Returns false if there is something in the way.
+static bool Missiles__Move(Missile *missile, const PathGrid *cover, const Monsters *monsters, double distance) {
+    const enum Motion motion = kind_infos[missile->kind].motion;
+    if (motion == MOTION_SPIRAL) {
+        const double radius  = 1 + (missile->angle * SPIRAL_WIDTH);
+        missile->angle      += distance / hypot(radius, SPIRAL_WIDTH);
+        const double x       = missile->origin_x + (cos(missile->angle) * radius);
+        const double y       = missile->origin_y + (sin(missile->angle) * radius);
+        missile->flight      = Flight_Start(x, y, x - missile->flight.x, y - missile->flight.y, 1);
+        return !PathFinder_IsBlocked(cover, (int)floor(x), (int)floor(y));
+    }
+    const int target = motion == MOTION_SEEK ? Missiles__FindTarget(missile, monsters, SEEK_RADIUS) : NOBODY;
+    if (target != NOBODY) {
+        double x;
+        double y;
+        Monsters_GetPosition(monsters, target, &x, &y);
+        missile->flight = Flight_Start(missile->flight.x, missile->flight.y, x - missile->flight.x,
+                                       y - missile->flight.y, missile->flight.left);
+    }
+    return Flight_Move(&missile->flight, cover, distance);
 }
 
 // Returns false when the missile is gone
 static bool Missiles__UpdateOne(Missile *missile, uint64_t delta, const PathGrid *cover, Monsters *monsters,
                                 MonsterKillCallback on_kill, void *context) {
-    Missiles       *missiles  = missile->owner;
-    const KindInfo *info      = &missiles->kinds[missile->kind];
-    double          distance  = info->speed * (double)delta / 1000.0;
-    missile->age             += (double)delta;
-    if (missile->age >= info->time) {
+    Missiles        *missiles  = missile->owner;
+    const KindExtra *extra     = &kind_infos[missile->kind];
+    double           distance  = missiles->kinds[missile->kind].speed * (double)delta / 1000.0;
+    const bool       hits      = !missile->harmless && extra->emits == NO_MISSILE && extra->motion != MOTION_FALL;
+    missile->age              += (double)delta;
+    if (missile->age >= missile->time) {
+        if (!missile->harmless && (extra->motion == MOTION_FALL || extra->emits != NO_MISSILE)) {
+            Missiles__Explode(missile, NOBODY, monsters, on_kill, context);
+        }
         return false;
     }
     missile->repeat_time += (double)delta;
-    if (kind_infos[missile->kind].repeats && missile->repeat_time >= REPEAT_TIME) {
+    if (extra->repeats && missile->repeat_time >= REPEAT_TIME) {
         missile->repeat_time  = 0;
         missile->struck_count = 0;
     }
     missile->trail_time += (double)delta;
-    if (kind_infos[missile->kind].trail != NO_MISSILE && missile->trail_time >= TRAIL_TIME) {
+    if (extra->trail != NO_MISSILE && missile->trail_time >= (extra->trail_time > 0 ? extra->trail_time : TRAIL_TIME)) {
+        const Hit hit       = Missiles__GetMagic(&missile->hit);
         missile->trail_time = 0;
-        Missiles_Shoot(missiles, kind_infos[missile->kind].trail, 1, 0, NULL, missile->flight.x, missile->flight.y, 1,
-                       0);
+        Missiles_Shoot(missiles, extra->trail, 1, 0, extra->trail_hits ? &hit : NULL, missile->flight.x,
+                       missile->flight.y, missile->flight.direction_x, missile->flight.direction_y);
+    }
+    missile->emit_time += (double)delta;
+    if (extra->emits != NO_MISSILE && missile->emit_time >= extra->emit_time) {
+        missile->emit_time = 0;
+        Missiles__Emit(missile, cover);
+    }
+    if (extra->motion == MOTION_FALL) {
+        return true;
+    }
+    if (distance <= 0) { // It lies on the ground
+        const int monster = hits ? Missiles__FindTarget(missile, monsters, HIT_RADIUS) : NOBODY;
+        return monster == NOBODY || Missiles__Meet(missile, monster, monsters, on_kill, context);
     }
     for (; distance > 0; distance -= STEP) {
-        if (!Flight_Move(&missile->flight, cover, SDL_min(distance, STEP))) {
+        if (!Missiles__Move(missile, cover, monsters, SDL_min(distance, STEP))) {
             if (!missile->harmless) {
                 Missiles__Explode(missile, NOBODY, monsters, on_kill, context);
             }
             return false;
         }
-        const int monster = missile->harmless ? NOBODY : Missiles__FindTarget(missile, monsters);
-        if (monster == NOBODY) {
-            continue;
-        }
-        Missiles__MarkStruck(missiles, missile->volley, monster);
-        if (Monsters_Hit(monsters, monster, &missile->hit) <= 0) {
-            continue;
-        }
-        if (missile->hit.weapon) {
-            GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
-        }
-        if (!Monsters_IsAlive(monsters, monster)) {
-            on_kill(context, monster);
-        }
-        if (info->stops && Combat_Random(&missiles->random, 100) >= (uint32_t)SDL_max(missile->hit.pierce, 0)) {
-            Missiles__Explode(missile, monster, monsters, on_kill, context);
+        const int monster = hits ? Missiles__FindTarget(missile, monsters, HIT_RADIUS) : NOBODY;
+        if (monster != NOBODY && !Missiles__Meet(missile, monster, monsters, on_kill, context)) {
             return false;
         }
     }
@@ -515,8 +741,9 @@ static void Missiles__Draw(void *context, int screen_x, int screen_y) {
     }
     const Image *image = &kind->images[direction][Missiles__GetFrame(kind, missile->age)];
     if (image->texture != NULL) {
-        const SDL_Rect dest = {screen_x + image->bounds.x, screen_y + image->bounds.y, image->bounds.w,
-                               image->bounds.h};
+        const int      height = (int)(kind_infos[missile->kind].height * (1 - (missile->age / missile->time)));
+        const SDL_Rect dest   = {screen_x + image->bounds.x, screen_y + image->bounds.y - height, image->bounds.w,
+                                 image->bounds.h};
         SDL_RenderCopy(sdl_renderer, image->texture, NULL, &dest);
     }
 }
