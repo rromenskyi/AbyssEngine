@@ -35,7 +35,7 @@ Working:
 - The Burial Grounds beside the Cold Plains with the Crypt and the Mausoleum, Blood Raven, who calls the dead out of
   their graves, and the quest of Kashya
 - Rogues who follow the hero for gold, or as the reward for Blood Raven. They shoot, learn, are saved with the hero and
-  come back from the dead (`src/common/Hirelings.c`; on the map they are allies like those of skills)
+  come back from the dead. They use bows, armor and helmets from the hero, and healing potions (`src/common/Hirelings.c`; on the map they are allies like those of skills)
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
@@ -73,8 +73,8 @@ Working:
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
 Not implemented: the Tamoe Highland leads no further, there is
-no tower, and only three quests exist. Hirelings wear nothing of their own, cannot be healed with potions and never use
-Inner Sight; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
+no tower, and only three quests exist. Hirelings never use Inner Sight, look the same whatever they wear, get
+nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
 everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life
 she has. The special chests of the Mausoleum are missing. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is

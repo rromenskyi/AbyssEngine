@@ -125,7 +125,8 @@ typedef struct AllyShot {
 
 bool   Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
 void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
-void   Monsters_ImproveAlly(Monsters *monsters, const Summon *summon);     // The first one of that skill, also heals it
+void   Monsters_ImproveAlly(Monsters *monsters, const Summon *summon);     // The first one of that skill
+void   Monsters_HealAlly(Monsters *monsters, int skill, double life);      // By so many points
 void   Monsters_DismissAllies(Monsters *monsters);
 int    Monsters_GetAllyCount(const Monsters *monsters);
 int    Monsters_CountAllies(const Monsters *monsters, int skill); // Called by the skill with this id

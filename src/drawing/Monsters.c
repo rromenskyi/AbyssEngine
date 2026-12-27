@@ -1110,6 +1110,16 @@ static void Monsters__Strengthen(MonsterKind *kind, const Summon *summon) {
     kind->run_speed          = SDL_max(kind->run_speed, ALLY_MIN_SPEED);
     kind->summon             = *summon;
     fighter->thorns_percent  = summon->thorns;
+    fighter->thorns          = summon->thorns_points;
+}
+
+void Monsters_HealAlly(Monsters *monsters, int skill, double life) {
+    for (int i = 0; i < monsters->ally_count; i++) {
+        Monster *ally = &monsters->allies[i];
+        if (ally->skill == skill && ally->state != MONSTER_STATE_DYING) {
+            ally->life = SDL_min(ally->life + life, ally->max_life);
+        }
+    }
 }
 
 void Monsters_ImproveAlly(Monsters *monsters, const Summon *summon) {
@@ -1121,8 +1131,9 @@ void Monsters_ImproveAlly(Monsters *monsters, const Summon *summon) {
         DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
         if (Monsters__ReadKind(ally->own_kind, table, ally->own_kind->id, monsters->palette_name)) {
             Monsters__Strengthen(ally->own_kind, summon);
-            ally->max_life = ally->own_kind->max_life;
-            ally->life     = ally->max_life;
+            const double part = ally->life / ally->max_life;
+            ally->max_life    = ally->own_kind->max_life;
+            ally->life        = ally->max_life * part;
         }
         DataTable_Destroy(&table);
         return;

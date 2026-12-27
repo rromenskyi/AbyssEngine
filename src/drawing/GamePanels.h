@@ -115,9 +115,12 @@ void       GamePanels_SetRavenQuest(GamePanels *panels, RavenQuest quest);
 // Somebody hired by the hero. Changes are saved. Returns false if the hero has not enough gold.
 const HeroHireling *GamePanels_GetHireling(const GamePanels *panels);
 bool                GamePanels_Hire(GamePanels *panels, const HeroHireling *hireling, int price);
-void                GamePanels_LoseHireling(GamePanels *panels);                      // Died, but can come back
-bool GamePanels_TeachHireling(GamePanels *panels, int experience, int monster_level); // True for a new level
-void GamePanels_SetHirelingLife(GamePanels *panels, double part); // For the picture, between 0 and 1
+void                GamePanels_LoseHireling(GamePanels *panels);                        // Died, but can come back
+bool   GamePanels_TeachHireling(GamePanels *panels, int experience, int monster_level); // True for a new level
+void   GamePanels_SetHirelingLife(GamePanels *panels, double part); // For the picture, between 0 and 1
+Summon GamePanels_GetHirelingSummon(const GamePanels *panels);      // With everything that is worn
+bool   GamePanels_TakeHirelingChange(GamePanels *panels);           // True once after other things were put on
+double GamePanels_TakeHirelingHealing(GamePanels *panels);          // What potions gave since the last time
 const DataTable *GamePanels_GetHirelingTable(const GamePanels *panels);
 const char      *GamePanels_GetHirelingName(const HeroHireling *hireling);
 

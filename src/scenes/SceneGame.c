@@ -1045,7 +1045,7 @@ static void Game__UpdateHireling(SceneGame *scene) {
         return;
     }
     if (!scene->escorted) {
-        const Summon summon = Hirelings_GetSummon(GamePanels_GetHirelingTable(scene->panels), hireling);
+        const Summon summon = GamePanels_GetHirelingSummon(scene->panels);
         const Circle place  = {scene->walker.x, scene->walker.y, 0};
         scene->promoted     = false;
         scene->escorted     = Monsters_Summon(scene->monsters, &summon, place, NULL);
@@ -1056,9 +1056,15 @@ static void Game__UpdateHireling(SceneGame *scene) {
         GamePanels_LoseHireling(scene->panels);
         scene->escorted = false;
     }
-    if (scene->promoted && scene->escorted) {
-        const Summon summon = Hirelings_GetSummon(GamePanels_GetHirelingTable(scene->panels), hireling);
+    Monsters_HealAlly(scene->monsters, HIRELING_SKILL, GamePanels_TakeHirelingHealing(scene->panels));
+    if (GamePanels_TakeHirelingChange(scene->panels) && scene->escorted) {
+        const Summon summon = GamePanels_GetHirelingSummon(scene->panels);
         Monsters_ImproveAlly(scene->monsters, &summon);
+    }
+    if (scene->promoted && scene->escorted) {
+        const Summon summon = GamePanels_GetHirelingSummon(scene->panels);
+        Monsters_ImproveAlly(scene->monsters, &summon);
+        Monsters_HealAlly(scene->monsters, HIRELING_SKILL, summon.life);
         scene->promoted = false;
         char text[96];
         snprintf(text, sizeof(text), "%s is level %d now", GamePanels_GetHirelingName(hireling), hireling->level);

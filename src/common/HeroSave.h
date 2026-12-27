@@ -41,6 +41,7 @@ typedef enum ItemPlace {
     ITEM_PLACE_BELT,
     ITEM_PLACE_EQUIPMENT,
     ITEM_PLACE_SECOND_SET, // The other weapon and shield, in the slots of the arms
+    ITEM_PLACE_HIRELING,   // Worn by the one who follows the hero, in the same slots
     ITEM_PLACE_COUNT
 } ItemPlace;
 

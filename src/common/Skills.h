@@ -417,6 +417,7 @@ typedef struct Summon {
     double      aura;      // Radius, or zero
     int         life_part; // Of its damage that heals it and the hero, in percent
     int         thorns;
+    int         thorns_points;  // Damage to those who hit it
     bool        archer;         // Comes no closer than necessary
     SummonShot  special;        // Another shot from time to time
     int         special_chance; // In percent

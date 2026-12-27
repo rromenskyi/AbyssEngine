@@ -8,16 +8,26 @@ static const int place_columns[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_BELT]       = BELT_COLUMNS,
     [ITEM_PLACE_EQUIPMENT]  = EQUIPMENT_SLOT_COUNT,
     [ITEM_PLACE_SECOND_SET] = EQUIPMENT_SLOT_COUNT,
+    [ITEM_PLACE_HIRELING]   = EQUIPMENT_SLOT_COUNT,
 };
 static const int place_rows[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = 1,           [ITEM_PLACE_BACKPACK] = BACKPACK_ROWS,
     [ITEM_PLACE_STASH] = STASH_ROWS, [ITEM_PLACE_BELT] = 1,
     [ITEM_PLACE_EQUIPMENT] = 1,      [ITEM_PLACE_SECOND_SET] = 1,
+    [ITEM_PLACE_HIRELING] = 1,
 };
 
 static bool Inventory__IsGrid(ItemPlace place) { return place == ITEM_PLACE_BACKPACK || place == ITEM_PLACE_STASH; }
 
 static bool Inventory__IsArm(int slot) { return slot == EQUIPMENT_SLOT_RIGHT_ARM || slot == EQUIPMENT_SLOT_LEFT_ARM; }
+
+// Rogues use bows, body armor and helmets, but none that are made for a class. They know the bows of Amazons.
+static bool Inventory__IsForHireling(const ItemKind *kind, int slot) {
+    if (slot == EQUIPMENT_SLOT_RIGHT_ARM) {
+        return kind->weapon && strcmp(kind->ammunition, "bowq") == 0;
+    }
+    return (slot == EQUIPMENT_SLOT_HEAD || slot == EQUIPMENT_SLOT_TORSO) && kind->hero_class == HERO_CLASS_COUNT;
+}
 
 static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y) {
     const int width  = Inventory__IsGrid(place) ? kind->width : 1;
@@ -28,7 +38,8 @@ static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y)
     if (place == ITEM_PLACE_BELT) {
         return kind->beltable && kind->width == 1 && kind->height == 1;
     }
-    if (place == ITEM_PLACE_SECOND_SET && !Inventory__IsArm(x)) {
+    if ((place == ITEM_PLACE_SECOND_SET && !Inventory__IsArm(x)) ||
+        (place == ITEM_PLACE_HIRELING && !Inventory__IsForHireling(kind, x))) {
         return false;
     }
     return Inventory__IsGrid(place) || place == ITEM_PLACE_HAND || (kind->slots & (1U << x)) != 0;

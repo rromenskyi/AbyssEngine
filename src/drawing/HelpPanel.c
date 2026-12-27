@@ -36,6 +36,7 @@ static const struct {
     {"I or B",       "Inventory"                        },
     {"C or A",       "Character"                        },
     {"S",            "Skills"                           },
+    {"O",            "Things of the hireling"           },
     {"Q",            "Quests"                           },
     {"Tab",          "Map"                              },
     {"Space",        "Close everything"                 },

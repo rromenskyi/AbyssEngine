@@ -60,6 +60,7 @@
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
 #define TABLE_UNIQUE_MONSTERS     "/data/global/excel/SuperUniques.txt"
 #define TABLE_HIRELINGS           "/data/global/excel/Hireling.txt"
+#define PANEL_HIRELING            "/data/global/ui/PANEL/NpcInv.dc6"
 #define HIRELING_PORTRAIT         "/data/global/ui/HIREABLES/rogueicon.dc6"
 
 // -- Items and heroes

@@ -16,8 +16,40 @@ static int add(Inventory *inventory, const ItemKind *kind, ItemPlace place, int 
     return inventory->count - 1;
 }
 
+static const ItemKind bow = {.code       = "sbw",
+                             .width      = 1,
+                             .height     = 3,
+                             .slots      = ARMS,
+                             .weapon     = true,
+                             .two_handed = true,
+                             .ammunition = "bowq",
+                             .hero_class = HERO_CLASS_AMAZON};
+static const ItemKind cap = {
+    .code = "cap", .width = 2, .height = 2, .slots = 1U << EQUIPMENT_SLOT_HEAD, .hero_class = HERO_CLASS_COUNT};
+static const ItemKind druid_cap = {
+    .code = "dr1", .width = 2, .height = 2, .slots = 1U << EQUIPMENT_SLOT_HEAD, .hero_class = HERO_CLASS_DRUID};
+
+// Hirelings only take what they can use
+static void check_hireling(void) {
+    static Inventory inventory;
+    assert(Inventory_Hold(&inventory, &bow, &(HeroItem){0}));
+    assert(!Inventory_PutDown(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_LEFT_ARM, 0));
+    assert(Inventory_PutDown(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_RIGHT_ARM, 0));
+    assert(Inventory_GetLauncher(&inventory) == NULL); // It is not in the hands of the hero
+    assert(Inventory_Hold(&inventory, &sword, &(HeroItem){0}));
+    assert(!Inventory_PutDown(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_RIGHT_ARM, 0));
+    Inventory_Remove(&inventory, Inventory_FindHeld(&inventory));
+    assert(Inventory_Hold(&inventory, &druid_cap, &(HeroItem){0}));
+    assert(!Inventory_PutDown(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_HEAD, 0));
+    Inventory_Remove(&inventory, Inventory_FindHeld(&inventory));
+    assert(Inventory_Hold(&inventory, &cap, &(HeroItem){0}));
+    assert(Inventory_PutDown(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_HEAD, 0));
+    assert(Inventory_FindAt(&inventory, ITEM_PLACE_HIRELING, EQUIPMENT_SLOT_HEAD, 0) == 1);
+}
+
 int main(void) {
     static Inventory inventory;
+    check_hireling();
 
     // Potions go to the belt first, then to the backpack
     for (int i = 0; i < BELT_COLUMNS + 1; i++) {

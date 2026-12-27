@@ -1,4 +1,5 @@
 #include "GamePanels.h"
+#include "../audio/GameSound.h"
 #include "../common/FileManager.h"
 #include "../common/GameText.h"
 #include "../common/Globals.h"
@@ -75,6 +76,13 @@
 #define ALLIES_Y                8
 #define ALLIES_PITCH            56
 #define LIFE_BAR_HEIGHT         4
+#define HIRELING_LEFT_X         5 // Relative to the panel
+#define HIRELING_RIGHT_X        162
+#define HIRELING_ROWS_Y         267
+#define HIRELING_ROW_HEIGHT     24
+#define HIRELING_NAME_WIDTH     100
+#define HIRELING_VALUE_X        102
+#define HIRELING_VALUE_WIDTH    50
 #define LOW_LIFE                0.35
 #define BLOCK_MAX               75
 #define BLOW_WEAR               25 // One of so many blows costs the weapon a point of durability
@@ -91,7 +99,7 @@
 #define INVENTORY_FRAMES        4 // The first ones are for the smaller screen
 
 // One panel fits on each side of the screen. The stash and the shops need the inventory next to them.
-enum LeftPanel { LEFT_NONE, LEFT_QUESTS, LEFT_WAYPOINTS, LEFT_CHARACTER, LEFT_STASH, LEFT_SHOP };
+enum LeftPanel { LEFT_NONE, LEFT_QUESTS, LEFT_WAYPOINTS, LEFT_CHARACTER, LEFT_STASH, LEFT_HIRELING, LEFT_SHOP };
 enum RightPanel { RIGHT_NONE, RIGHT_SKILLS, RIGHT_INVENTORY };
 
 enum PanelButton {
@@ -275,12 +283,31 @@ struct GamePanels {
     Sprite          *portrait; // Of the hireling
     DataTable       *hireling_table;
     double           hireling_life;
+    Sprite          *hireling_sprite;
+    SDL_Rect         hireling_slots[EQUIPMENT_SLOT_COUNT]; // Empty for those that do not exist
+    uint32_t         hireling_state;                       // Changes with everything that is worn
+    bool             hireling_changed;
+    double           hireling_healing;
+    GameSound        thanks_sound; // The hireling likes what it gets
+    GameSound        refusal_sound;
+    bool             hireling_key_was_down;
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
     Sprite *result = Sprite_Create(path, palette_name);
     Sprite_SetBlendMode(result, SDL_BLENDMODE_BLEND);
     return result;
+}
+
+static SDL_Rect GamePanels__ReadSlot(const DataTable *table, int row, const char *prefix) {
+    static const char *const suffixes[4] = {"Left", "Top", "Width", "Height"};
+    int                      values[4];
+    for (int i = 0; i < 4; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "%s%s", prefix, suffixes[i]);
+        values[i] = DataTable_GetInt(table, row, name);
+    }
+    return (SDL_Rect){values[0], values[1], values[2], values[3]};
 }
 
 static void GamePanels__LoadLayout(GamePanels *panels) {
@@ -299,13 +326,13 @@ static void GamePanels__LoadLayout(GamePanels *panels) {
         LOG_ERROR("The layout of the inventory was not found");
     }
     for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
-        int                      values[4];
-        static const char *const suffixes[4] = {"Left", "Top", "Width", "Height"};
-        for (int k = 0; k < 4; k++) {
-            snprintf(name, sizeof(name), "%s%s", slot_columns[i], suffixes[k]);
-            values[k] = DataTable_GetInt(table, hero_row, name);
+        panels->slots[i] = GamePanels__ReadSlot(table, hero_row, slot_columns[i]);
+    }
+    const int hireling_row = DataTable_FindRowByText(table, "class", "Hireling2");
+    for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
+        if (i == EQUIPMENT_SLOT_HEAD || i == EQUIPMENT_SLOT_TORSO || i == EQUIPMENT_SLOT_RIGHT_ARM) {
+            panels->hireling_slots[i] = GamePanels__ReadSlot(table, hireling_row, slot_columns[i]);
         }
-        panels->slots[i] = (SDL_Rect){values[0], values[1], values[2], values[3]};
     }
     panels->backpack.x = DataTable_GetInt(table, hero_row, "gridLeft");
     panels->backpack.y = DataTable_GetInt(table, hero_row, "gridTop");
@@ -460,6 +487,64 @@ static void GamePanels__UpdateWorn(GamePanels *panels) {
     }
 }
 
+static bool GamePanels__HasHireling(const GamePanels *panels) {
+    return panels->hero.hireling.name != 0 && !panels->hero.hireling.dead;
+}
+
+static bool GamePanels__CanHirelingUse(const GamePanels *panels, const InventoryItem *item) {
+    const HeroHireling *hireling = &panels->hero.hireling;
+    const DataTable    *table    = panels->hireling_table;
+    return !item->saved.unidentified && !GamePanels__IsBroken(item) &&
+           hireling->level >= SDL_max(item->kind->required_level, item->saved.required_level) &&
+           Hirelings_GetStrength(table, hireling) >=
+               GamePanels__EaseRequirement(&item->saved, item->kind->required_strength) &&
+           Hirelings_GetDexterity(table, hireling) >=
+               GamePanels__EaseRequirement(&item->saved, item->kind->required_dexterity);
+}
+
+Summon GamePanels_GetHirelingSummon(const GamePanels *panels) {
+    const InventoryItem *worn[EQUIPMENT_SLOT_COUNT];
+    int                  count = 0;
+    for (int i = 0; i < panels->inventory.count && count < EQUIPMENT_SLOT_COUNT; i++) {
+        const InventoryItem *item = &panels->inventory.items[i];
+        if (item->saved.place == ITEM_PLACE_HIRELING && GamePanels__CanHirelingUse(panels, item)) {
+            worn[count++] = item;
+        }
+    }
+    return Hirelings_GetSummon(panels->hireling_table, &panels->hero.hireling, worn, count);
+}
+
+static void GamePanels__UpdateHirelingState(GamePanels *panels) {
+    uint32_t state = 5381;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const HeroItem *item = &panels->inventory.items[i].saved;
+        if (item->place != ITEM_PLACE_HIRELING) {
+            continue;
+        }
+        for (const char *ch = item->code; *ch != '\0'; ch++) {
+            state = (state * 33) ^ (uint8_t)*ch;
+        }
+        state = (state * 33) ^ (uint32_t)item->unidentified;
+        for (int k = 0; k < item->property_count; k++) {
+            state = (state * 33) ^ (uint32_t)(item->properties[k].stat + (item->properties[k].value * 128));
+        }
+    }
+    panels->hireling_changed |= state != panels->hireling_state;
+    panels->hireling_state    = state;
+}
+
+bool GamePanels_TakeHirelingChange(GamePanels *panels) {
+    const bool result        = panels->hireling_changed;
+    panels->hireling_changed = false;
+    return result;
+}
+
+double GamePanels_TakeHirelingHealing(GamePanels *panels) {
+    const double result      = panels->hireling_healing;
+    panels->hireling_healing = 0;
+    return result;
+}
+
 // Has to be called after everything that changes the hero or the items that are worn
 static void GamePanels__UpdateStats(GamePanels *panels) {
     static const ItemStat stats[HERO_ATTRIBUTE_COUNT] = {ITEM_STAT_STRENGTH, ITEM_STAT_DEXTERITY, ITEM_STAT_VITALITY,
@@ -470,6 +555,7 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
         panels->works[i]          = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
                            !item->saved.unidentified && !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
     }
+    GamePanels__UpdateHirelingState(panels);
     GamePanels__UpdateWorn(panels);
     for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
         added[i] = panels->hero.attributes[i] + GamePanels_GetItemStat(panels, stats[i]);
@@ -632,10 +718,15 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         Skills_Load(&result->skills, table, hero);
         result->skill_table = table;
         GamePanels__LoadMagic(result);
-        result->socket_sprite  = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
-        result->portrait       = GamePanels__CreateSprite(HIRELING_PORTRAIT, palette_name);
-        data                   = FileManager_ReadFile(TABLE_HIRELINGS, &size);
-        result->hireling_table = DataTable_Parse((const char *)data, size);
+        result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
+        DataTable *sounds     = GameSound_LoadTable();
+        result->thanks_sound  = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_WILL_USE_THAT");
+        result->refusal_sound = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_CANT_USE_THAT_YET");
+        DataTable_Destroy(&sounds);
+        result->hireling_sprite = GamePanels__CreateSprite(PANEL_HIRELING, palette_name);
+        result->portrait        = GamePanels__CreateSprite(HIRELING_PORTRAIT, palette_name);
+        data                    = FileManager_ReadFile(TABLE_HIRELINGS, &size);
+        result->hireling_table  = DataTable_Parse((const char *)data, size);
         FAIL_IF_NULL(result->hireling_table);
         free(data);
         result->class_icons = GamePanels__LoadIcons(hero->hero_class, palette_name);
@@ -700,6 +791,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     CharacterPanel_Destroy(&old->character_panel);
     DataTable_Destroy(&old->skill_table);
     Sprite_Destroy(&old->portrait);
+    Sprite_Destroy(&old->hireling_sprite);
     DataTable_Destroy(&old->hireling_table);
     for (int i = 0; i < MAGIC_FILE_COUNT; i++) {
         DataTable_Destroy(&old->magic_files[i]);
@@ -770,6 +862,8 @@ static enum PanelButton GamePanels__FindButton(const GamePanels *panels, int x, 
     return BUTTON_NONE;
 }
 
+static bool GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y);
+
 bool GamePanels_IsMouseOver(const GamePanels *panels) {
     const SDL_Rect mini = {MINI_X, MINI_Y, MINI_WIDTH, MINI_HEIGHT};
     int            x;
@@ -778,7 +872,7 @@ bool GamePanels_IsMouseOver(const GamePanels *panels) {
     return panels->choosing != BUTTON_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
            (panels->right != RIGHT_NONE && x >= INVENTORY_X) || (panels->left != LEFT_NONE && x < INVENTORY_X) ||
-           (panels->mini_open && GamePanels__Contains(&mini, x, y));
+           (panels->mini_open && GamePanels__Contains(&mini, x, y)) || GamePanels__IsOverPortrait(panels, x, y);
 }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {
@@ -1086,7 +1180,7 @@ void GamePanels_LoseHireling(GamePanels *panels) {
 
 bool GamePanels_TeachHireling(GamePanels *panels, int experience, int monster_level) {
     HeroHireling *hireling = &panels->hero.hireling;
-    if (hireling->name == 0 || hireling->dead) {
+    if (!GamePanels__HasHireling(panels)) {
         return false;
     }
     panels->changed = true;
@@ -1722,14 +1816,16 @@ static void GamePanels__Identify(GamePanels *panels, int index) {
     panels->changed = true;
 }
 
-static void GamePanels__UseItem(GamePanels *panels, int index) {
-    // The table of items does not say how much the potions give
-    static const struct {
-        const char *code;
-        int         life;
-        int         mana;
-        int         percent; // Of both, given at once
-    } potions[] = {
+typedef struct Potion {
+    const char *code;
+    int         life;
+    int         mana;
+    int         percent; // Of both, given at once
+} Potion;
+
+// The table of items does not say how much the potions give. Returns NULL for everything else.
+static const Potion *GamePanels__FindPotion(const ItemKind *kind) {
+    static const Potion potions[] = {
         {"hp1", 30,  0,   0  },
         {"hp2", 60,  0,   0  },
         {"hp3", 100, 0,   0  },
@@ -1743,6 +1839,15 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         {"rvs", 0,   0,   35 },
         {"rvl", 0,   0,   100}
     };
+    for (size_t i = 0; i < SDL_arraysize(potions); i++) {
+        if (strcmp(kind->code, potions[i].code) == 0) {
+            return &potions[i];
+        }
+    }
+    return NULL;
+}
+
+static void GamePanels__UseItem(GamePanels *panels, int index) {
     if (index == NO_ITEM || GamePanels_IsDead(panels)) {
         return;
     }
@@ -1764,22 +1869,20 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         GamePanels__ShowMessage(panels, obstacle);
         return;
     }
-    for (size_t i = 0; i < sizeof(potions) / sizeof(potions[0]); i++) {
-        if (strcmp(kind->code, potions[i].code) != 0) {
-            continue;
-        }
+    const Potion *potion = GamePanels__FindPotion(kind);
+    if (potion != NULL) {
         const int  max_life = GamePanels_GetMaxLife(panels);
         const int  max_mana = GamePanels__GetMaxMana(panels);
-        const bool healthy  = panels->life >= max_life || potions[i].mana > 0;
-        const bool fresh    = panels->mana >= max_mana || potions[i].life > 0;
+        const bool healthy  = panels->life >= max_life || potion->mana > 0;
+        const bool fresh    = panels->mana >= max_mana || potion->life > 0;
         if (healthy && fresh) {
-            GamePanels__ShowMessage(panels, potions[i].mana > 0 ? "Your mana is full" : "You are not hurt");
+            GamePanels__ShowMessage(panels, potion->mana > 0 ? "Your mana is full" : "You are not hurt");
             return;
         }
-        panels->healing      += potions[i].life;
-        panels->mana_healing += potions[i].mana;
-        panels->life          = SDL_min(panels->life + (max_life * potions[i].percent / 100.0), max_life);
-        panels->mana          = SDL_min(panels->mana + (max_mana * potions[i].percent / 100.0), max_mana);
+        panels->healing      += potion->life;
+        panels->mana_healing += potion->mana;
+        panels->life          = SDL_min(panels->life + (max_life * potion->percent / 100.0), max_life);
+        panels->mana          = SDL_min(panels->mana + (max_mana * potion->percent / 100.0), max_mana);
         panels->changed       = true;
         Inventory_Remove(&panels->inventory, index);
         return;
@@ -1827,6 +1930,12 @@ static bool GamePanels__FindSpot(const GamePanels *panels, int x, int y, ItemSpo
                 return true;
             }
         }
+        for (int i = 0; panels->left == LEFT_HIRELING && i < EQUIPMENT_SLOT_COUNT; i++) {
+            if (GamePanels__Contains(&panels->hireling_slots[i], x, y)) {
+                *spot = (ItemSpot){ITEM_PLACE_HIRELING, i, 0};
+                return true;
+            }
+        }
         spot->place = ITEM_PLACE_BACKPACK;
         if (GamePanels__FindCell(held, panels->backpack, BACKPACK_COLUMNS, BACKPACK_ROWS, x, y, spot)) {
             return true;
@@ -1852,6 +1961,8 @@ static SDL_Rect GamePanels__GetArea(const GamePanels *panels, const ItemSpot *sp
     switch (spot->place) {
     case ITEM_PLACE_EQUIPMENT:
         return GamePanels__GetSlot(panels, spot->x);
+    case ITEM_PLACE_HIRELING:
+        return panels->hireling_slots[spot->x];
     case ITEM_PLACE_BELT:
         return (SDL_Rect){BELT_X + (spot->x * BELT_PITCH), BELT_Y, BELT_SIZE, BELT_SIZE};
     default: {
@@ -1860,6 +1971,61 @@ static SDL_Rect GamePanels__GetArea(const GamePanels *panels, const ItemSpot *sp
                           height * CELL_SIZE};
     }
     }
+}
+
+static void GamePanels__GiveItem(GamePanels *panels, int held, int slot) {
+    const bool usable = GamePanels__CanHirelingUse(panels, &panels->inventory.items[held]);
+    if (usable && Inventory_PutDown(&panels->inventory, ITEM_PLACE_HIRELING, slot, 0)) {
+        panels->changed = true;
+        GameSound_Play(&panels->thanks_sound);
+        return;
+    }
+    if (panels->inventory.items[held].saved.unidentified) {
+        GamePanels__ShowMessage(panels, "Identify it with a scroll first");
+        return;
+    }
+    GamePanels__ShowMessage(panels,
+                            usable ? "Rogues only use bows, armor and helmets there" : "She cannot use this yet");
+    GameSound_Play(&panels->refusal_sound);
+}
+
+static SDL_Rect GamePanels__GetPortrait(const GamePanels *panels) {
+    int width;
+    int height;
+    Sprite_GetFrameSize(panels->portrait, 0, &width, &height);
+    return (SDL_Rect){ALLIES_X, ALLIES_Y + LIFE_BAR_HEIGHT + 1, width, height};
+}
+
+// The picture is hidden behind the panels on the left
+static bool GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y) {
+    const SDL_Rect area = GamePanels__GetPortrait(panels);
+    return GamePanels__HasHireling(panels) && panels->left == LEFT_NONE && GamePanels__Contains(&area, x, y);
+}
+
+static void GamePanels__ToggleHireling(GamePanels *panels) {
+    if (!GamePanels__HasHireling(panels)) {
+        GamePanels__ShowMessage(panels, "Nobody follows you. Kashya knows some rogues");
+        return;
+    }
+    GamePanels__ToggleLeft(panels, LEFT_HIRELING);
+    panels->right = panels->left == LEFT_HIRELING ? RIGHT_INVENTORY : panels->right;
+}
+
+// A potion in the hand goes to the hireling
+static void GamePanels__HealHireling(GamePanels *panels) {
+    const int     held   = Inventory_FindHeld(&panels->inventory);
+    const Potion *potion = held == NO_ITEM ? NULL : GamePanels__FindPotion(panels->inventory.items[held].kind);
+    if (potion == NULL || (potion->life == 0 && potion->percent == 0)) {
+        GamePanels__ShowMessage(panels, held == NO_ITEM ? "Right click: her things" : "Only healing potions help her");
+        return;
+    }
+    if (panels->hireling_life >= 1) {
+        GamePanels__ShowMessage(panels, "She is not hurt");
+        return;
+    }
+    panels->hireling_healing += potion->life + (GamePanels_GetHirelingSummon(panels).life * potion->percent / 100.0);
+    panels->changed           = true;
+    Inventory_Remove(&panels->inventory, held);
 }
 
 static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
@@ -1875,6 +2041,8 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
         panels->changed |= Inventory_PickUp(&panels->inventory, index);
     } else if (GamePanels__FillSocket(panels, held, index)) {
         return;
+    } else if (spot.place == ITEM_PLACE_HIRELING) {
+        GamePanels__GiveItem(panels, held, spot.x);
     } else if (spot.place != ITEM_PLACE_EQUIPMENT || GamePanels__CanWear(panels, held)) {
         panels->changed |= Inventory_PutDown(&panels->inventory, spot.place, spot.x, spot.y);
     }
@@ -1888,11 +2056,14 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     InputManager_GetMouseButtons(NULL, NULL, &right_down);
     if (right_down && !panels->right_was_down && panels->identifier != NO_ITEM) {
         panels->identifier = NO_ITEM; // Changed the mind
+    } else if (right_down && !panels->right_was_down && GamePanels__IsOverPortrait(panels, x, y)) {
+        GamePanels__ToggleHireling(panels);
     } else if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
                GamePanels__FindWare(panels, x, y) != NO_WARE) {
         GamePanels__Buy(panels, GamePanels__FindWare(panels, x, y));
     } else if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
-               GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
+               GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT &&
+               spot.place != ITEM_PLACE_HIRELING) {
         GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y));
     }
     panels->right_was_down = right_down;
@@ -2098,6 +2269,15 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     }
     panels->swap_key_was_down = swap_key_down;
 
+    const bool hireling_key_down = InputManager_IsKeyPressed(SDL_SCANCODE_O);
+    if (hireling_key_down && !panels->hireling_key_was_down) {
+        GamePanels__ToggleHireling(panels);
+    }
+    panels->hireling_key_was_down = hireling_key_down;
+    if (panels->left == LEFT_HIRELING && !GamePanels__HasHireling(panels)) {
+        panels->left = LEFT_NONE;
+    }
+
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
     if (mouse_down && !panels->mouse_was_down && panels->choosing != BUTTON_NONE) {
         int      index;
@@ -2108,6 +2288,9 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         panels->choosing = BUTTON_NONE;
     } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
+        if (GamePanels__IsOverPortrait(panels, x, y)) {
+            GamePanels__HealHireling(panels);
+        }
         if (button == BUTTON_NONE && panels->left == LEFT_CHARACTER) {
             GamePanels__AddAttribute(panels, CharacterPanel_FindButton(panels->character_panel, x, y));
         }
@@ -2386,6 +2569,56 @@ static CharacterView GamePanels__GetView(const GamePanels *panels) {
     return result;
 }
 
+// Positions are relative to the panel
+static void GamePanels__DrawField(GamePanels *panels, int x, int y, int width, const char *text) {
+    Label *label = panels->hint_labels[0];
+    Label_SetText(label, text);
+    Label_Draw(label, STASH_X + x + ((width - Label_GetWidth(label)) / 2), PANEL_Y + y);
+}
+
+static void GamePanels__DrawHirelingRow(GamePanels *panels, int index, const char *name, const char *value) {
+    const int x = index % 2 == 0 ? HIRELING_LEFT_X : HIRELING_RIGHT_X;
+    const int y = HIRELING_ROWS_Y + (index / 2 * HIRELING_ROW_HEIGHT);
+    GamePanels__DrawField(panels, x, y, HIRELING_NAME_WIDTH, name);
+    GamePanels__DrawField(panels, x + HIRELING_VALUE_X, y, HIRELING_VALUE_WIDTH, value);
+}
+
+static void GamePanels__DrawHirelingPanel(GamePanels *panels) {
+    const HeroHireling *hireling = &panels->hero.hireling;
+    const Summon        summon   = GamePanels_GetHirelingSummon(panels);
+    const bool          cold     = hireling->kind == HIRELING_KIND_COLD;
+    const Element       element  = cold ? ELEMENT_COLD : ELEMENT_FIRE;
+    char                text[64];
+    Sprite_DrawMulti(panels->hireling_sprite, 0, STASH_X, PANEL_Y, 2, 2);
+    GamePanels__DrawField(panels, 3, 199, 155, GamePanels_GetHirelingName(hireling));
+    snprintf(text, sizeof(text), "Life: %d / %d", (int)(summon.life * panels->hireling_life), summon.life);
+    GamePanels__DrawField(panels, 160, 199, 158, text);
+    GamePanels__DrawField(panels, 5, 233, 124, "Level");
+    snprintf(text, sizeof(text), "%d", hireling->level);
+    GamePanels__DrawField(panels, 135, 233, 50, text);
+    snprintf(text, sizeof(text), "Exp: %lld", (long long)hireling->experience);
+    GamePanels__DrawField(panels, 191, 233, 124, text);
+
+    snprintf(text, sizeof(text), "%d", Hirelings_GetStrength(panels->hireling_table, hireling));
+    GamePanels__DrawHirelingRow(panels, 0, "Strength", text);
+    snprintf(text, sizeof(text), "%d-%d", summon.min_damage, summon.max_damage);
+    GamePanels__DrawHirelingRow(panels, 1, "Damage", text);
+    snprintf(text, sizeof(text), "%d", Hirelings_GetDexterity(panels->hireling_table, hireling));
+    GamePanels__DrawHirelingRow(panels, 2, "Dexterity", text);
+    snprintf(text, sizeof(text), "%d", summon.attack);
+    GamePanels__DrawHirelingRow(panels, 3, "Attack", text);
+    snprintf(text, sizeof(text), "%d", summon.defense);
+    GamePanels__DrawHirelingRow(panels, 4, "Defense", text);
+    snprintf(text, sizeof(text), "%d%%", summon.special_chance);
+    GamePanels__DrawHirelingRow(
+        panels, 5, cold ? GameText_Get("strhirespecial2", "Cold Arrow") : GameText_Get("strhirespecial1", "Fire Arrow"),
+        text);
+    snprintf(text, sizeof(text), "%.1f", 1000.0 / SDL_max(summon.pause, 1));
+    GamePanels__DrawHirelingRow(panels, 6, "Speed", text);
+    snprintf(text, sizeof(text), "%.0f-%.0f", summon.special_hit.min[element], summon.special_hit.max[element]);
+    GamePanels__DrawHirelingRow(panels, 7, cold ? "Its Cold" : "Its Fire", text);
+}
+
 static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton pressed) {
     if (panels->left == LEFT_QUESTS) {
         QuestPanel_Draw(panels->quests, &panels->hero, panels->monsters_left, panels->cairn_order);
@@ -2407,6 +2640,9 @@ static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton press
             GamePanels__DrawFrame(panels->button_sprite, repair->frame + (pressed == BUTTON_REPAIR), repair->bounds.x,
                                   repair->bounds.y);
         }
+        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_STASH, pressed);
+    } else if (panels->left == LEFT_HIRELING) {
+        GamePanels__DrawHirelingPanel(panels);
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_STASH, pressed);
     } else if (panels->left == LEFT_STASH) {
         Sprite_DrawMulti(panels->stash_sprite, 0, STASH_X, PANEL_Y, 2, 2);
@@ -2474,13 +2710,15 @@ static void GamePanels__DrawItems(GamePanels *panels) {
         const ItemSpot       spot = {item->saved.place, item->saved.x, item->saved.y};
         if (spot.place == ITEM_PLACE_HAND || spot.place == ITEM_PLACE_SECOND_SET ||
             (spot.place == ITEM_PLACE_STASH && panels->left != LEFT_STASH) ||
+            (spot.place == ITEM_PLACE_HIRELING && panels->left != LEFT_HIRELING) ||
             (spot.place != ITEM_PLACE_BELT && panels->right != RIGHT_INVENTORY)) {
             continue;
         }
         const SDL_Rect area = GamePanels__GetArea(panels, &spot, item->kind->width, item->kind->height);
         if (spot.place != ITEM_PLACE_BELT) {
-            const bool unknown = item->saved.unidentified || (item->saved.place == ITEM_PLACE_EQUIPMENT &&
-                                                              !panels->works[i] && !item->kind->quiver);
+            const bool useless = (spot.place == ITEM_PLACE_EQUIPMENT && !panels->works[i] && !item->kind->quiver) ||
+                                 (spot.place == ITEM_PLACE_HIRELING && !GamePanels__CanHirelingUse(panels, item));
+            const bool unknown = item->saved.unidentified || useless;
             GamePanels__Fill(&area, unknown ? 0xA0 : 0x20, 0x20, unknown ? 0x20 : 0x80, 0x40);
         }
         GamePanels__DrawItem(panels, item->kind, area.x + (area.w / 2), area.y + (area.h / 2));
@@ -2572,10 +2810,15 @@ static void GamePanels__AddRequirement(GamePanels *panels, int *count, const cha
 }
 
 static void GamePanels__AddRequirements(GamePanels *panels, int *count, const InventoryItem *item) {
-    const ItemKind *kind  = item->kind;
-    const HeroItem *saved = &item->saved;
-    const int       max   = ItemMagic_GetMaxDurability(kind, saved);
-    const int      *have  = panels->stats.attributes;
+    const ItemKind *kind                       = item->kind;
+    const HeroItem *saved                      = &item->saved;
+    const int       max                        = ItemMagic_GetMaxDurability(kind, saved);
+    const bool      hers                       = saved->place == ITEM_PLACE_HIRELING;
+    const int       have[HERO_ATTRIBUTE_COUNT] = {
+        [HERO_ATTRIBUTE_STRENGTH]  = hers ? Hirelings_GetStrength(panels->hireling_table, &panels->hero.hireling)
+                                                : panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH],
+        [HERO_ATTRIBUTE_DEXTERITY] = hers ? Hirelings_GetDexterity(panels->hireling_table, &panels->hero.hireling)
+                                                : panels->stats.attributes[HERO_ATTRIBUTE_DEXTERITY]};
     const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
     const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
     char            text[64];
@@ -2589,7 +2832,8 @@ static void GamePanels__AddRequirements(GamePanels *panels, int *count, const In
     }
     if (kind->hero_class != HERO_CLASS_COUNT) {
         snprintf(text, sizeof(text), "(%s Only)", HeroClass_GetName((HeroClass)kind->hero_class));
-        GamePanels__AddLine(panels, count, kind->hero_class == (int)panels->hero.hero_class ? white : red, text);
+        GamePanels__AddLine(panels, count, kind->hero_class == (int)panels->hero.hero_class || hers ? white : red,
+                            text);
     }
     GamePanels__AddRequirement(panels, count,
                                "Required Strength:", GamePanels__EaseRequirement(saved, kind->required_strength),
@@ -2598,7 +2842,8 @@ static void GamePanels__AddRequirements(GamePanels *panels, int *count, const In
                                "Required Dexterity:", GamePanels__EaseRequirement(saved, kind->required_dexterity),
                                have[HERO_ATTRIBUTE_DEXTERITY]);
     const int level = SDL_max(kind->required_level, saved->unidentified ? 0 : saved->required_level);
-    GamePanels__AddRequirement(panels, count, "Required Level:", level > 1 ? level : 0, panels->hero.level);
+    GamePanels__AddRequirement(panels, count, "Required Level:", level > 1 ? level : 0,
+                               hers ? panels->hero.hireling.level : panels->hero.level);
 }
 
 static int GamePanels__FindCharged(const GamePanels *panels, int id) {
@@ -2788,6 +3033,12 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
                      (long long)next);
         }
         GamePanels__DrawHint(panels, &experience, text, "");
+    } else if (GamePanels__IsOverPortrait(panels, x, y)) {
+        const SDL_Rect portrait = GamePanels__GetPortrait(panels);
+        const SDL_Rect below    = {portrait.x + 60, portrait.y + 90, portrait.w, portrait.h};
+        snprintf(text, sizeof(text), "%s, level %d. Right click: her things (O)",
+                 GamePanels_GetHirelingName(&panels->hero.hireling), panels->hero.hireling.level);
+        GamePanels__DrawHint(panels, &below, text, "Drop a healing potion here to heal her");
     } else if (GamePanels__Contains(&mana, x, y)) {
         snprintf(text, sizeof(text), "Mana: %d / %d", (int)panels->mana, GamePanels__GetMaxMana(panels));
         GamePanels__DrawHint(panels, &mana, text, "");
@@ -2824,7 +3075,8 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
             snprintf(text, sizeof(text), "Sells for %d", GamePanels__GetOffer(panels, item));
         } else if (item->saved.quantity > 0) {
             snprintf(text, sizeof(text), "Quantity: %d%s", item->saved.quantity, GamePanels__GetQuiverHint(item->kind));
-        } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT && !item->saved.unidentified) {
+        } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT && spot.place != ITEM_PLACE_HIRELING &&
+                   !item->saved.unidentified) {
             snprintf(text, sizeof(text), "Right click: put on");
         } else if (item->kind->beltable || GamePanels__IsIdentifier(item->kind)) {
             snprintf(text, sizeof(text), "Right click: use");
@@ -2864,7 +3116,7 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
 // The picture with a bar for the life and the name. Returns the place for the next picture.
 static int GamePanels__DrawHireling(GamePanels *panels) {
     const HeroHireling *hireling = &panels->hero.hireling;
-    if (hireling->name == 0 || hireling->dead || panels->left != LEFT_NONE) {
+    if (!GamePanels__HasHireling(panels) || panels->left != LEFT_NONE) {
         return ALLIES_X;
     }
     int width;

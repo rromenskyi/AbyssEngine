@@ -71,7 +71,7 @@ Levels start to matter, and classes start to play differently.
 - [ ] The quests of the Countess, the Smith and Andariel
 - [ ] The remaining monsters of the act
 - [x] Hirelings of the first act
-- [ ] Equipment of hirelings
+- [x] Equipment of hirelings
 - [ ] Andariel, and the journey to the east
 
 **Done when** a new hero can play from the first step in the town to the death of Andariel.
