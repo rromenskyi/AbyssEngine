@@ -126,6 +126,9 @@ static const struct {
     [MISSILE_CHOKING_POTION] = {"ChokingGasPotion",      THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,          false},
     [MISSILE_STRANGLING_POTION] = {"StranglingGasPotion",   THROW_SOUND,                        THROW_SOUNDS, MISSILE_GAS_CLOUD,        3, NO_MISSILE,
                              false                                                                                                                             },
+    [MISSILE_ROGUE_ARROW]       = {"CRArrow1",              "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_SKELETON_ARROW]    = {"SKBowArrow1",           "ESOUND_WEAPON_BOW_%d",             5,            NO_MISSILE,               0, NO_MISSILE,          false},
+    [MISSILE_QUILL]             = {"Spike1",                NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
     [MISSILE_POTION_EXPLOSION]  = {"ExplosivePotionExp",    "ESOUND_EXPLOSION_MEDIUM_%d",       3,            NO_MISSILE,               0, NO_MISSILE,
                              false                                                                                                                             },
     [MISSILE_GAS_CLOUD]         = {"RancidGasCloud",        NULL,                               0,            NO_MISSILE,               0, NO_MISSILE,          false},
@@ -273,25 +276,52 @@ void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit
 
 void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
     const size_t index = missiles->count;
-    Missiles_Shoot(missiles, MISSILE_SHAMAN_FIRE, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);
+    MissileKind  kind  = shot->missile == 0 ? MISSILE_SHAMAN_FIRE : MISSILE_ROGUE_ARROW; // The others look alike
+    for (int i = MISSILE_ROGUE_ARROW; shot->missile != 0 && i <= MISSILE_QUILL; i++) {
+        kind = missiles->kinds[i].number == shot->missile ? (MissileKind)i : kind;
+    }
+    Missiles_Shoot(missiles, kind, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);
     if (missiles->count > index) {
         missiles->missiles[index].hero_damage = shot->damage;
     }
 }
 
-int Missiles_HitHero(Missiles *missiles, double x, double y) {
+// It meets the hero or an ally
+static void Missiles__Land(Missiles *missiles, size_t index) {
+    const Missile missile     = missiles->missiles[index];
+    missiles->missiles[index] = missiles->missiles[--missiles->count];
+    if (missile.kind == MISSILE_SHAMAN_FIRE) {
+        Missiles_Shoot(missiles, MISSILE_SHAMAN_EXPLOSION, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
+    } else {
+        GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
+    }
+}
+
+int Missiles_HitHero(Missiles *missiles, double x, double y, int *fire) {
     int result = 0;
+    *fire      = 0;
     for (size_t i = 0; i < missiles->count;) {
-        const Missile missile = missiles->missiles[i];
-        if (missile.hero_damage == 0 || hypot(missile.flight.x - x, missile.flight.y - y) > HIT_RADIUS) {
+        const Missile *missile = &missiles->missiles[i];
+        if (missile->hero_damage == 0 || hypot(missile->flight.x - x, missile->flight.y - y) > HIT_RADIUS) {
             i++;
             continue;
         }
-        result                += missile.hero_damage;
-        missiles->missiles[i]  = missiles->missiles[--missiles->count];
-        Missiles_Shoot(missiles, MISSILE_SHAMAN_EXPLOSION, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
+        *(missile->kind == MISSILE_SHAMAN_FIRE ? fire : &result) += missile->hero_damage;
+        Missiles__Land(missiles, i);
     }
     return result;
+}
+
+static void Missiles__HitAllies(Missiles *missiles, Monsters *monsters) {
+    for (size_t i = 0; i < missiles->count;) {
+        const Missile *missile = &missiles->missiles[i];
+        if (missile->hero_damage > 0 &&
+            Monsters_HurtAllyAt(monsters, missile->flight.x, missile->flight.y, HIT_RADIUS, missile->hero_damage)) {
+            Missiles__Land(missiles, i);
+        } else {
+            i++;
+        }
+    }
 }
 
 static bool Missiles__WasStruck(const Missile *missile, int monster) {
@@ -404,6 +434,7 @@ void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Mo
             missiles->missiles[i] = missiles->missiles[--missiles->count];
         }
     }
+    Missiles__HitAllies(missiles, monsters);
 }
 
 static void Missiles__LoadImage(Image *image, const DCCFrame *frame, bool glows, const Palette *palette) {

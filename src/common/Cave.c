@@ -10,6 +10,7 @@
 #define PRESET_THEME    67
 #define PRESET_ENTRANCE 83 // The direction of the only exit is added to these two
 #define PRESET_LAST     95
+#define PRESET_COLDCROW 99
 
 static const int steps[DIRECTIONS][2] = {
     {-1, 0 },
@@ -40,7 +41,7 @@ static int Cave__CompareRooms(const void *left, const void *right) {
     return a->row != b->row ? a->row - b->row : a->column - b->column;
 }
 
-void Cave_Generate(Cave *cave, uint32_t seed) {
+void Cave_Generate(Cave *cave, uint32_t seed, CaveKind kind) {
     uint32_t random = seed == 0 ? 1 : seed;
     for (int i = 0; i < 8; i++) {
         Cave__Random(&random, 1); // Similar seeds start with similar numbers
@@ -73,7 +74,7 @@ void Cave_Generate(Cave *cave, uint32_t seed) {
         if (i == 0) {
             room->preset = PRESET_ENTRANCE + direction;
         } else if (i == CAVE_ROOMS - 1) {
-            room->preset = PRESET_LAST + direction;
+            room->preset = (kind == CAVE_DEN ? PRESET_LAST : PRESET_COLDCROW) + direction;
             room->file   = 1;
         } else if (theme) {
             room->preset = PRESET_THEME + (int)room->exits;

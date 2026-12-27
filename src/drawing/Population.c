@@ -58,6 +58,12 @@ static const ObjectKind object_kinds[] = {
     {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL      }, // Bonfire
     {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL      }, // Banners
     {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 6,   17,                OBJECT_MODE_NEUTRAL, false, NULL      }, // Cairn Stones
+    {1, 7,   18,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 8,   19,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 9,   20,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 10,  21,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
+    {1, 11,  22,                OBJECT_MODE_NEUTRAL, false, NULL      }, //
     {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint"}, // Waypoint
     {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash"   }, // Stash
 };

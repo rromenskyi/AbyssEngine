@@ -10,7 +10,9 @@
 #define LEVEL_ID_ACT_1_TOWN  1
 #define LEVEL_ID_BLOOD_MOOR  2
 #define LEVEL_ID_COLD_PLAINS 3
+#define LEVEL_ID_STONY_FIELD 4
 #define LEVEL_ID_DEN_OF_EVIL 8
+#define LEVEL_ID_CAVE        9 // Below the Cold Plains
 #define SUBTILES_PER_TILE    5 // Subtiles are the units of movement and collision
 
 typedef struct LevelMap LevelMap;
@@ -34,11 +36,9 @@ typedef struct MapObject {
     void (*draw_shadow)(void *context, int screen_x, int screen_y); // NULL if there is none
 } MapObject;
 
-// Loads the first town together with the Blood Moor around it. The seed picks the layout and the tile variations.
-// Returns NULL if the levels cannot be loaded.
-LevelMap   *LevelMap_CreateAct1(const char *palette_name, uint32_t seed);
-LevelMap   *LevelMap_CreateDen(const char *palette_name, uint32_t seed);    // The Den of Evil
-LevelMap   *LevelMap_CreatePlains(const char *palette_name, uint32_t seed); // The Cold Plains
+// Loads a level. The seed picks the layout and the tile variations. The Blood Moor comes with the town. Returns NULL if
+// the level cannot be loaded.
+LevelMap   *LevelMap_Create(const char *palette_name, int level_id, uint32_t seed);
 void        LevelMap_Destroy(LevelMap **map);
 int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
 const char *LevelMap_GetName(const LevelMap *map, int level_id);
@@ -46,10 +46,11 @@ PathPoint
 LevelMap_GetWarp(const LevelMap *map); // The subtile at the way into the Den of Evil or out of it, negative without one
 SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map); // Where it can be clicked, in the world
 
-// The Blood Moor and the Cold Plains are connected by a pass at the edge of both maps
-bool      LevelMap_IsInPass(const LevelMap *map, double x, double y); // Whoever gets there goes to the other map
-PathPoint LevelMap_GetArrival(const LevelMap *map);                   // The subtile where those from there appear
-PathPoint LevelMap_GetGoal(const LevelMap *map);                      // The subtile the road of a wilderness leads to
+// The levels of the wilderness are connected by passes at the edges of both maps
+#define NO_PASS (-1)
+int       LevelMap_GetPassAt(const LevelMap *map, double x, double y); // Whoever gets there goes to the other map
+PathPoint LevelMap_GetArrival(const LevelMap *map, int pass);          // The subtile where those from there appear
+PathPoint LevelMap_GetGoal(const LevelMap *map);                       // The subtile the road of a wilderness leads to
 
 PathGrid  LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
 PathGrid  LevelMap_GetCover(const LevelMap *map);     // The same for arrows, which fly over water

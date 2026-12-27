@@ -66,8 +66,9 @@ static const char *part_tokens[COF_MAX_LAYERS]               = {"hd", "tr", "lg"
                                                                 "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"};
 
 // What the body parts of monsters look like. They have some of these, the usual ones come first.
-static const char *const monster_parts[] = {"lit", "lbw", "axe", "buc", "med", "hvy", "sbw", "spr", "pik",
-                                            "tri", "hax", "ssd", "lsd", "flc", "clb", "mac", "lrg", "kit"};
+static const char *const monster_parts[] = {"lit", "lbw", "axe", "buc", "med", "hvy", "sbw", "spr",
+                                            "pik", "tri", "hax", "ssd", "lsd", "flc", "clb", "mac",
+                                            "lrg", "kit", "hal", "btx", "lax", "scy", "mau", "whm"};
 #define MONSTER_PART_COUNT (sizeof(monster_parts) / sizeof(monster_parts[0]))
 
 static bool Character__IsDirectionCountSupported(uint32_t count) { return count == 1 || count == 8 || count == 16; }
@@ -466,7 +467,8 @@ bool Character_IsFinished(const Character *character) { return character->once &
 
 bool Character_TakeAction(Character *character) {
     const uint32_t frame = character->images->animations[character->mode].cof->action_frame;
-    if (!character->once || character->acted || character->frame < frame) {
+    // Some animations have no such frame, they hit at their end
+    if (!character->once || character->acted || (character->frame < frame && !character->finished)) {
         return false;
     }
     character->acted = true;

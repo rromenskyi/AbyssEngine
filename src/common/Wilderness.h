@@ -8,9 +8,12 @@
 #define WILDERNESS_CHUNK_SIZE  8
 #define WILDERNESS_MAX_PIECES  200
 #define WILDERNESS_MAX_ROAD    24
-#define WILDERNESS_OPEN        0  // Piece without a layout: open ground
-#define WILDERNESS_DEN         52 // Layout with the entrance to the Den of Evil
-#define WILDERNESS_CAMP        44 // Layout of the camp of Bishibosh
+#define WILDERNESS_OPEN        0   // Piece without a layout: open ground
+#define WILDERNESS_DEN         52  // Layout with the entrance to the Den of Evil
+#define WILDERNESS_CAMP        44  // Layout of the camp of Bishibosh
+#define WILDERNESS_CAIRN       160 // Layout of the Cairn Stones
+#define WILDERNESS_CAVE        51  // Layout with the entrance to a cave
+#define WILDERNESS_MAX_PASSES  2
 
 // Sides of a map. For the Blood Moor it is the side of the town with the exit, in the order of the town layouts.
 typedef enum WildernessSide {
@@ -47,7 +50,8 @@ typedef struct Wilderness {
     int             road_length;
     PathPoint       branch[WILDERNESS_MAX_ROAD]; // Another road, it connects the pass with the first one
     int             branch_length;
-    WildernessPass  pass;
+    WildernessPass  passes[WILDERNESS_MAX_PASSES]; // The first one of all but the Blood Moor leads back
+    int             pass_count;
     PathPoint       waypoint; // In the middle of the road of the Cold Plains, in tiles
     PathPoint       goal;     // The center of what the road leads to, in tiles
     int             left;     // Bounds of everything, with a margin for the woods around it
@@ -58,8 +62,16 @@ typedef struct Wilderness {
 
 void Wilderness_Generate(Wilderness *wilderness, WildernessSide side, uint32_t seed);
 
-// Creates the Cold Plains behind the pass of the Blood Moor. The side is the one of the town there.
-void Wilderness_GeneratePlains(Wilderness *wilderness, WildernessSide side, uint32_t seed);
+// What makes the levels behind the Blood Moor different
+typedef struct WildernessPlan {
+    int      goal; // The layout the road leads to
+    bool     cave;
+    bool     onward; // Has another pass on the far side
+    uint32_t salt;   // Makes other random numbers of the same seed
+} WildernessPlan;
+
+// Creates a level behind a pass. The side is that of the town in the Blood Moor, all these levels go on in one line.
+void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan, WildernessSide side, uint32_t seed);
 
 bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y); // Whether somebody leaves there, in tiles
 bool Wilderness_IsRoad(const Wilderness *wilderness, int x, int y);       // Whether a corner of tiles is on a road

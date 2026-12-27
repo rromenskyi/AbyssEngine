@@ -11,6 +11,7 @@
 #include "../common/Treasure.h"
 #include "../common/Walker.h"
 #include "../common/WeaponSounds.h"
+#include "../common/Wilderness.h"
 #include "../drawing/Character.h"
 #include "../drawing/Dialog.h"
 #include "../drawing/GameMenu.h"
@@ -75,27 +76,53 @@
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
-enum AreaId { AREA_ACT_1, AREA_DEN, AREA_PLAINS, AREA_COUNT };
+enum AreaId { AREA_ACT_1, AREA_DEN, AREA_PLAINS, AREA_CAVE, AREA_STONY, AREA_COUNT, NO_AREA };
 
 typedef struct AreaInfo {
     int         level; // Id of the level with the monsters
     const char *name;
-    LevelMap *(*create)(const char *palette_name, uint32_t seed);
-    const char *unique;   // A monster everybody finds there, or NULL
-    bool        has_home; // It lives where the road ends
-    bool        dark;
-    enum AreaId warp;     // The area behind the entrance that can be clicked
-    enum AreaId pass;     // The area behind the edge of the map
-    int         waypoint; // Its number, or NO_WAYPOINT
+    const char *unique;                        // A monster everybody finds there, or NULL
+    bool        has_home;                      // It lives where the road ends
+    bool        cave;                          // Dark, and entered through a warp
+    enum AreaId warp;                          // The area behind the entrance that can be clicked
+    enum AreaId passes[WILDERNESS_MAX_PASSES]; // The areas behind the edges of the map, in the order of the passes
+    int         waypoint;                      // Its number, or NO_WAYPOINT
 } AreaInfo;
 
 static const AreaInfo area_infos[AREA_COUNT] = {
-    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",  LevelMap_CreateAct1,   NULL,         false, false, AREA_DEN,    AREA_PLAINS,
-                     0                                                                                                                            },
-    [AREA_DEN]    = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil", LevelMap_CreateDen,    "Corpsefire", false, true,  AREA_ACT_1,
-                     AREA_DEN,                                                                                                         NO_WAYPOINT},
-    [AREA_PLAINS] = {LEVEL_ID_COLD_PLAINS, "Cold Plains", LevelMap_CreatePlains, "Bishibosh",  true,  false, AREA_PLAINS,
-                     AREA_ACT_1,                                                                                                       1          }
+    [AREA_ACT_1]  = {.level    = LEVEL_ID_BLOOD_MOOR,
+                     .name     = "Blood Moor",
+                     .warp     = AREA_DEN,
+                     .passes   = {AREA_PLAINS, NO_AREA},
+                     .waypoint = 0},
+    [AREA_DEN]    = {.level    = LEVEL_ID_DEN_OF_EVIL,
+                     .name     = "Den of Evil",
+                     .unique   = "Corpsefire",
+                     .cave     = true,
+                     .warp     = AREA_ACT_1,
+                     .passes   = {NO_AREA, NO_AREA},
+                     .waypoint = NO_WAYPOINT},
+    [AREA_PLAINS] = {.level    = LEVEL_ID_COLD_PLAINS,
+                     .name     = "Cold Plains",
+                     .unique   = "Bishibosh",
+                     .has_home = true,
+                     .warp     = AREA_CAVE,
+                     .passes   = {AREA_ACT_1, AREA_STONY},
+                     .waypoint = 1},
+    [AREA_CAVE]   = {.level    = LEVEL_ID_CAVE,
+                     .name     = "Cave Level 1",
+                     .unique   = "Coldcrow",
+                     .cave     = true,
+                     .warp     = AREA_PLAINS,
+                     .passes   = {NO_AREA, NO_AREA},
+                     .waypoint = NO_WAYPOINT},
+    [AREA_STONY]  = {.level    = LEVEL_ID_STONY_FIELD,
+                     .name     = "Stony Field",
+                     .unique   = "Rakanishu",
+                     .has_home = true,
+                     .warp     = NO_AREA,
+                     .passes   = {AREA_PLAINS, NO_AREA},
+                     .waypoint = 2},
 };
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
@@ -230,6 +257,8 @@ static void Game__UpdateLevel(SceneGame *scene) {
         {LEVEL_ID_ACT_1_TOWN,  MUSIC_ACT1_TOWN1},
         {LEVEL_ID_BLOOD_MOOR,  MUSIC_ACT1_WILD },
         {LEVEL_ID_COLD_PLAINS, MUSIC_ACT1_WILD },
+        {LEVEL_ID_STONY_FIELD, MUSIC_ACT1_WILD },
+        {LEVEL_ID_CAVE,        MUSIC_ACT1_CAVES},
         {LEVEL_ID_DEN_OF_EVIL, MUSIC_ACT1_CAVES}
     };
     const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
@@ -292,13 +321,13 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
     if (area->map != NULL) {
         return true;
     }
-    area->map = info->create(PALETTE_ACT_1, seed);
+    area->map = LevelMap_Create(PALETTE_ACT_1, info->level, seed);
     if (area->map == NULL) {
         return false;
     }
     area->population = Population_Create(area->map, PALETTE_ACT_1, seed);
     const PathPoint start =
-        id == AREA_DEN ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
+        info->cave ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
     Population_AddChests(area->population, area->map, info->level, start, PALETTE_ACT_1, seed);
     area->monsters = Monsters_Create(area->map, info->level, start, PALETTE_ACT_1, seed);
     if (info->unique != NULL) {
@@ -679,7 +708,7 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
-        if (area_infos[scene->area].dark) {
+        if (area_infos[scene->area].cave) {
             Game__DrawDarkness(scene, x, y);
         }
         if (scene->hovered != NOBODY) {
@@ -1227,19 +1256,20 @@ static void Game__UpdateWaypoint(SceneGame *scene) {
 
 // Leads the hero to the next wilderness when the edge of the map is reached
 static void Game__UpdatePass(SceneGame *scene) {
-    const bool inside  = LevelMap_IsInPass(scene->map, scene->walker.x, scene->walker.y);
-    const bool entered = inside && !scene->in_pass;
-    scene->in_pass     = inside;
-    if (!entered) {
+    const int  pass    = LevelMap_GetPassAt(scene->map, scene->walker.x, scene->walker.y);
+    const bool entered = pass != NO_PASS && !scene->in_pass;
+    scene->in_pass     = pass != NO_PASS;
+    if (!entered || area_infos[scene->area].passes[pass] == NO_AREA) {
         return;
     }
-    const enum AreaId other = area_infos[scene->area].pass;
+    const enum AreaId other = area_infos[scene->area].passes[pass];
     if (!Game__LoadArea(scene, other)) {
         GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
         return;
     }
-    const LevelMap *map = scene->areas[other].map;
-    Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map)));
+    const LevelMap *map     = scene->areas[other].map;
+    const int       arrival = area_infos[other].passes[0] == scene->area ? 0 : 1;
+    Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map, arrival)));
 }
 
 // Loads other images after the equipment was changed
@@ -1805,7 +1835,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     }
     Missiles_Update(scene->missiles, step, scene->map, scene->monsters, Game__OnKill, scene);
     if (!safe) {
-        const int fire = Missiles_HitHero(scene->missiles, scene->walker.x, scene->walker.y);
+        int fire;
+        damage += Missiles_HitHero(scene->missiles, scene->walker.x, scene->walker.y, &fire);
         damage =
             GamePanels_ReduceBlow(scene->panels, damage) + (fire > 0 ? GamePanels_ReduceFire(scene->panels, fire) : 0);
     }

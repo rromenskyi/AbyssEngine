@@ -42,7 +42,8 @@ typedef struct MonsterShot {
     double y;
     double direction_x;
     double direction_y;
-    int    damage;
+    int    damage;  // Zero if it misses
+    int    missile; // Its number in the table of missiles, or zero for the fire of shamans
 } MonsterShot;
 
 bool Monsters_TakeShot(Monsters    *monsters,
@@ -84,12 +85,16 @@ int Monsters_GetMaxLife(const Monsters *monsters, int index);
 
 // Those who fight for the hero are not counted by the other functions. The place has a radius if a corpse is needed.
 // Returns false if there is none. When there are too many, the oldest one leaves.
-bool   Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
-void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
-void   Monsters_DismissAllies(Monsters *monsters);
-int    Monsters_GetAllyCount(const Monsters *monsters);
-bool   Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
-size_t Monsters_GetObjectCount(const Monsters *monsters);                                   // Of everybody
+bool Monsters_Summon(Monsters *monsters, const Summon *summon, Circle place);
+void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
+void Monsters_DismissAllies(Monsters *monsters);
+int  Monsters_GetAllyCount(const Monsters *monsters);
+bool Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
+
+// Shots that are aimed at the hero may meet an ally. Returns false if there is none.
+bool Monsters_HurtAllyAt(Monsters *monsters, double x, double y, double radius, int damage);
+
+size_t Monsters_GetObjectCount(const Monsters *monsters); // Of everybody
 
 // How much light somebody gives, in the units of the table. The index goes up to the number of objects.
 int Monsters_GetLight(const Monsters *monsters, int index, double *x, double *y);

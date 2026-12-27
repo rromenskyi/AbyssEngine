@@ -17,7 +17,10 @@ typedef struct CaveRoom {
     int      file;   // Which of its files to use, starts at 1
 } CaveRoom;
 
-// The Den of Evil. All rooms are connected.
+// Which special room it has, far from the entrance
+typedef enum CaveKind { CAVE_DEN, CAVE_OF_COLDCROW } CaveKind;
+
+// A cave with a single level. All rooms are connected.
 typedef struct Cave {
     CaveRoom rooms[CAVE_ROOMS]; // Row by row
     int      entrance;          // Index of the room with the way out
@@ -25,6 +28,6 @@ typedef struct Cave {
     int      rows;
 } Cave;
 
-void Cave_Generate(Cave *cave, uint32_t seed);
+void Cave_Generate(Cave *cave, uint32_t seed, CaveKind kind);
 
 #endif // ABYSS_CAVE_H

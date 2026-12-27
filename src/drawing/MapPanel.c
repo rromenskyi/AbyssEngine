@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_MAPS     4
+#define MAX_MAPS     8
 #define BLOCK_SIZE   8 // Tiles. Whole blocks of the map are revealed
 #define HALF_WIDTH   8 // Of a tile on the automap
 #define HALF_HEIGHT  4
@@ -80,6 +80,7 @@ static const char *MapPanel__GetKind(int level_id) {
     case LEVEL_ID_ACT_1_TOWN:
         return "1 Town";
     case LEVEL_ID_DEN_OF_EVIL:
+    case LEVEL_ID_CAVE:
         return "1 Cave";
     default:
         return "1 Wilderness";

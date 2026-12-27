@@ -9,12 +9,12 @@
 #define MAX_CAMPS        2
 #define MIN_DEN_DISTANCE 5 // Chunks
 #define DEN_FILES        2
-#define CAMP_FILES       1
+#define GOAL_FILES       1
+#define CAVE_FILES       2
 #define PASS_DEPTH       1 // Whoever is this close to the edge of the map leaves it, in tiles
 #define ARRIVAL_DEPTH    3
 #define NO_CHUNK         (-1)
 #define PASS_SEED        0x50A55U
-#define PLAINS_SEED      0xC01DU
 
 // Numbers of the layouts in the table of level presets
 enum Preset {
@@ -199,8 +199,11 @@ static void Wilderness__OpenPass(Generator *generator, WildernessSide side, int 
     Wilderness__Add(generator, WILDERNESS_OPEN, 1, x + (out.x * CHUNK), y + (out.y * CHUNK), CHUNK, CHUNK);
     result->pieces[result->piece_count - 1].closed = true;
 
-    const int inward = (CHUNK / 2) - ARRIVAL_DEPTH;
-    result->pass     = (WildernessPass){
+    if (result->pass_count == WILDERNESS_MAX_PASSES) {
+        return;
+    }
+    const int inward                     = (CHUNK / 2) - ARRIVAL_DEPTH;
+    result->passes[result->pass_count++] = (WildernessPass){
         side, x, y, {x + (CHUNK / 2) + (out.x * inward), y + (CHUNK / 2) + (out.y * inward)}
     };
 }
@@ -399,12 +402,23 @@ void Wilderness_Generate(Wilderness *wilderness, WildernessSide side, uint32_t s
     wilderness->bottom += CHUNK;
 }
 
-void Wilderness_GeneratePlains(Wilderness *wilderness, WildernessSide side, uint32_t seed) {
+// Puts the entrance to a cave anywhere on free ground
+static void Wilderness__PlaceCave(Generator *generator) {
+    int column;
+    int row;
+    do {
+        column = 1 + Wilderness__Random(generator, GRID_SIZE - 2);
+        row    = 1 + Wilderness__Random(generator, GRID_SIZE - 2);
+    } while (generator->used[row][column]);
+    Wilderness__Place(generator, WILDERNESS_CAVE, 1 + Wilderness__Random(generator, CAVE_FILES), column, row, 1, 1);
+}
+
+void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan, WildernessSide side, uint32_t seed) {
     const int            last      = GRID_SIZE - 1;
     const int            size      = GRID_SIZE * CHUNK;
     const WildernessSide back      = Wilderness__GetOpposite(side);
     const PathPoint      out       = Wilderness__GetStep(back);
-    Generator            generator = {.result = wilderness, .random = seed ^ PLAINS_SEED};
+    Generator            generator = {.result = wilderness, .random = seed ^ plan->salt};
     memset(wilderness, 0, sizeof(*wilderness));
     if (generator.random == 0) {
         generator.random = 1;
@@ -420,8 +434,14 @@ void Wilderness_GeneratePlains(Wilderness *wilderness, WildernessSide side, uint
     Wilderness__OpenPass(&generator, back, column, row);
     const PathPoint outside = {(column * CHUNK) + (CHUNK / 2) + (out.x * (CHUNK + (CHUNK / 2))),
                                (row * CHUNK) + (CHUNK / 2) + (out.y * (CHUNK + (CHUNK / 2)))};
-    Wilderness__PlaceGoal(&generator, WILDERNESS_CAMP, CAMP_FILES, outside, column - out.x, row - out.y);
+    Wilderness__PlaceGoal(&generator, plan->goal, GOAL_FILES, outside, column - out.x, row - out.y);
     wilderness->waypoint = wilderness->road[(wilderness->road_length + 1) / 2];
+    if (plan->onward) {
+        Wilderness__PlacePass(&generator, side, seed ^ plan->salt);
+    }
+    if (plan->cave) {
+        Wilderness__PlaceCave(&generator);
+    }
     Wilderness__PlaceFeatures(&generator);
     wilderness->left   = -CHUNK;
     wilderness->top    = -CHUNK;
