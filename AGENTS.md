@@ -27,9 +27,10 @@ Working:
 - Monsters with weapons and several looks of each kind
 - Skeletons, clay golems, ravens and spirit wolves that fight for the hero, follow through portals and levels, and are
   attacked by monsters (`Monsters.c` keeps them apart from the monsters)
-- The Stony Field with the Cairn Stones and Rakanishu, and the cave of Coldcrow below the Cold Plains
+- All of the wilderness from the Cold Plains to the Tamoe Highland with its caves, their second levels and the
+  Underground Passage. Special tiles and the table of levels tell where entrances and stairs lead
 - Archers and quill rats that shoot at the hero and the allies
-- Waypoints in the town, the Cold Plains and the Stony Field with the list of the first act, saved with the hero
+- Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
 - A list of the keys on H (`HelpPanel.c`, new keys belong there)
@@ -64,8 +65,8 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: the Stony Field leads no further, the Cairn Stones do nothing, the cave
-has no second level, there are no burial grounds, and only the first quest exists. Corpsefire has none of his special
+Not implemented: the Tamoe Highland leads no further, the Cairn Stones do nothing, there is
+neither a tower nor a graveyard, and only the first quest exists. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
 cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
 come from the game files. Rogues cannot be talked to. Nobody gambles, and the level at which they offer better items is

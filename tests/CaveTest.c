@@ -1,6 +1,7 @@
 #undef NDEBUG
 #include "../src/common/Cave.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <string.h>
 
 static int find(const Cave *cave, int column, int row) {
@@ -33,14 +34,16 @@ static void visit(const Cave *cave, int index, int *seen) {
 
 int main(void) {
     for (uint32_t seed = 0; seed < 2000; seed++) {
-        Cave           cave;
-        Cave           same;
-        int            seen[CAVE_ROOMS] = {0};
-        int            entrances        = 0;
-        int            lasts            = 0;
-        const CaveKind kind             = seed % 2 == 0 ? CAVE_DEN : CAVE_OF_COLDCROW;
-        Cave_Generate(&cave, seed, kind);
-        Cave_Generate(&same, seed, kind);
+        Cave             cave;
+        Cave             same;
+        int              seen[CAVE_ROOMS] = {0};
+        int              entrances        = 0;
+        int              lasts            = 0;
+        static const int all[]            = {CAVE_SPECIAL_COLDCROW, CAVE_SPECIAL_NEXT, CAVE_SPECIAL_DOWN};
+        static const int den[]            = {CAVE_SPECIAL_DEN};
+        const bool       plain            = seed % 2 == 0;
+        Cave_Generate(&cave, seed, plain ? den : all, plain ? 1 : 3);
+        Cave_Generate(&same, seed, plain ? den : all, plain ? 1 : 3);
         assert(memcmp(&cave, &same, sizeof(cave)) == 0);
         visit(&cave, cave.entrance, seen);
         for (int i = 0; i < CAVE_ROOMS; i++) {
@@ -50,9 +53,12 @@ int main(void) {
             assert(i == 0 || room->row > room[-1].row || (room->row == room[-1].row && room->column > room[-1].column));
             assert(room->preset >= 53 && room->preset <= 102 && room->file >= 1 && room->file <= 2);
             entrances += room->preset >= 83 && room->preset <= 86;
-            lasts     += kind == CAVE_DEN ? room->preset >= 95 && room->preset <= 98 : room->preset >= 99;
+            if (room->preset >= CAVE_SPECIAL_NEXT) {
+                lasts++;
+                assert((room->exits & (room->exits - 1)) == 0); // Leads nowhere
+            }
         }
-        assert(entrances == 1 && lasts == 1);
+        assert(entrances == 1 && lasts == (plain ? 1 : 3));
         assert(cave.rooms[cave.entrance].preset >= 83 && cave.rooms[cave.entrance].preset <= 86);
     }
     return 0;

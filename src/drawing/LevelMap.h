@@ -7,13 +7,27 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define LEVEL_ID_ACT_1_TOWN  1
-#define LEVEL_ID_BLOOD_MOOR  2
-#define LEVEL_ID_COLD_PLAINS 3
-#define LEVEL_ID_STONY_FIELD 4
-#define LEVEL_ID_DEN_OF_EVIL 8
-#define LEVEL_ID_CAVE        9 // Below the Cold Plains
-#define SUBTILES_PER_TILE    5 // Subtiles are the units of movement and collision
+// Ids in the table of levels
+enum LevelId {
+    LEVEL_ID_ACT_1_TOWN  = 1,
+    LEVEL_ID_BLOOD_MOOR  = 2,
+    LEVEL_ID_COLD_PLAINS = 3,
+    LEVEL_ID_STONY_FIELD = 4,
+    LEVEL_ID_DARK_WOOD   = 5,
+    LEVEL_ID_BLACK_MARSH = 6,
+    LEVEL_ID_TAMOE       = 7,
+    LEVEL_ID_DEN_OF_EVIL = 8,
+    LEVEL_ID_CAVE_1      = 9, // The caves have small levels below them
+    LEVEL_ID_PASSAGE_1   = 10,
+    LEVEL_ID_HOLE_1      = 11,
+    LEVEL_ID_PIT_1       = 12,
+    LEVEL_ID_CAVE_2      = 13,
+    LEVEL_ID_PASSAGE_2   = 14,
+    LEVEL_ID_HOLE_2      = 15,
+    LEVEL_ID_PIT_2       = 16
+};
+
+#define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision
 
 typedef struct LevelMap LevelMap;
 
@@ -42,9 +56,15 @@ LevelMap   *LevelMap_Create(const char *palette_name, int level_id, uint32_t see
 void        LevelMap_Destroy(LevelMap **map);
 int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
 const char *LevelMap_GetName(const LevelMap *map, int level_id);
-PathPoint
-LevelMap_GetWarp(const LevelMap *map); // The subtile at the way into the Den of Evil or out of it, negative without one
-SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map); // Where it can be clicked, in the world
+
+// Entrances and stairs that lead to other levels
+#define NO_WARP (-1)
+int       LevelMap_GetWarpCount(const LevelMap *map);
+PathPoint LevelMap_GetWarp(const LevelMap *map, int warp);       // The subtile in front of it
+int       LevelMap_GetWarpLevel(const LevelMap *map, int warp);  // The id of the level behind it
+SDL_Rect  LevelMap_GetWarpBounds(const LevelMap *map, int warp); // Where it can be clicked, in the world
+int       LevelMap_FindWarp(const LevelMap *map, int level_id);  // The one to a level, or NO_WARP
+bool      LevelMap_IsCave(const LevelMap *map);
 
 // The levels of the wilderness are connected by passes at the edges of both maps
 #define NO_PASS (-1)

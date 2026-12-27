@@ -76,54 +76,64 @@
 
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
 
-enum AreaId { AREA_ACT_1, AREA_DEN, AREA_PLAINS, AREA_CAVE, AREA_STONY, AREA_COUNT, NO_AREA };
+enum AreaId {
+    AREA_ACT_1,
+    AREA_DEN,
+    AREA_PLAINS,
+    AREA_CAVE_1,
+    AREA_CAVE_2,
+    AREA_STONY,
+    AREA_PASSAGE_1,
+    AREA_PASSAGE_2,
+    AREA_WOOD,
+    AREA_MARSH,
+    AREA_HOLE_1,
+    AREA_HOLE_2,
+    AREA_TAMOE,
+    AREA_PIT_1,
+    AREA_PIT_2,
+    AREA_COUNT,
+    NO_AREA
+};
 
 typedef struct AreaInfo {
     int         level; // Id of the level with the monsters
     const char *name;
     const char *unique;                        // A monster everybody finds there, or NULL
     bool        has_home;                      // It lives where the road ends
-    bool        cave;                          // Dark, and entered through a warp
-    enum AreaId warp;                          // The area behind the entrance that can be clicked
     enum AreaId passes[WILDERNESS_MAX_PASSES]; // The areas behind the edges of the map, in the order of the passes
     int         waypoint;                      // Its number, or NO_WAYPOINT
 } AreaInfo;
 
+// Entrances and stairs are in the table of levels
 static const AreaInfo area_infos[AREA_COUNT] = {
-    [AREA_ACT_1]  = {.level    = LEVEL_ID_BLOOD_MOOR,
-                     .name     = "Blood Moor",
-                     .warp     = AREA_DEN,
-                     .passes   = {AREA_PLAINS, NO_AREA},
-                     .waypoint = 0},
-    [AREA_DEN]    = {.level    = LEVEL_ID_DEN_OF_EVIL,
-                     .name     = "Den of Evil",
-                     .unique   = "Corpsefire",
-                     .cave     = true,
-                     .warp     = AREA_ACT_1,
-                     .passes   = {NO_AREA, NO_AREA},
-                     .waypoint = NO_WAYPOINT},
-    [AREA_PLAINS] = {.level    = LEVEL_ID_COLD_PLAINS,
-                     .name     = "Cold Plains",
-                     .unique   = "Bishibosh",
-                     .has_home = true,
-                     .warp     = AREA_CAVE,
-                     .passes   = {AREA_ACT_1, AREA_STONY},
-                     .waypoint = 1},
-    [AREA_CAVE]   = {.level    = LEVEL_ID_CAVE,
-                     .name     = "Cave Level 1",
-                     .unique   = "Coldcrow",
-                     .cave     = true,
-                     .warp     = AREA_PLAINS,
-                     .passes   = {NO_AREA, NO_AREA},
-                     .waypoint = NO_WAYPOINT},
-    [AREA_STONY]  = {.level    = LEVEL_ID_STONY_FIELD,
-                     .name     = "Stony Field",
-                     .unique   = "Rakanishu",
-                     .has_home = true,
-                     .warp     = NO_AREA,
-                     .passes   = {AREA_PLAINS, NO_AREA},
-                     .waypoint = 2},
+    [AREA_ACT_1]  = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",                  NULL,                false, {AREA_PLAINS, NO_AREA},   0          },
+    [AREA_DEN]    = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil",                 "Corpsefire",        false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_PLAINS] = {LEVEL_ID_COLD_PLAINS, "Cold Plains",                 "Bishibosh",         true,  {AREA_ACT_1, AREA_STONY}, 1          },
+    [AREA_CAVE_1] = {LEVEL_ID_CAVE_1,      "Cave Level 1",                "Coldcrow",          false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_CAVE_2] = {LEVEL_ID_CAVE_2,      "Cave Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_STONY]  = {LEVEL_ID_STONY_FIELD, "Stony Field",                 "Rakanishu",         true,  {AREA_PLAINS, NO_AREA},   2          },
+    [AREA_PASSAGE_1] =
+        {LEVEL_ID_PASSAGE_1,   "Underground Passage Level 1", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_PASSAGE_2] =
+        {LEVEL_ID_PASSAGE_2,   "Underground Passage Level 2", NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_WOOD]   = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA},    3          },
+    [AREA_MARSH]  = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE},  4          },
+    [AREA_HOLE_1] = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_HOLE_2] = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_TAMOE]  = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA},    NO_WAYPOINT},
+    [AREA_PIT_1]  = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
+    [AREA_PIT_2]  = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA},       NO_WAYPOINT},
 };
+
+static enum AreaId Game__FindArea(int level) {
+    for (enum AreaId i = 0; i < AREA_COUNT; i++) {
+        if (area_infos[i].level == level) {
+            return i;
+        }
+    }
+    return NO_AREA;
+}
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
 typedef struct Area {
@@ -167,9 +177,9 @@ typedef struct SceneGame {
     bool           portal_open;
     enum PortalEnd found_portal;  // Below the mouse
     enum PortalEnd wanted_portal; // The hero is walking to
-    bool           found_warp;    // The way to the other area is below the mouse
-    bool           wanted_warp;
-    bool           in_pass; // The hero was there at the last update, so it was not entered just now
+    int            found_warp;    // The way to another area below the mouse, or NO_WARP
+    int            wanted_warp;   // The hero is walking to, or NO_WARP
+    bool           in_pass;       // The hero was there at the last update, so it was not entered just now
     GamePanels    *panels;
     Dialog        *dialog;
     unsigned       gossip[PERSON_COUNT]; // How often they were asked
@@ -250,37 +260,24 @@ static PathPoint Game__FindFreeSubtile(const LevelMap *map, PathPoint origin) {
 
 // Shows the name and plays the music of the level the hero is in
 static void Game__UpdateLevel(SceneGame *scene) {
-    static const struct {
-        int         level;
-        const char *path;
-    } music[] = {
-        {LEVEL_ID_ACT_1_TOWN,  MUSIC_ACT1_TOWN1},
-        {LEVEL_ID_BLOOD_MOOR,  MUSIC_ACT1_WILD },
-        {LEVEL_ID_COLD_PLAINS, MUSIC_ACT1_WILD },
-        {LEVEL_ID_STONY_FIELD, MUSIC_ACT1_WILD },
-        {LEVEL_ID_CAVE,        MUSIC_ACT1_CAVES},
-        {LEVEL_ID_DEN_OF_EVIL, MUSIC_ACT1_CAVES}
-    };
     const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
-    if (level != scene->level) {
-        scene->level = level;
-        Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
-        GamePanels_SetInTown(scene->panels, level == LEVEL_ID_ACT_1_TOWN);
-        for (size_t i = 0; i < sizeof(music) / sizeof(music[0]); i++) {
-            if (music[i].level == level) {
-                AudioManager_PlayMusic(music[i].path, true);
-            }
-        }
+    if (level == scene->level) {
+        return;
     }
+    const bool in_town = level == LEVEL_ID_ACT_1_TOWN;
+    scene->level       = level;
+    Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
+    GamePanels_SetInTown(scene->panels, in_town);
+    const char *music = LevelMap_IsCave(scene->map) ? MUSIC_ACT1_CAVES : MUSIC_ACT1_WILD;
+    AudioManager_PlayMusic(in_town ? MUSIC_ACT1_TOWN1 : music, true);
 }
 
 // Finds the free subtile closest to the way to another area from where the hero can go on
-static PathPoint Game__FindArrival(const LevelMap *map) {
-    const PathPoint warp   = LevelMap_GetWarp(map);
-    const PathGrid  grid   = LevelMap_GetCollision(map);
-    const size_t    cells  = (size_t)grid.width * (size_t)grid.height;
-    uint8_t        *closed = malloc(cells); // Everything that is blocked or too small
-    PathPoint       result = warp;
+static PathPoint Game__FindArrival(const LevelMap *map, PathPoint warp) {
+    const PathGrid grid   = LevelMap_GetCollision(map);
+    const size_t   cells  = (size_t)grid.width * (size_t)grid.height;
+    uint8_t       *closed = malloc(cells); // Everything that is blocked or too small
+    PathPoint      result = warp;
     FAIL_IF_NULL(closed);
     memcpy(closed, grid.blocked, cells);
     const PathGrid rest = {grid.width, grid.height, closed};
@@ -325,9 +322,9 @@ static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
     if (area->map == NULL) {
         return false;
     }
-    area->population = Population_Create(area->map, PALETTE_ACT_1, seed);
-    const PathPoint start =
-        info->cave ? Game__FindArrival(area->map) : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
+    area->population      = Population_Create(area->map, PALETTE_ACT_1, seed);
+    const PathPoint start = LevelMap_IsCave(area->map) ? Game__FindArrival(area->map, LevelMap_GetStart(area->map))
+                                                       : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
     Population_AddChests(area->population, area->map, info->level, start, PALETTE_ACT_1, seed);
     area->monsters = Monsters_Create(area->map, info->level, start, PALETTE_ACT_1, seed);
     if (info->unique != NULL) {
@@ -343,7 +340,7 @@ static void Game__ForgetGoals(SceneGame *scene) {
     scene->visited       = NOBODY;
     scene->wanted        = NO_LOOT;
     scene->wanted_portal = NO_PORTAL;
-    scene->wanted_warp   = false;
+    scene->wanted_warp   = NO_WARP;
     scene->victim        = NOBODY;
     scene->swing         = false;
 }
@@ -364,7 +361,7 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
     scene->named_foe    = NOBODY;
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
-    scene->found_warp   = false;
+    scene->found_warp   = NO_WARP;
     scene->following    = false; // The mouse points to something else now
     scene->standing     = false;
     Missiles_Clear(scene->missiles);
@@ -595,9 +592,10 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
 }
 
 static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_y) {
-    if (scene->found_warp) {
-        const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map);
-        Label_SetText(scene->loot_label, area_infos[area_infos[scene->area].warp].name);
+    if (scene->found_warp != NO_WARP) {
+        const SDL_Rect    bounds = LevelMap_GetWarpBounds(scene->map, scene->found_warp);
+        const enum AreaId area   = Game__FindArea(LevelMap_GetWarpLevel(scene->map, scene->found_warp));
+        Label_SetText(scene->loot_label, area == NO_AREA ? "" : area_infos[area].name);
         Label_Draw(scene->loot_label, bounds.x + (bounds.w / 2) - camera_x, SDL_max(bounds.y - camera_y, 30));
     }
 }
@@ -708,7 +706,7 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
-        if (area_infos[scene->area].cave) {
+        if (LevelMap_IsCave(scene->map)) {
             Game__DrawDarkness(scene, x, y);
         }
         if (scene->hovered != NOBODY) {
@@ -784,7 +782,7 @@ static void Game__UpdateHovered(SceneGame *scene) {
     scene->foe          = NOBODY;
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
-    scene->found_warp   = false;
+    scene->found_warp   = NO_WARP;
     if (Dialog_IsOpen(scene->dialog) || GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
@@ -811,10 +809,12 @@ static void Game__UpdateHovered(SceneGame *scene) {
         scene->hovered = NOBODY;
         return;
     }
-    const SDL_Point point  = {camera_x + mouse_x, camera_y + mouse_y};
-    const SDL_Rect  bounds = LevelMap_GetWarpBounds(scene->map);
-    scene->found_warp      = SDL_PointInRect(&point, &bounds);
-    if (scene->found_warp) {
+    const SDL_Point point = {camera_x + mouse_x, camera_y + mouse_y};
+    for (int i = 0; i < LevelMap_GetWarpCount(scene->map); i++) {
+        const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map, i);
+        scene->found_warp     = SDL_PointInRect(&point, &bounds) ? i : scene->found_warp;
+    }
+    if (scene->found_warp != NO_WARP) {
         scene->hovered = NOBODY;
         return;
     }
@@ -1198,34 +1198,39 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     }
 }
 
-static void Game__GoToWarp(SceneGame *scene) {
+static void Game__GoToWarp(SceneGame *scene, int warp) {
     const PathGrid grid = LevelMap_GetCollision(scene->map);
-    scene->wanted_warp  = true;
-    scene->target       = LevelMap_GetWarp(scene->map);
+    scene->wanted_warp  = warp;
+    scene->target       = LevelMap_GetWarp(scene->map, warp);
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
 // Enters or leaves the cave as soon as the hero is close to its entrance
 static void Game__UpdateWarp(SceneGame *scene) {
-    if (!scene->wanted_warp || scene->busy) {
+    if (scene->wanted_warp == NO_WARP || scene->busy) {
         return;
     }
-    const PathPoint warp     = LevelMap_GetWarp(scene->map);
+    const int       wanted   = scene->wanted_warp;
+    const PathPoint warp     = LevelMap_GetWarp(scene->map, wanted);
     const double    distance = hypot(warp.x + 0.5 - scene->walker.x, warp.y + 0.5 - scene->walker.y);
     if (distance > WARP_RANGE && scene->walker.path != NULL) {
         return;
     }
-    scene->wanted_warp = false;
+    scene->wanted_warp = NO_WARP;
     scene->target      = (PathPoint){-1, -1};
     if (distance > WARP_LIMIT) {
         return;
     }
-    const enum AreaId other = area_infos[scene->area].warp;
-    if (!Game__LoadArea(scene, other)) {
-        GamePanels_ShowMessage(scene->panels, "The cave could not be loaded");
+    const enum AreaId other = Game__FindArea(LevelMap_GetWarpLevel(scene->map, wanted));
+    if (other == NO_AREA || !Game__LoadArea(scene, other)) {
+        GamePanels_ShowMessage(scene->panels, "The way is blocked");
         return;
     }
-    Game__EnterArea(scene, other, Game__FindArrival(scene->areas[other].map));
+    // Come out where the way back begins
+    const LevelMap *map  = scene->areas[other].map;
+    const int       back = LevelMap_FindWarp(map, area_infos[scene->area].level);
+    Game__EnterArea(scene, other,
+                    Game__FindArrival(map, back == NO_WARP ? LevelMap_GetStart(map) : LevelMap_GetWarp(map, back)));
 }
 
 // Takes the hero to the waypoint that was chosen in the list
@@ -1351,8 +1356,8 @@ static void Game__UpdateMouse(SceneGame *scene) {
             Game__GoToLoot(scene, scene->found);
         } else if (scene->found_portal != NO_PORTAL) {
             Game__GoToPortal(scene, scene->found_portal);
-        } else if (scene->found_warp) {
-            Game__GoToWarp(scene);
+        } else if (scene->found_warp != NO_WARP) {
+            Game__GoToWarp(scene, scene->found_warp);
         } else if (scene->hovered != NOBODY && (Population_IsStash(scene->population, scene->hovered) ||
                                                 scene->hovered == Population_FindWaypoint(scene->population) ||
                                                 Population_IsChest(scene->population, scene->hovered) ||

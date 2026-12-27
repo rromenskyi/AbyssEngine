@@ -283,14 +283,17 @@ static bool Population__CreateChest(Population *population, const ChestPlace *pl
 
 void Population_AddChests(Population *population, LevelMap *map, int level_id, PathPoint start,
                           const char *palette_name, uint32_t seed) {
-    const PathGrid  grid    = LevelMap_GetCollision(map);
-    const PathPoint warp    = LevelMap_GetWarp(map);
-    bool           *allowed = PathFinder_FindReachable(&grid, start);
+    const PathGrid grid    = LevelMap_GetCollision(map);
+    bool          *allowed = PathFinder_FindReachable(&grid, start);
     FAIL_IF_NULL(allowed);
     for (int y = 0; y < grid.height; y++) {
         for (int x = 0; x < grid.width; x++) {
-            allowed[(y * grid.width) + x] &= LevelMap_GetLevelAt(map, x, y) == level_id &&
-                                             (abs(x - warp.x) > WARP_DISTANCE || abs(y - warp.y) > WARP_DISTANCE);
+            bool *cell  = &allowed[(y * grid.width) + x];
+            *cell      &= LevelMap_GetLevelAt(map, x, y) == level_id;
+            for (int i = 0; i < LevelMap_GetWarpCount(map); i++) {
+                const PathPoint warp  = LevelMap_GetWarp(map, i);
+                *cell                &= abs(x - warp.x) > WARP_DISTANCE || abs(y - warp.y) > WARP_DISTANCE;
+            }
         }
     }
 

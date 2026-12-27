@@ -3,17 +3,20 @@
 
 #include "PathFinder.h"
 
-#define WILDERNESS_TOWN_WIDTH  56 // In tiles
-#define WILDERNESS_TOWN_HEIGHT 40
-#define WILDERNESS_CHUNK_SIZE  8
-#define WILDERNESS_MAX_PIECES  200
-#define WILDERNESS_MAX_ROAD    24
-#define WILDERNESS_OPEN        0   // Piece without a layout: open ground
-#define WILDERNESS_DEN         52  // Layout with the entrance to the Den of Evil
-#define WILDERNESS_CAMP        44  // Layout of the camp of Bishibosh
-#define WILDERNESS_CAIRN       160 // Layout of the Cairn Stones
-#define WILDERNESS_CAVE        51  // Layout with the entrance to a cave
-#define WILDERNESS_MAX_PASSES  2
+#define WILDERNESS_TOWN_WIDTH      56 // In tiles
+#define WILDERNESS_TOWN_HEIGHT     40
+#define WILDERNESS_CHUNK_SIZE      8
+#define WILDERNESS_MAX_PIECES      200
+#define WILDERNESS_MAX_ROAD        24
+#define WILDERNESS_OPEN            0  // Piece without a layout: open ground
+#define WILDERNESS_DEN             52 // Layout with the entrance to the Den of Evil
+#define WILDERNESS_CAMP            44 // Layout of the camp of Bishibosh
+#define WILDERNESS_CAMP_OF_CARVERS 43
+#define WILDERNESS_COTTAGE         47
+#define WILDERNESS_TREE            161 // Layout of the tree of Inifuss
+#define WILDERNESS_CAIRN           160 // Layout of the Cairn Stones
+#define WILDERNESS_CAVE            51  // Layout with the entrance to a cave
+#define WILDERNESS_MAX_PASSES      2
 
 // Sides of a map. For the Blood Moor it is the side of the town with the exit, in the order of the town layouts.
 typedef enum WildernessSide {
@@ -65,6 +68,7 @@ void Wilderness_Generate(Wilderness *wilderness, WildernessSide side, uint32_t s
 // What makes the levels behind the Blood Moor different
 typedef struct WildernessPlan {
     int      goal; // The layout the road leads to
+    bool     back; // Has a pass to the level before, the road begins at the cave otherwise
     bool     cave;
     bool     onward; // Has another pass on the far side
     uint32_t salt;   // Makes other random numbers of the same seed

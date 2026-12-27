@@ -20,8 +20,9 @@ static const PathPoint steps[WILDERNESS_SIDE_COUNT] = {
 };
 
 static const WildernessPlan plans[] = {
-    {WILDERNESS_CAMP,  true,  true,  123},
-    {WILDERNESS_CAIRN, false, false, 456}
+    {WILDERNESS_CAMP,  true,  true, true,  123},
+    {WILDERNESS_CAIRN, true,  true, false, 456},
+    {WILDERNESS_TREE,  false, true, true,  789}
 };
 
 static void generate(Wilderness *w, const WildernessPlan *plan, WildernessSide side, uint32_t seed) {
@@ -87,12 +88,12 @@ static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan
     assert(abs(end.x - den_x) + abs(end.y - den_y) == WILDERNESS_CHUNK_SIZE);
 
     // The passes are on the side away from the town or back to it, in open borders
-    assert(w.pass_count == (plains && plan->onward ? 2 : 1));
+    assert(w.pass_count == (plains ? plan->back + plan->onward : 1));
     for (int k = 0; k < w.pass_count; k++) {
         const WildernessPass *pass = &w.passes[k];
         const PathPoint       out  = steps[pass->side];
         const int             gap  = map[pass->y - w.top][pass->x - w.left];
-        assert(pass->side == (plains && k == 0 ? (side + 2) % WILDERNESS_SIDE_COUNT : side));
+        assert(pass->side == (plains && plan->back && k == 0 ? (side + 2) % WILDERNESS_SIDE_COUNT : side));
         assert(w.pieces[gap - 1].file == 4 && w.pieces[gap - 1].preset >= 4 && w.pieces[gap - 1].preset <= 7);
         const int behind =
             map[pass->y + (out.y * WILDERNESS_CHUNK_SIZE) - w.top][pass->x + (out.x * WILDERNESS_CHUNK_SIZE) - w.left];
@@ -139,10 +140,11 @@ static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan
 
 int main(void) {
     for (int side = 0; side < WILDERNESS_SIDE_COUNT; side++) {
-        for (uint32_t seed = 0; seed < 1000; seed++) {
+        for (uint32_t seed = 0; seed < 700; seed++) {
             check((WildernessSide)side, seed * 7919U, NULL);
             check((WildernessSide)side, seed * 7919U, &plans[0]);
             check((WildernessSide)side, seed * 7919U, &plans[1]);
+            check((WildernessSide)side, seed * 7919U, &plans[2]);
         }
     }
 

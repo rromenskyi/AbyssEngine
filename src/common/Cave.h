@@ -17,10 +17,17 @@ typedef struct CaveRoom {
     int      file;   // Which of its files to use, starts at 1
 } CaveRoom;
 
-// Which special room it has, far from the entrance
-typedef enum CaveKind { CAVE_DEN, CAVE_OF_COLDCROW } CaveKind;
+#define CAVE_MAX_SPECIALS 3
 
-// A cave with a single level. All rooms are connected.
+// Special rooms with a single way in. The direction is added to these numbers of layouts.
+enum CaveSpecial {
+    CAVE_SPECIAL_NEXT     = 87, // With a way to the next level
+    CAVE_SPECIAL_DOWN     = 91, // With a way to the level below
+    CAVE_SPECIAL_DEN      = 95,
+    CAVE_SPECIAL_COLDCROW = 99
+};
+
+// All rooms are connected.
 typedef struct Cave {
     CaveRoom rooms[CAVE_ROOMS]; // Row by row
     int      entrance;          // Index of the room with the way out
@@ -28,6 +35,7 @@ typedef struct Cave {
     int      rows;
 } Cave;
 
-void Cave_Generate(Cave *cave, uint32_t seed, CaveKind kind);
+// The special rooms are never next to each other and never lead to other rooms.
+void Cave_Generate(Cave *cave, uint32_t seed, const int *specials, int special_count);
 
 #endif // ABYSS_CAVE_H

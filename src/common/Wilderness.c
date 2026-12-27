@@ -162,11 +162,16 @@ static void Wilderness__PlaceGoal(Generator *generator, int preset, int files, P
         if (abs(distance_x) + abs(distance_y) <= 1) {
             break;
         }
-        if (Wilderness__Random(generator, abs(distance_x) + abs(distance_y)) < abs(distance_x)) {
-            column += distance_x > 0 ? 1 : -1;
-        } else {
-            row += distance_y > 0 ? 1 : -1;
+        const int step_x = distance_x > 0 ? 1 : -1;
+        const int step_y = distance_y > 0 ? 1 : -1;
+        bool      across = Wilderness__Random(generator, abs(distance_x) + abs(distance_y)) < abs(distance_x);
+        // Go around what is there already
+        if (across ? generator->used[row][column + step_x] && distance_y != 0
+                   : generator->used[row + step_y][column] && distance_x != 0) {
+            across = !across;
         }
+        column += across ? step_x : 0;
+        row    += across ? 0 : step_y;
     }
 }
 
@@ -428,18 +433,26 @@ void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan
     }
 
     Wilderness__PlaceBorders(&generator);
-    const int place  = 1 + Wilderness__Random(&generator, GRID_SIZE - 2);
-    const int column = out.x == 0 ? place : (out.x < 0 ? 0 : last);
-    const int row    = out.y == 0 ? place : (out.y < 0 ? 0 : last);
-    Wilderness__OpenPass(&generator, back, column, row);
-    const PathPoint outside = {(column * CHUNK) + (CHUNK / 2) + (out.x * (CHUNK + (CHUNK / 2))),
-                               (row * CHUNK) + (CHUNK / 2) + (out.y * (CHUNK + (CHUNK / 2)))};
-    Wilderness__PlaceGoal(&generator, plan->goal, GOAL_FILES, outside, column - out.x, row - out.y);
+    const int place   = 1 + Wilderness__Random(&generator, GRID_SIZE - 2);
+    const int column  = out.x == 0 ? place : (out.x < 0 ? 0 : last);
+    const int row     = out.y == 0 ? place : (out.y < 0 ? 0 : last);
+    PathPoint start   = {column - out.x, row - out.y}; // The first chunk of the road
+    PathPoint outside = {(column * CHUNK) + (CHUNK / 2) + (out.x * (CHUNK + (CHUNK / 2))),
+                         (row * CHUNK) + (CHUNK / 2) + (out.y * (CHUNK + (CHUNK / 2)))};
+    if (plan->back) {
+        Wilderness__OpenPass(&generator, back, column, row);
+    } else {
+        outside = (PathPoint){(start.x * CHUNK) + (CHUNK / 2), (start.y * CHUNK) + (CHUNK / 2)};
+        Wilderness__Place(&generator, WILDERNESS_CAVE, 1 + Wilderness__Random(&generator, CAVE_FILES), start.x, start.y,
+                          1, 1);
+        start = (PathPoint){start.x - out.x, start.y - out.y};
+    }
+    Wilderness__PlaceGoal(&generator, plan->goal, GOAL_FILES, outside, start.x, start.y);
     wilderness->waypoint = wilderness->road[(wilderness->road_length + 1) / 2];
     if (plan->onward) {
         Wilderness__PlacePass(&generator, side, seed ^ plan->salt);
     }
-    if (plan->cave) {
+    if (plan->cave && plan->back) {
         Wilderness__PlaceCave(&generator);
     }
     Wilderness__PlaceFeatures(&generator);

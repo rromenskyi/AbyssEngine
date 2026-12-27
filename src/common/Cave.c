@@ -9,8 +9,6 @@
 #define PRESET_ROOM     52 // The exits are added to these two
 #define PRESET_THEME    67
 #define PRESET_ENTRANCE 83 // The direction of the only exit is added to these two
-#define PRESET_LAST     95
-#define PRESET_COLDCROW 99
 
 static const int steps[DIRECTIONS][2] = {
     {-1, 0 },
@@ -41,15 +39,17 @@ static int Cave__CompareRooms(const void *left, const void *right) {
     return a->row != b->row ? a->row - b->row : a->column - b->column;
 }
 
-void Cave_Generate(Cave *cave, uint32_t seed, CaveKind kind) {
-    uint32_t random = seed == 0 ? 1 : seed;
+void Cave_Generate(Cave *cave, uint32_t seed, const int *specials, int special_count) {
+    const int common = CAVE_ROOMS - special_count;
+    uint32_t  random = seed == 0 ? 1 : seed;
     for (int i = 0; i < 8; i++) {
         Cave__Random(&random, 1); // Similar seeds start with similar numbers
     }
     *cave = (Cave){0};
     for (int count = 1; count < CAVE_ROOMS;) {
         // The entrance has a single exit
-        const int from      = count == 1 ? 0 : 1 + Cave__Random(&random, count - 1);
+        const int others    = count < common ? count : common;
+        const int from      = count == 1 ? 0 : 1 + Cave__Random(&random, others - 1);
         const int direction = Cave__Random(&random, DIRECTIONS);
         const int column    = cave->rooms[from].column + steps[direction][0];
         const int row       = cave->rooms[from].row + steps[direction][1];
@@ -73,9 +73,11 @@ void Cave_Generate(Cave *cave, uint32_t seed, CaveKind kind) {
         room->file       = 1 + Cave__Random(&random, LAYOUTS);
         if (i == 0) {
             room->preset = PRESET_ENTRANCE + direction;
-        } else if (i == CAVE_ROOMS - 1) {
-            room->preset = (kind == CAVE_DEN ? PRESET_LAST : PRESET_COLDCROW) + direction;
-            room->file   = 1;
+        } else if (i >= common) {
+            const int special = specials[i - common];
+            room->preset      = special + direction;
+            // There are two of those with a way
+            room->file = special == CAVE_SPECIAL_NEXT || special == CAVE_SPECIAL_DOWN ? room->file : 1;
         } else if (theme) {
             room->preset = PRESET_THEME + (int)room->exits;
             room->file   = 1;

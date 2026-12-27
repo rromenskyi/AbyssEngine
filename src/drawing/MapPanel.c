@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_MAPS     8
+#define MAX_MAPS     20
 #define BLOCK_SIZE   8 // Tiles. Whole blocks of the map are revealed
 #define HALF_WIDTH   8 // Of a tile on the automap
 #define HALF_HEIGHT  4
@@ -75,16 +75,11 @@ void MapPanel_Toggle(MapPanel *panel) { panel->open = !panel->open; }
 
 bool MapPanel_IsOpen(const MapPanel *panel) { return panel->open; }
 
-static const char *MapPanel__GetKind(int level_id) {
-    switch (level_id) {
-    case LEVEL_ID_ACT_1_TOWN:
+static const char *MapPanel__GetKind(const LevelMap *map, int level_id) {
+    if (level_id == LEVEL_ID_ACT_1_TOWN) {
         return "1 Town";
-    case LEVEL_ID_DEN_OF_EVIL:
-    case LEVEL_ID_CAVE:
-        return "1 Cave";
-    default:
-        return "1 Wilderness";
     }
+    return LevelMap_IsCave(map) ? "1 Cave" : "1 Wilderness";
 }
 
 static int MapPanel__GetLevel(const LevelMap *map, int tile_x, int tile_y) {
@@ -106,7 +101,7 @@ static void MapPanel__LoadMap(const MapPanel *panel, SeenMap *seen, const LevelM
         TileId      tiles[LEVEL_MAP_MAX_TILES];
         const int   x     = i % width;
         const int   y     = i / width;
-        const char *kind  = MapPanel__GetKind(MapPanel__GetLevel(map, x, y));
+        const char *kind  = MapPanel__GetKind(map, MapPanel__GetLevel(map, x, y));
         const int   found = LevelMap_GetTiles(map, x, y, tiles);
         for (int k = 0; k < LEVEL_MAP_MAX_TILES; k++) {
             const int image = k < found ? AutoMap_Find(panel->rules, kind, tiles[k].orientation, tiles[k].main_index,

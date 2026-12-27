@@ -14,30 +14,31 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TILE_HALF_WIDTH  80
-#define TILE_HALF_HEIGHT 40
-#define TILE_HEIGHT      (TILE_HALF_HEIGHT * 2)
-#define MAX_TILE_SETS    32
-#define MAX_LAYERS       (DS1_MAX_WALLS * 2)
-#define SHADOW_ALPHA     0x80
-#define START_MAIN_INDEX 30
-#define OBJECT_MARGIN    200 // How far the images of objects may reach to the side
-#define ALL_TILE_SETS    0xFFFFFFFFU
-#define OPEN_TILE_SETS   0x4003U // The floor, trees and stones of the wilderness
-#define FLOOR_TILE_SETS  0x0001U
-#define WAYPOINT_CENTER  3       // Of its layout, in tiles
-#define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
-#define DEN_MAIN_INDEX_1 5       // Special tiles at the entrance to the den
-#define DEN_MAIN_INDEX_2 6
-#define EXIT_SUB_INDEX   21 // Special tile at the way out of a cave, its main index is zero
-#define WARP_DEN_1       2  // Rows of the table of warps
-#define WARP_DEN_2       3
-#define WARP_CAVE_EXIT   4
-#define BLANK_MAIN_INDEX 30 // Floors with this index stand for solid rock and have no tile
-#define TREE_KINDS       13
-#define FLAG_BLOCK_WALK  0x01
-#define FLAG_BLOCK_SHOTS 0x04 // Set for walls, fences and trees, but not for water
-#define FLAG_BLOCK_HERO  0x08
+#define TILE_HALF_WIDTH    80
+#define TILE_HALF_HEIGHT   40
+#define TILE_HEIGHT        (TILE_HALF_HEIGHT * 2)
+#define MAX_TILE_SETS      32
+#define MAX_LAYERS         (DS1_MAX_WALLS * 2)
+#define SHADOW_ALPHA       0x80
+#define START_MAIN_INDEX   30
+#define OBJECT_MARGIN      200 // How far the images of objects may reach to the side
+#define ALL_TILE_SETS      0xFFFFFFFFU
+#define OPEN_TILE_SETS     0x4003U // The floor, trees and stones of the wilderness
+#define FLOOR_TILE_SETS    0x0001U
+#define WAYPOINT_CENTER    3       // Of its layout, in tiles
+#define WOODS_TILE_SETS    0x0011U // The floor and the groups of trees
+#define NO_WAYPOINT_NUMBER 255     // Of levels without one
+#define WAY_COUNT          8       // Of a level in the table
+#define FIRST_WILD_WAY     5       // Entrances in the wilderness have special tiles with these numbers
+#define LAST_WILD_WAY      6
+#define NEXT_WAY           1
+#define DOWN_WAY           4
+#define MAX_WARPS          4
+#define BLANK_MAIN_INDEX   30 // Floors with this index stand for solid rock and have no tile
+#define TREE_KINDS         13
+#define FLAG_BLOCK_WALK    0x01
+#define FLAG_BLOCK_SHOTS   0x04 // Set for walls, fences and trees, but not for water
+#define FLAG_BLOCK_HERO    0x08
 
 enum Orientation {
     ORIENTATION_FLOOR             = 0,
@@ -74,6 +75,17 @@ typedef struct MapCell {
     MapTile *roofs[DS1_MAX_WALLS];
 } MapCell;
 
+// A way to another level as the table describes it. Special tiles tell where it is.
+typedef struct Way {
+    int      level;  // Zero if there is none
+    SDL_Rect bounds; // Relative to the center of its tile
+} Way;
+
+typedef struct Warp {
+    PathPoint  cell;
+    const Way *way;
+} Warp;
+
 struct LevelMap {
     int            level_id; // Zero for the town and the Blood Moor
     bool           cave;
@@ -89,13 +101,13 @@ struct LevelMap {
     uint8_t       *collision; // One entry per subtile, not zero if it is blocked
     uint8_t       *cover;     // The same for things that fly
     PathPoint      start;
-    PathPoint      warp;
-    int            warp_id;
+    Way            ways[WAY_COUNT];
+    Warp           warps[MAX_WARPS];
+    int            warp_count;
     WildernessPass passes[WILDERNESS_MAX_PASSES]; // Relative to the map
     int            pass_count;
-    PathPoint      goal;        // What the road of the wilderness leads to, in subtiles
-    SDL_Rect       warp_bounds; // Relative to the center of its tile
-    int            missing;     // Number of tiles that were not found
+    PathPoint      goal;    // What the road of the wilderness leads to, in subtiles
+    int            missing; // Number of tiles that were not found
     DS1Object     *objects;
     uint32_t       object_count;
     int            act;
@@ -305,6 +317,12 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
     }
 }
 
+// The number of a special tile tells which way of the level begins there
+static bool LevelMap__IsWay(const LevelMap *map, int number) {
+    const bool possible = map->cave ? number < WAY_COUNT : number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY;
+    return possible && map->ways[number].level > 0;
+}
+
 static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const DS1Cell *wall, uint32_t layer,
                                   int index, uint32_t random) {
     MapCell        *cell        = &map->cells[index];
@@ -314,12 +332,8 @@ static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const
     if (wall->present && orientation == ORIENTATION_SPECIAL_1) {
         if (wall->main_index == START_MAIN_INDEX) {
             map->start = center;
-        } else if (wall->main_index == DEN_MAIN_INDEX_1 || wall->main_index == DEN_MAIN_INDEX_2) {
-            map->warp    = center;
-            map->warp_id = wall->main_index == DEN_MAIN_INDEX_1 ? WARP_DEN_1 : WARP_DEN_2;
-        } else if (map->cave && wall->main_index == 0 && wall->sub_index == EXIT_SUB_INDEX) {
-            map->warp    = center;
-            map->warp_id = WARP_CAVE_EXIT;
+        } else if (LevelMap__IsWay(map, wall->main_index) && map->warp_count < MAX_WARPS) {
+            map->warps[map->warp_count++] = (Warp){center, &map->ways[wall->main_index]};
         }
     }
     // Special tiles mark places like entrances and have no image of their own
@@ -561,7 +575,6 @@ static void LevelMap__AllocateCells(LevelMap *map) {
 static void LevelMap__UseWilderness(LevelMap *map, const Wilderness *wilderness) {
     map->width      = wilderness->right - wilderness->left;
     map->height     = wilderness->bottom - wilderness->top;
-    map->warp       = (PathPoint){-1, -1};
     map->pass_count = wilderness->pass_count;
     for (int i = 0; i < map->pass_count; i++) {
         map->passes[i]            = wilderness->passes[i];
@@ -579,6 +592,24 @@ static WildernessSide LevelMap__GetTownSide(uint32_t seed) {
     return (WildernessSide)(LevelMap__Hash(seed) % WILDERNESS_SIDE_COUNT);
 }
 
+static void LevelMap__LoadWays(LevelMap *map, const DataTable *levels, int level) {
+    DataTable *warps = LevelMap__LoadTable(TABLE_LEVEL_WARPS);
+    for (int i = 0; i < WAY_COUNT; i++) {
+        char column[8];
+        snprintf(column, sizeof(column), "Warp%d", i);
+        const int row = DataTable_FindRow(warps, "Id", DataTable_GetInt(levels, level, column));
+        snprintf(column, sizeof(column), "Vis%d", i);
+        if (row != DATA_TABLE_NOT_FOUND) {
+            map->ways[i] = (Way){
+                DataTable_GetInt(levels, level, column),
+                {DataTable_GetInt(warps, row, "SelectX"), DataTable_GetInt(warps, row, "SelectY"),
+                                         DataTable_GetInt(warps, row, "SelectDX"), DataTable_GetInt(warps, row, "SelectDY")}
+            };
+        }
+    }
+    DataTable_Destroy(&warps);
+}
+
 static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const DataTable *types, const DataTable *presets,
                                const Palette *palette, uint32_t seed) {
     const int  town   = DataTable_FindRow(levels, "Id", LEVEL_ID_ACT_1_TOWN);
@@ -593,6 +624,7 @@ static bool LevelMap__LoadAct1(LevelMap *map, const DataTable *levels, const Dat
         return false;
     }
 
+    LevelMap__LoadWays(map, levels, wild);
     Wilderness wilderness;
     Wilderness_Generate(&wilderness, (WildernessSide)side, seed);
     map->town_name       = strdup(DataTable_GetString(levels, town, "LevelName"));
@@ -648,18 +680,30 @@ static void LevelMap__PlaceWaypoint(LevelMap *map, const TileSource *woods, int 
 
 static bool LevelMap__LoadWilderness(LevelMap *map, int level_id, const DataTable *levels, const DataTable *types,
                                      const DataTable *presets, const Palette *palette, uint32_t seed) {
-    static const WildernessPlan plains = {WILDERNESS_CAMP, true, true, 0xC01DU};
-    static const WildernessPlan stony  = {WILDERNESS_CAIRN, false, false, 0x570E1U};
-    const int                   level  = DataTable_FindRow(levels, "Id", level_id);
+    static const struct {
+        int            level;
+        WildernessPlan plan;
+    } plans[] = {
+        {LEVEL_ID_COLD_PLAINS, {WILDERNESS_CAMP, true, true, true, 0xC01DU}             },
+        {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, 0x570E1U}          },
+        {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, 0xDA2CU}            },
+        {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, 0xB1ACU}          },
+        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, false, 0x7A30EU}}
+    };
+    size_t index = 0;
+    while (index + 1 < sizeof(plans) / sizeof(plans[0]) && plans[index].level != level_id) {
+        index++;
+    }
+    const int level = DataTable_FindRow(levels, "Id", level_id);
     if (!LevelMap__LoadTileSets(&map->wilderness_tiles, types, DataTable_GetInt(levels, level, "LevelType"),
                                 ALL_TILE_SETS)) {
         LOG_ERROR("The tiles of the wilderness cannot be loaded");
         return false;
     }
     Wilderness wilderness;
-    Wilderness_GenerateLevel(&wilderness, level_id == LEVEL_ID_COLD_PLAINS ? &plains : &stony,
-                             LevelMap__GetTownSide(seed), seed);
-    map->level_id  = level_id;
+    Wilderness_GenerateLevel(&wilderness, &plans[index].plan, LevelMap__GetTownSide(seed), seed);
+    map->level_id = level_id;
+    LevelMap__LoadWays(map, levels, level);
     map->act       = 1;
     map->town_name = strdup(DataTable_GetString(levels, level, "LevelName"));
     FAIL_IF_NULL(map->town_name);
@@ -667,33 +711,59 @@ static bool LevelMap__LoadWilderness(LevelMap *map, int level_id, const DataTabl
     if (!LevelMap__PlacePieces(map, presets, &wilderness, palette, seed)) {
         return false;
     }
-    map->start              = LevelMap_GetArrival(map, 0);
+    map->start = plans[index].plan.back || map->warp_count == 0 ? LevelMap_GetArrival(map, 0) : map->warps[0].cell;
     const TileSource source = {&map->wilderness_tiles, WOODS_TILE_SETS, palette};
-    LevelMap__PlaceWaypoint(map, &source, wilderness.waypoint.x - wilderness.left,
-                            wilderness.waypoint.y - wilderness.top, seed);
+    if (DataTable_GetInt(levels, level, "Waypoint") < NO_WAYPOINT_NUMBER) {
+        LevelMap__PlaceWaypoint(map, &source, wilderness.waypoint.x - wilderness.left,
+                                wilderness.waypoint.y - wilderness.top, seed);
+    }
     LevelMap__PlaceWoods(map, &source, seed);
     return true;
 }
 
 // Rooms are placed row by row, because each one covers the additional edge of the one before
+static void LevelMap__FillRock(LevelMap *map) {
+    // There is solid rock around the rooms
+    for (int i = 0; i < map->width * map->height; i++) {
+        const int x = (i % map->width) * SUBTILES_PER_TILE;
+        const int y = (i / map->width) * SUBTILES_PER_TILE;
+        for (int row = 0; map->cells[i].floors[0] == NULL && row < SUBTILES_PER_TILE; row++) {
+            const int subtile = ((y + row) * map->width * SUBTILES_PER_TILE) + x;
+            memset(&map->collision[subtile], 1, SUBTILES_PER_TILE);
+            memset(&map->cover[subtile], 1, SUBTILES_PER_TILE);
+        }
+    }
+}
+
 static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *levels, const DataTable *types,
                                const DataTable *presets, const Palette *palette, uint32_t seed) {
     const int level = DataTable_FindRow(levels, "Id", level_id);
     Cave      cave;
+    int       specials[CAVE_MAX_SPECIALS];
+    int       count = 0;
+    map->cave       = true;
+    LevelMap__LoadWays(map, levels, level);
+    if (level_id == LEVEL_ID_DEN_OF_EVIL || level_id == LEVEL_ID_CAVE_1) {
+        specials[count++] = level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_SPECIAL_DEN : CAVE_SPECIAL_COLDCROW;
+    }
+    if (map->ways[NEXT_WAY].level > 0) {
+        specials[count++] = CAVE_SPECIAL_NEXT;
+    }
+    if (map->ways[DOWN_WAY].level > 0) {
+        specials[count++] = CAVE_SPECIAL_DOWN;
+    }
     // Other levels need other random numbers
-    Cave_Generate(&cave, level_id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)level_id),
-                  level_id == LEVEL_ID_DEN_OF_EVIL ? CAVE_DEN : CAVE_OF_COLDCROW);
+    Cave_Generate(&cave, level_id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)level_id), specials,
+                  count);
     if (!LevelMap__LoadTileSets(&map->town_tiles, types, DataTable_GetInt(levels, level, "LevelType"), ALL_TILE_SETS)) {
         LOG_ERROR("The tiles of the caves cannot be loaded");
         return false;
     }
     map->level_id  = level_id;
-    map->cave      = true;
     map->act       = 1;
     map->town_name = strdup(DataTable_GetString(levels, level, "LevelName"));
     map->width     = (cave.columns * CAVE_ROOM_SIZE) + 1;
     map->height    = (cave.rows * CAVE_ROOM_SIZE) + 1;
-    map->warp      = (PathPoint){-1, -1};
     FAIL_IF_NULL(map->town_name);
     LevelMap__AllocateCells(map);
     for (int i = 0; i < CAVE_ROOMS; i++) {
@@ -708,29 +778,44 @@ static bool LevelMap__LoadCave(LevelMap *map, int level_id, const DataTable *lev
                               CAVE_ROOM_SIZE + 1, CAVE_ROOM_SIZE + 1, seed);
         DS1_Destroy(&layout);
     }
-    // There is solid rock around the rooms
-    for (int i = 0; i < map->width * map->height; i++) {
-        const int x = (i % map->width) * SUBTILES_PER_TILE;
-        const int y = (i / map->width) * SUBTILES_PER_TILE;
-        for (int row = 0; map->cells[i].floors[0] == NULL && row < SUBTILES_PER_TILE; row++) {
-            const int subtile = ((y + row) * map->width * SUBTILES_PER_TILE) + x;
-            memset(&map->collision[subtile], 1, SUBTILES_PER_TILE);
-            memset(&map->cover[subtile], 1, SUBTILES_PER_TILE);
-        }
-    }
-    map->start = map->warp;
-    if (map->warp.x < 0) {
+    LevelMap__FillRock(map);
+    if (map->warp_count == 0) {
         LOG_ERROR("The cave has no way out");
+        return false;
     }
-    return map->warp.x >= 0;
+    map->start = map->warps[0].cell;
+    return true;
 }
 
-static void LevelMap__LoadWarp(LevelMap *map) {
-    DataTable *warps = LevelMap__LoadTable(TABLE_LEVEL_WARPS);
-    const int  row   = DataTable_FindRow(warps, "Id", map->warp_id);
-    map->warp_bounds = (SDL_Rect){DataTable_GetInt(warps, row, "SelectX"), DataTable_GetInt(warps, row, "SelectY"),
-                                  DataTable_GetInt(warps, row, "SelectDX"), DataTable_GetInt(warps, row, "SelectDY")};
-    DataTable_Destroy(&warps);
+// Loads a level that always looks the same
+static bool LevelMap__LoadPlace(LevelMap *map, int level_id, const DataTable *levels, const DataTable *types,
+                                const DataTable *presets, const Palette *palette, uint32_t seed) {
+    const int level = DataTable_FindRow(levels, "Id", level_id);
+    const int row   = DataTable_FindRow(presets, "LevelId", level_id);
+    map->cave       = true;
+    LevelMap__LoadWays(map, levels, level);
+    DS1 *layout = LevelMap__LoadLayout(presets, row, 1);
+    if (layout == NULL ||
+        !LevelMap__LoadTileSets(&map->town_tiles, types, DataTable_GetInt(levels, level, "LevelType"), ALL_TILE_SETS)) {
+        LOG_ERROR("Level %d cannot be loaded", level_id);
+        DS1_Destroy(&layout);
+        return false;
+    }
+    map->level_id  = level_id;
+    map->act       = 1;
+    map->town_name = strdup(DataTable_GetString(levels, level, "LevelName"));
+    map->width     = layout->width;
+    map->height    = layout->height;
+    FAIL_IF_NULL(map->town_name);
+    LevelMap__AllocateCells(map);
+    const TileSource source = {&map->town_tiles, (uint32_t)DataTable_GetInt(presets, row, "Dt1Mask"), palette};
+    LevelMap__PlaceLayout(map, &source, layout, 0, 0, map->width, map->height, seed);
+    DS1_Destroy(&layout);
+    LevelMap__FillRock(map);
+    map->start = map->warp_count > 0
+                     ? map->warps[0].cell
+                     : (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
+    return true;
 }
 
 LevelMap *LevelMap_Create(const char *palette_name, int level_id, uint32_t seed) {
@@ -744,14 +829,15 @@ LevelMap *LevelMap_Create(const char *palette_name, int level_id, uint32_t seed)
     bool           loaded;
     if (level_id == LEVEL_ID_BLOOD_MOOR) {
         loaded = LevelMap__LoadAct1(result, levels, types, presets, palette, seed);
-    } else if (level_id == LEVEL_ID_DEN_OF_EVIL || level_id == LEVEL_ID_CAVE) {
+    } else if (DataTable_FindRow(presets, "LevelId", level_id) != DATA_TABLE_NOT_FOUND) {
+        loaded = LevelMap__LoadPlace(result, level_id, levels, types, presets, palette, seed);
+    } else if (level_id >= LEVEL_ID_DEN_OF_EVIL && level_id <= LEVEL_ID_PIT_1) {
         loaded = LevelMap__LoadCave(result, level_id, levels, types, presets, palette, seed);
     } else {
         loaded = LevelMap__LoadWilderness(result, level_id, levels, types, presets, palette, seed);
     }
     if (loaded) {
         LOG_INFO("Level loaded: %s, %dx%d tiles", result->town_name, result->width, result->height);
-        LevelMap__LoadWarp(result);
         if (result->missing > 0) {
             LOG_WARN("%d tiles of the map were not found", result->missing);
         }
@@ -796,20 +882,32 @@ const char *LevelMap_GetName(const LevelMap *map, int level_id) {
     return level_id != LEVEL_ID_BLOOD_MOOR ? map->town_name : map->wilderness_name;
 }
 
-PathPoint LevelMap_GetWarp(const LevelMap *map) { return map->warp; }
+int LevelMap_GetWarpCount(const LevelMap *map) { return map->warp_count; }
 
-SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map) {
-    SDL_Rect result = map->warp_bounds;
-    if (map->warp.x < 0) {
-        return (SDL_Rect){0, 0, 0, 0};
-    }
-    double x;
-    double y;
-    LevelMap_SubtileToWorld(map->warp.x + 0.5, map->warp.y + 0.5, &x, &y);
+PathPoint LevelMap_GetWarp(const LevelMap *map, int warp) { return map->warps[warp].cell; }
+
+int LevelMap_GetWarpLevel(const LevelMap *map, int warp) { return map->warps[warp].way->level; }
+
+SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map, int warp) {
+    SDL_Rect result = map->warps[warp].way->bounds;
+    double   x;
+    double   y;
+    LevelMap_SubtileToWorld(map->warps[warp].cell.x + 0.5, map->warps[warp].cell.y + 0.5, &x, &y);
     result.x += (int)floor(x);
     result.y += (int)floor(y);
     return result;
 }
+
+int LevelMap_FindWarp(const LevelMap *map, int level_id) {
+    for (int i = 0; i < map->warp_count; i++) {
+        if (map->warps[i].way->level == level_id) {
+            return i;
+        }
+    }
+    return NO_WARP;
+}
+
+bool LevelMap_IsCave(const LevelMap *map) { return map->cave; }
 
 int LevelMap_GetPassAt(const LevelMap *map, double x, double y) {
     for (int i = 0; i < map->pass_count; i++) {
