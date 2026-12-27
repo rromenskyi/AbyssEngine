@@ -14,6 +14,8 @@ target_sources(${PROJECT_NAME}
         HeroSave.c HeroSave.h
         HeroTable.c HeroTable.h
         Inventory.c Inventory.h
+        ItemMagic.c ItemMagic.h
+        ItemProperties.c ItemProperties.h
         ItemTable.c ItemTable.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h

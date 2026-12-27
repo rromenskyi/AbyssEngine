@@ -5,6 +5,7 @@
 #include "../common/HeroLook.h"
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
+#include <SDL2/SDL.h>
 #include <stdint.h>
 
 // The control panel at the bottom of the screen, the inventory, the stash and the shops. Takes care of the items, the
@@ -50,11 +51,19 @@ void     GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest); // Saves it
 void     GamePanels_SetMonstersLeft(GamePanels *panels, int count);  // In the Den of Evil, for the list of quests
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
-bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity); // Returns false if there is no room
+bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found); // Returns false without room
 int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of it the hero could take
 
 // Takes the item out of the hand. Returns NULL if there is none.
-const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity);
+const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item);
+SDL_Color       GamePanels_GetColor(const HeroItem *item); // For its name
+
+// What magic items do. The first one returns the sum of everything that is worn.
+int  GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
+int  GamePanels_ReduceBlow(const GamePanels *panels, int damage); // Returns what is left
+int  GamePanels_ReduceFire(const GamePanels *panels, int damage);
+void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit); // Fire, cold and lightning of the weapon
+void GamePanels_Steal(GamePanels *panels, double damage);          // Life and mana, after a blow
 
 // The skills of the hero, by index or NO_SKILL for the normal attack
 const Skills *GamePanels_GetSkills(const GamePanels *panels);

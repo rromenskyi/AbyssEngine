@@ -44,12 +44,12 @@ static int HeroTable__GetGain(const DataTable *stats, int row, const char *colum
     return count * DataTable_GetInt(stats, row, column) / 4;
 }
 
-HeroStats HeroTable_GetStats(const HeroTable *table, const HeroSave *hero) {
+HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int level,
+                             const int added[HERO_ATTRIBUTE_COUNT]) {
     static const char *const columns[HERO_ATTRIBUTE_COUNT] = {"str", "dex", "vit", "int"};
     const DataTable         *stats                         = table->stats;
-    const int                row    = DataTable_FindRowByText(stats, "class", HeroClass_GetName(hero->hero_class));
-    const int                levels = hero->level - 1;
-    const int               *added  = hero->attributes;
+    const int                row    = DataTable_FindRowByText(stats, "class", HeroClass_GetName(hero_class));
+    const int                levels = level - 1;
     HeroStats                result = {.attack_bonus = DataTable_GetInt(stats, row, "ToHitFactor")};
     for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
         result.attributes[i] = DataTable_GetInt(stats, row, columns[i]) + added[i];

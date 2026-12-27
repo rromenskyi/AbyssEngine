@@ -71,7 +71,7 @@ typedef struct GroundImage {
 typedef struct GroundItem {
     const ItemKind *kind;
     Sprite         *sprite;
-    int             quantity;
+    HeroItem        item; // Its quantity and magic
     PathPoint       cell;
     uint32_t        age; // Milliseconds since it was dropped
 } GroundItem;
@@ -180,7 +180,7 @@ static PathPoint Loot__FindPlace(const Loot *loot, PathPoint center) {
     return result;
 }
 
-void Loot_Drop(Loot *loot, const ItemKind *kind, int quantity, double x, double y) {
+void Loot_Drop(Loot *loot, const ItemKind *kind, const HeroItem *dropped, double x, double y) {
     if (loot->count == loot->capacity) {
         loot->capacity    = loot->capacity == 0 ? 32 : loot->capacity * 2;
         GroundItem *items = realloc(loot->items, loot->capacity * sizeof(GroundItem));
@@ -188,15 +188,15 @@ void Loot_Drop(Loot *loot, const ItemKind *kind, int quantity, double x, double 
         loot->items = items;
     }
     const PathPoint  center    = {(int)floor(x), (int)floor(y)};
-    const GroundItem item      = {.kind     = kind,
-                                  .sprite   = Loot__GetImage(loot, kind->ground_image),
-                                  .quantity = quantity,
-                                  .cell     = Loot__FindPlace(loot, center)};
+    const GroundItem item      = {.kind   = kind,
+                                  .sprite = Loot__GetImage(loot, kind->ground_image),
+                                  .item   = *dropped,
+                                  .cell   = Loot__FindPlace(loot, center)};
     loot->items[loot->count++] = item;
     Loot__PlaySound(loot, FALLING_SOUND);
 }
 
-void Loot_SetQuantity(Loot *loot, int index, int quantity) { loot->items[index].quantity = quantity; }
+void Loot_SetQuantity(Loot *loot, int index, int quantity) { loot->items[index].item.quantity = quantity; }
 
 void Loot_Remove(Loot *loot, int index) {
     loot->count--;
@@ -212,7 +212,7 @@ static uint32_t Loot__GetFrame(const GroundItem *item) {
     const uint32_t   sizes    = strcmp(item->kind->code, "gld") == 0 ? SDL_max(count / GOLD_FRAMES, 1U) : 1;
     const uint32_t   frames   = count / sizes;
     uint32_t         size     = 0;
-    while (size + 1 < sizes && size < SDL_arraysize(limits) && item->quantity >= limits[size]) {
+    while (size + 1 < sizes && size < SDL_arraysize(limits) && item->item.quantity >= limits[size]) {
         size++;
     }
     return (size * frames) + SDL_min(item->age / FRAME_TIME, frames - 1);
@@ -272,6 +272,6 @@ int Loot_FindAt(const Loot *loot, int world_x, int world_y) {
 
 const ItemKind *Loot_GetKind(const Loot *loot, int index) { return loot->items[index].kind; }
 
-int Loot_GetQuantity(const Loot *loot, int index) { return loot->items[index].quantity; }
+const HeroItem *Loot_GetItem(const Loot *loot, int index) { return &loot->items[index].item; }
 
 PathPoint Loot_GetCell(const Loot *loot, int index) { return loot->items[index].cell; }

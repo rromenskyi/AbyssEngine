@@ -3,15 +3,15 @@
 #include "Combat.h"
 #include "FileManager.h"
 #include "GameText.h"
+#include "ItemMagic.h"
 #include "Logging.h"
 #include "ResourcePaths.h"
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_TYPE_DEPTH 8
-#define MAX_ITEM_SIZE  4
-#define GROUP_LEVELS   3
-#define MAX_STOCK      100
+#define MAX_ITEM_SIZE 4
+#define GROUP_LEVELS  3
+#define MAX_STOCK     100
 
 struct ItemTable {
     DataTable *types;
@@ -36,20 +36,6 @@ int ItemTable_FindSlot(const char *code) {
         }
     }
     return NO_ITEM;
-}
-
-// Item types may belong to up to two more general ones
-static bool ItemTable__IsOfType(const DataTable *types, const char *type, const char *wanted, int depth) {
-    if (type[0] == '\0' || depth > MAX_TYPE_DEPTH) {
-        return false;
-    }
-    if (strcmp(type, wanted) == 0) {
-        return true;
-    }
-    const int row = DataTable_FindRowByText(types, "Code", type);
-    return row != DATA_TABLE_NOT_FOUND &&
-           (ItemTable__IsOfType(types, DataTable_GetString(types, row, "Equiv1"), wanted, depth + 1) ||
-            ItemTable__IsOfType(types, DataTable_GetString(types, row, "Equiv2"), wanted, depth + 1));
 }
 
 static int ItemTable__GetStock(const DataTable *items, int row, const char *column) {
@@ -103,8 +89,8 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
         const int second = ItemTable_FindSlot(DataTable_GetString(types, type_row, "BodyLoc2"));
         kind->slots      = (first == NO_ITEM ? 0 : 1U << first) | (second == NO_ITEM ? 0 : 1U << second);
     }
-    kind->weapon       = ItemTable__IsOfType(types, type, "weap", 0);
-    kind->quiver       = ItemTable__IsOfType(types, type, "misl", 0);
+    kind->weapon       = ItemMagic_IsOfType(types, type, "weap");
+    kind->quiver       = ItemMagic_IsOfType(types, type, "misl");
     kind->two_handed   = DataTable_GetInt(items, row, "2handed") != 0;
     kind->beltable     = DataTable_GetInt(types, type_row, "Beltable") != 0;
     kind->prefers_belt = DataTable_GetInt(items, row, "autobelt") != 0;
@@ -209,7 +195,7 @@ const ItemKind *ItemTable_Pick(const ItemTable *table, const char *code, uint32_
     for (int i = 0; i < table->count; i++) {
         const ItemKind *kind = &table->kinds[i];
         if (kind->spawnable && kind->level <= level && kind->level > level - GROUP_LEVELS &&
-            ItemTable__IsOfType(table->types, kind->type, type, 0) && Combat_Random(random, ++found) == 0) {
+            ItemMagic_IsOfType(table->types, kind->type, type) && Combat_Random(random, ++found) == 0) {
             result = kind; // Each one ends up here with the same chance
         }
     }

@@ -57,6 +57,20 @@ int main(void) {
         assert(Treasure_RollGold(0, 1, &random) == 1);
         assert(Treasure_RollGold(20, 256, &random) > gold);
     }
+
+    // Better monsters and magic find help
+    int counts[3][ITEM_QUALITY_COUNT] = {{0}};
+    for (int i = 0; i < 30000; i++) {
+        counts[0][Treasure_RollQuality(1, 0, &random)]++;
+        counts[1][Treasure_RollQuality(40, 0, &random)]++;
+        counts[2][Treasure_RollQuality(1, 100, &random)]++;
+    }
+    assert(counts[0][ITEM_QUALITY_NORMAL] > 20000 && counts[0][ITEM_QUALITY_RARE] > 200);
+    assert(counts[0][ITEM_QUALITY_MAGIC] > counts[0][ITEM_QUALITY_RARE] * 5);
+    for (int i = 1; i < 3; i++) {
+        assert(counts[i][ITEM_QUALITY_MAGIC] > counts[0][ITEM_QUALITY_MAGIC] * 3 / 2);
+        assert(counts[i][ITEM_QUALITY_RARE] > counts[0][ITEM_QUALITY_RARE] * 3 / 2);
+    }
     DataTable_Destroy(&table);
     return 0;
 }

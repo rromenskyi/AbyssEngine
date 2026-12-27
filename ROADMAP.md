@@ -48,8 +48,8 @@ Levels start to matter, and classes start to play differently.
 
 ## M3: Items worth finding
 
-- [ ] Magic and rare items with random properties that count in combat
-- [ ] Identifying items
+- [x] Magic and rare items with random properties that count in combat
+- [x] Identifying items
 - [ ] Set and unique items
 - [ ] Sockets, gems and runes
 - [ ] Durability, repairs and gambling

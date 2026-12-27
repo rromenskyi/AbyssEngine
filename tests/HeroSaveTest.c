@@ -58,13 +58,13 @@ int main(void) {
 
     // Items survive a round trip
     assert(!heroes[0].has_items);
-    HeroSave hero   = heroes[0];
-    hero.has_items  = true;
-    hero.level      = 2;
-    hero.experience = 3837739017;
-    hero.gold       = 1234;
-    hero.item_count = 2;
-    hero.den_quest = DEN_QUEST_CLEARED;
+    HeroSave hero     = heroes[0];
+    hero.has_items    = true;
+    hero.level        = 2;
+    hero.experience   = 3837739017;
+    hero.gold         = 1234;
+    hero.item_count   = 2;
+    hero.den_quest    = DEN_QUEST_CLEARED;
     hero.skill_points = 3;
     hero.skill_count  = 2;
     hero.skills[0]    = (HeroSkill){225, 4};
@@ -72,8 +72,8 @@ int main(void) {
     hero.left_skill   = 225;
     hero.right_skill  = 229;
     hero.hotkeys[7]   = 225;
-    hero.items[0]   = (HeroItem){"jav", ITEM_PLACE_EQUIPMENT, 3, 0, 60};
-    hero.items[1]   = (HeroItem){"hp1", ITEM_PLACE_STASH, 5, 7, 0};
+    hero.items[0]     = (HeroItem){.code = "jav", .place = ITEM_PLACE_EQUIPMENT, .x = 3, .quantity = 60};
+    hero.items[1]     = (HeroItem){.code = "hp1", .place = ITEM_PLACE_STASH, .x = 5, .y = 7};
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
     free(heroes);
     heroes = HeroSave_List(&count);
@@ -115,8 +115,7 @@ int main(void) {
     heroes = HeroSave_List(&count);
     assert(count == 1 && heroes[0].skill_points == 5);
     free(heroes);
-    write_file(TEST_DIRECTORY "/bob.hero",
-               "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskillpoints=1\nskills=0\n");
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=5\nskillpoints=1\nskills=0\n");
     heroes = HeroSave_List(&count);
     assert(count == 1 && heroes[0].skill_points == 1);
     free(heroes);
@@ -144,6 +143,32 @@ int main(void) {
     assert(heroes[0].attributes[HERO_ATTRIBUTE_VITALITY] == 13 && heroes[0].attributes[HERO_ATTRIBUTE_ENERGY] == 0);
     free(heroes);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=4\nattributes=1 2 -3 4 5\n");
+    assert(count_heroes() == 0);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
+
+    // Magic items
+    HeroSave rich   = changed;
+    rich.has_items  = true;
+    rich.item_count = 2;
+    rich.items[0]   = (HeroItem){
+        .code           = "cap",
+        .place          = ITEM_PLACE_BACKPACK,
+        .quality        = ITEM_QUALITY_RARE,
+        .unidentified   = true,
+        .title          = "Beast Horn",
+        .property_count = 2,
+        .properties     = {{ITEM_STAT_DEFENSE_PERCENT, 25}, {ITEM_STAT_LIFE, -3}}
+    };
+    rich.items[1] = (HeroItem){.code = "hp1", .place = ITEM_PLACE_BELT};
+    assert(HeroSave_Save(&rich) == HERO_SAVE_OK);
+    heroes = HeroSave_List(&count);
+    assert(count == 1 && heroes[0].item_count == 2 && heroes[0].items[0].unidentified);
+    assert(heroes[0].items[0].quality == ITEM_QUALITY_RARE && strcmp(heroes[0].items[0].title, "Beast Horn") == 0);
+    assert(heroes[0].items[0].property_count == 2 &&
+           heroes[0].items[0].properties[0].stat == ITEM_STAT_DEFENSE_PERCENT);
+    assert(heroes[0].items[0].properties[1].value == -3 && heroes[0].items[1].quality == ITEM_QUALITY_NORMAL);
+    free(heroes);
+    write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nproperty=str 5\n");
     assert(count_heroes() == 0);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\n");
 

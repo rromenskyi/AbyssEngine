@@ -4,7 +4,7 @@ target_compile_definitions(ring_buffer_test PRIVATE NO_LOGGING)
 
 add_test(NAME ring_buffer_test COMMAND $<TARGET_FILE:ring_buffer_test>)
 
-add_executable(hero_save_test ./HeroSaveTest.c ../src/common/HeroSave.c)
+add_executable(hero_save_test ./HeroSaveTest.c ../src/common/HeroSave.c ../src/common/ItemProperties.c)
 target_compile_definitions(hero_save_test PRIVATE NO_LOGGING)
 
 add_test(NAME hero_save_test COMMAND $<TARGET_FILE:hero_save_test>)
@@ -72,6 +72,11 @@ add_test(NAME treasure_test COMMAND $<TARGET_FILE:treasure_test>)
 add_executable(auto_map_test ./AutoMapTest.c ../src/common/AutoMap.c ../src/types/DataTable.c)
 
 add_test(NAME auto_map_test COMMAND $<TARGET_FILE:auto_map_test>)
+
+add_executable(item_magic_test ./ItemMagicTest.c ../src/common/ItemMagic.c ../src/common/ItemProperties.c
+        ../src/common/Combat.c ../src/types/DataTable.c)
+
+add_test(NAME item_magic_test COMMAND $<TARGET_FILE:item_magic_test>)
 
 add_executable(chests_test ./ChestsTest.c ../src/common/Chests.c ../src/common/Combat.c ../src/common/PathFinder.c
         ../src/types/DataTable.c)

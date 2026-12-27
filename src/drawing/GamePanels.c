@@ -60,6 +60,10 @@
 #define EXPERIENCE_HEIGHT       3
 #define CHOICE_Y                498 // Of the row of skills to choose from
 #define CHOICE_COLUMNS          10
+#define HINT_LINES              20
+#define LINE_HEIGHT             16
+#define RESISTANCE_MAX          75
+#define TICKS_PER_SECOND        25
 #define PERCENT(value, percent) ((value) * (100 + (percent)) / 100)
 #define GOLD_X                  484
 #define GOLD_Y                  451
@@ -227,8 +231,10 @@ struct GamePanels {
     bool             skill_key_was_down;
     bool             hotkeys_were_down[HERO_HOTKEY_COUNT];
     Sprite          *class_icons;
-    enum PanelButton choosing; // The button of the skill that is being chosen, or BUTTON_NONE
-    int              guard;    // Percent of defense during an attack
+    enum PanelButton choosing;   // The button of the skill that is being chosen, or BUTTON_NONE
+    int              guard;      // Percent of defense during an attack
+    int              identifier; // The scroll or book that waits for an item, or NO_ITEM
+    Label           *lines[HINT_LINES];
 };
 
 static Sprite *GamePanels__CreateSprite(const char *path, const char *palette_name) {
@@ -283,8 +289,47 @@ static const ItemKind *GamePanels__GetWeapon(const GamePanels *panels) {
     return NULL;
 }
 
+static int GamePanels__GetProperty(const HeroItem *item, ItemStat stat) {
+    for (int i = 0; !item->unidentified && i < item->property_count; i++) {
+        if (item->properties[i].stat == stat) {
+            return item->properties[i].value;
+        }
+    }
+    return 0;
+}
+
+int GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat) {
+    int result = 0;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        const HeroItem *item  = &panels->inventory.items[i].saved;
+        result               += item->place == ITEM_PLACE_EQUIPMENT ? GamePanels__GetProperty(item, stat) : 0;
+    }
+    return result;
+}
+
 SkillBonuses GamePanels_GetBonuses(const GamePanels *panels) {
-    return Skills_GetBonuses(&panels->skills, GamePanels__GetWeapon(panels));
+    SkillBonuses result   = Skills_GetBonuses(&panels->skills, GamePanels__GetWeapon(panels));
+    result.attack        += GamePanels_GetItemStat(panels, ITEM_STAT_ATTACK_PERCENT);
+    result.attack_speed  += GamePanels_GetItemStat(panels, ITEM_STAT_ATTACK_SPEED);
+    result.walk_speed    += GamePanels_GetItemStat(panels, ITEM_STAT_WALK_SPEED);
+    result.mana_recovery += GamePanels_GetItemStat(panels, ITEM_STAT_MANA_RECOVERY);
+    // The table counts in parts of 256 for each tick
+    result.life_recovery += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_RECOVERY) * TICKS_PER_SECOND / 256.0;
+    return result;
+}
+
+// Has to be called after everything that changes the hero or the items that are worn
+static void GamePanels__UpdateStats(GamePanels *panels) {
+    static const ItemStat stats[HERO_ATTRIBUTE_COUNT] = {ITEM_STAT_STRENGTH, ITEM_STAT_DEXTERITY, ITEM_STAT_VITALITY,
+                                                         ITEM_STAT_ENERGY};
+    int                   added[HERO_ATTRIBUTE_COUNT];
+    for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
+        added[i] = panels->hero.attributes[i] + GamePanels_GetItemStat(panels, stats[i]);
+    }
+    panels->stats          = HeroTable_GetStats(panels->hero_table, panels->hero.hero_class, panels->hero.level, added);
+    panels->stats.life    += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE);
+    panels->stats.mana    += GamePanels_GetItemStat(panels, ITEM_STAT_MANA);
+    panels->stats.stamina += GamePanels_GetItemStat(panels, ITEM_STAT_STAMINA);
 }
 
 int GamePanels_GetMaxLife(const GamePanels *panels) {
@@ -334,6 +379,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->palette_name   = palette_name;
     result->armed          = BUTTON_NONE;
     result->choosing       = BUTTON_NONE;
+    result->identifier     = NO_ITEM;
     result->right_was_down = true;
     result->random         = (uint32_t)time(NULL);
     result->mouse_was_down = true;
@@ -363,6 +409,10 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     for (int i = 0; i < 2; i++) {
         result->hint_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     }
+    for (int i = 0; i < HINT_LINES; i++) {
+        result->lines[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+        Label_SetAlignment(result->lines[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
+    }
     for (int i = 0; i < SHOP_TAB_COUNT; i++) {
         result->tab_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
         Label_SetAlignment(result->tab_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
@@ -373,7 +423,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
 
     result->hero_table = HeroTable_Create();
     result->item_table = ItemTable_Create();
-    result->stats      = HeroTable_GetStats(result->hero_table, hero);
+    result->stats      = HeroTable_GetStats(result->hero_table, hero->hero_class, hero->level, hero->attributes);
     result->life       = result->stats.life;
 
     {
@@ -393,7 +443,6 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         result->class_icons = GamePanels__CreateSprite(path, palette_name);
         result->skill_panel = SkillPanel_Create(INVENTORY_X, PANEL_Y, hero->hero_class, palette_name);
     }
-    result->mana = result->stats.mana;
     GamePanels__LoadLayout(result);
     if (hero->has_items) {
         GamePanels__LoadItems(result);
@@ -402,6 +451,9 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         result->changed = true;
         GamePanels__Save(result);
     }
+    GamePanels__UpdateStats(result);
+    result->life = GamePanels_GetMaxLife(result);
+    result->mana = GamePanels__GetMaxMana(result);
     return result;
 }
 
@@ -442,6 +494,9 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->message_label);
     QuestPanel_Destroy(&old->quests);
     SkillPanel_Destroy(&old->skill_panel);
+    for (int i = 0; i < HINT_LINES; i++) {
+        Label_Destroy(&old->lines[i]);
+    }
     CharacterPanel_Destroy(&old->character_panel);
     Sprite_Destroy(&old->weapon_tabs);
     Sprite_Destroy(&old->point_buttons);
@@ -606,7 +661,7 @@ static void GamePanels__AddAttribute(GamePanels *panels, HeroAttribute attribute
     const HeroStats old = panels->stats;
     hero->attributes[attribute]++;
     hero->attribute_points--;
-    panels->stats    = HeroTable_GetStats(panels->hero_table, hero);
+    GamePanels__UpdateStats(panels);
     panels->life    += panels->stats.life - old.life;
     panels->mana    += panels->stats.mana - old.mana;
     panels->changed  = true;
@@ -672,13 +727,13 @@ void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->r
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
 Fighter GamePanels_GetFighter(const GamePanels *panels) {
-    const HeroStats *stats = &panels->stats;
-    Fighter result = {.level         = panels->hero.level,
-                      .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
-                      .defense       = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4,
-                      .min_damage    = 1, // With bare hands
-                      .max_damage    = 2};
-    bool    armed  = false;
+    const HeroStats *stats  = &panels->stats;
+    Fighter          result = {.level = panels->hero.level,
+                               .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
+                               .defense    = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4,
+                               .min_damage = 1, // With bare hands
+                               .max_damage = 2};
+    bool             armed  = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
@@ -688,21 +743,28 @@ Fighter GamePanels_GetFighter(const GamePanels *panels) {
         if (item->saved.place != ITEM_PLACE_EQUIPMENT) {
             continue;
         }
-        result.defense += item->kind->defense;
+        result.defense +=
+            (item->kind->defense * (100 + GamePanels__GetProperty(&item->saved, ITEM_STAT_DEFENSE_PERCENT)) / 100) +
+            GamePanels__GetProperty(&item->saved, ITEM_STAT_DEFENSE);
         // A bow without arrows is no better than bare hands
         if (item->kind->weapon && (item->kind->ammunition[0] == '\0' || armed)) {
             // TODO: Thrown weapons should hit from a distance
             const int percent = 100 + (stats->attributes[HERO_ATTRIBUTE_STRENGTH] * item->kind->strength_bonus / 100) +
-                                (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * item->kind->dexterity_bonus / 100);
+                                (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * item->kind->dexterity_bonus / 100) +
+                                GamePanels__GetProperty(&item->saved, ITEM_STAT_DAMAGE_PERCENT);
             result.min_damage = item->kind->min_damage * percent / 100;
             result.max_damage = item->kind->max_damage * percent / 100;
         }
     }
-    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
-    result.attack_rating       = PERCENT(result.attack_rating, bonuses.attack);
-    result.defense             = SDL_max(PERCENT(result.defense, bonuses.defense + panels->guard), 0);
-    result.min_damage          = PERCENT(result.min_damage, bonuses.damage);
-    result.max_damage          = PERCENT(result.max_damage, bonuses.damage);
+    result.attack_rating       += GamePanels_GetItemStat(panels, ITEM_STAT_ATTACK);
+    result.min_damage          += GamePanels_GetItemStat(panels, ITEM_STAT_MIN_DAMAGE);
+    result.max_damage          += GamePanels_GetItemStat(panels, ITEM_STAT_MAX_DAMAGE);
+    result.max_damage           = SDL_max(result.max_damage, result.min_damage);
+    const SkillBonuses bonuses  = GamePanels_GetBonuses(panels);
+    result.attack_rating        = PERCENT(result.attack_rating, bonuses.attack);
+    result.defense              = SDL_max(PERCENT(result.defense, bonuses.defense + panels->guard), 0);
+    result.min_damage           = PERCENT(result.min_damage, bonuses.damage);
+    result.max_damage           = PERCENT(result.max_damage, bonuses.damage);
     return result;
 }
 
@@ -768,6 +830,41 @@ bool GamePanels_TakePortal(GamePanels *panels) {
     return result;
 }
 
+static int GamePanels__GetResistance(const GamePanels *panels, ItemStat stat) {
+    return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES),
+                   RESISTANCE_MAX);
+}
+
+int GamePanels_ReduceBlow(const GamePanels *panels, int damage) {
+    return SDL_max(damage - GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_REDUCTION), 0);
+}
+
+int GamePanels_ReduceFire(const GamePanels *panels, int damage) {
+    const int rest = SDL_max(damage - GamePanels_GetItemStat(panels, ITEM_STAT_MAGIC_REDUCTION), 0);
+    return (rest * (100 - GamePanels__GetResistance(panels, ITEM_STAT_FIRE_RESISTANCE)) + 99) / 100;
+}
+
+void GamePanels_AddItemDamage(const GamePanels *panels, Hit *hit) {
+    static const int stats[][3] = {
+        {ELEMENT_FIRE,      ITEM_STAT_MIN_FIRE,      ITEM_STAT_MAX_FIRE     },
+        {ELEMENT_COLD,      ITEM_STAT_MIN_COLD,      ITEM_STAT_MAX_COLD     },
+        {ELEMENT_LIGHTNING, ITEM_STAT_MIN_LIGHTNING, ITEM_STAT_MAX_LIGHTNING}
+    };
+    for (size_t i = 0; i < SDL_arraysize(stats); i++) {
+        const int min          = GamePanels_GetItemStat(panels, (ItemStat)stats[i][1]);
+        hit->min[stats[i][0]] += min;
+        hit->max[stats[i][0]] += SDL_max(GamePanels_GetItemStat(panels, (ItemStat)stats[i][2]), min);
+    }
+    hit->chill = SDL_max(hit->chill, GamePanels_GetItemStat(panels, ITEM_STAT_COLD_TIME) * 1000 / TICKS_PER_SECOND);
+}
+
+void GamePanels_Steal(GamePanels *panels, double damage) {
+    const double life = damage * GamePanels_GetItemStat(panels, ITEM_STAT_LIFE_STEAL) / 100;
+    const double mana = damage * GamePanels_GetItemStat(panels, ITEM_STAT_MANA_STEAL) / 100;
+    panels->life      = SDL_min(panels->life + life, GamePanels_GetMaxLife(panels));
+    panels->mana      = SDL_min(panels->mana + mana, GamePanels__GetMaxMana(panels));
+}
+
 bool GamePanels_TakeMap(GamePanels *panels) {
     const bool result = panels->map_used;
     panels->map_used  = false;
@@ -795,14 +892,16 @@ void GamePanels_Revive(GamePanels *panels) {
 void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level) {
     HeroSave *hero    = &panels->hero;
     hero->experience += Combat_ScaleExperience(experience, hero->level, monster_level);
-    panels->changed   = true;
-    const int old     = hero->level;
+    panels->mana =
+        SDL_min(panels->mana + GamePanels_GetItemStat(panels, ITEM_STAT_MANA_PER_KILL), GamePanels__GetMaxMana(panels));
+    panels->changed = true;
+    const int old   = hero->level;
     while (hero->experience >= HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level)) {
         hero->level++;
     }
     if (hero->level != old) {
         char text[64];
-        panels->stats = HeroTable_GetStats(panels->hero_table, hero);
+        GamePanels__UpdateStats(panels);
         GamePanels_Revive(panels);
         hero->skill_points = SDL_min(hero->skill_points + hero->level - old, HERO_SKILL_POINT_MAX);
         hero->attribute_points =
@@ -815,8 +914,8 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels) { return panels->item_table; }
 
-bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, int quantity) {
-    HeroItem item = {.quantity = quantity};
+bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found) {
+    HeroItem item = *found;
     snprintf(item.code, sizeof(item.code), "%s", kind->code);
     // Unknown items need room in the file, too
     if (panels->inventory.count + panels->unknown_count >= HERO_ITEMS_MAX ||
@@ -839,16 +938,24 @@ int GamePanels_AddGold(GamePanels *panels, int amount) {
     return taken;
 }
 
-const ItemKind *GamePanels_TakeHeld(GamePanels *panels, int *quantity) {
+const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item) {
     const int held = Inventory_FindHeld(&panels->inventory);
     if (held == NO_ITEM) {
         return NULL;
     }
     const ItemKind *result = panels->inventory.items[held].kind;
-    *quantity              = panels->inventory.items[held].saved.quantity;
+    *item                  = panels->inventory.items[held].saved;
     Inventory_Remove(&panels->inventory, held);
     panels->changed = true;
     return result;
+}
+
+// Our own choice. Traders do not pay for what they cannot see.
+static int GamePanels__GetOffer(const GamePanels *panels, const InventoryItem *item) {
+    static const int factors[ITEM_QUALITY_COUNT] = {1, 3, 6};
+    const Shop      *shop                        = &panels->shops[panels->trader];
+    const int        factor                      = item->saved.unidentified ? 1 : factors[item->saved.quality];
+    return SDL_min(Shop_GetOffer(shop, item->kind, item->saved.quantity) * factor, shop->rates.max_buy);
 }
 
 // Returns the index of the ware at a position on the screen or NO_WARE
@@ -868,7 +975,7 @@ static void GamePanels__Buy(GamePanels *panels, int index) {
         GamePanels__ShowMessage(panels, "You do not have enough gold");
         return;
     }
-    if (GamePanels_PickUp(panels, ware.kind, ware.quantity)) {
+    if (GamePanels_PickUp(panels, ware.kind, &(HeroItem){.quantity = ware.quantity})) {
         panels->hero.gold -= price;
         Shop_Remove(shop, index);
     }
@@ -880,7 +987,7 @@ static void GamePanels__Sell(GamePanels *panels, int index) {
     }
     Shop               *shop  = &panels->shops[panels->trader];
     const InventoryItem item  = panels->inventory.items[index];
-    const int           offer = Shop_GetOffer(shop, item.kind, item.saved.quantity);
+    const int           offer = GamePanels__GetOffer(panels, &item);
     if (offer > (panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold) {
         GamePanels__ShowMessage(panels, "You cannot carry more gold");
         return;
@@ -891,8 +998,10 @@ static void GamePanels__Sell(GamePanels *panels, int index) {
     panels->hero.gold += offer;
     panels->changed    = true;
     Inventory_Remove(&panels->inventory, index);
-    // It can be bought back, unless the trader has no room for it
-    Shop_Add(shop, item.kind, item.saved.quantity, false);
+    // It can be bought back, unless the trader has no room for it. Shops cannot hold magic items yet.
+    if (item.saved.quality == ITEM_QUALITY_NORMAL) {
+        Shop_Add(shop, item.kind, item.saved.quantity, false);
+    }
 }
 
 // Returns false if the mouse is not over the shop
@@ -919,7 +1028,18 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
     return true;
 }
 
+static bool GamePanels__IsKnown(GamePanels *panels, int index) {
+    if (panels->inventory.items[index].saved.unidentified) {
+        GamePanels__ShowMessage(panels, "Identify it with a scroll first");
+        return false;
+    }
+    return true;
+}
+
 static void GamePanels__Equip(GamePanels *panels, int index) {
+    if (!GamePanels__IsKnown(panels, index)) {
+        return;
+    }
     const ItemKind *kind     = panels->inventory.items[index].kind;
     const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
     if (kind->quiver && launcher != NULL && strcmp(kind->type, launcher->ammunition) != 0) {
@@ -956,7 +1076,7 @@ static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
 }
 
 // Returns why an item is of no use now, or NULL
-// TODO: Stamina, poison and cold do not exist yet, and all items are identified
+// TODO: Stamina, poison and cold do not exist yet
 static const char *GamePanels__GetObstacle(const ItemKind *kind) {
     static const struct {
         const char *type;
@@ -972,8 +1092,46 @@ static const char *GamePanels__GetObstacle(const ItemKind *kind) {
             return obstacles[i].text;
         }
     }
-    const bool identifies = strcmp(kind->code, "isc") == 0 || strcmp(kind->code, "ibk") == 0;
-    return identifies ? "There is nothing to identify" : NULL;
+    return NULL;
+}
+
+static bool GamePanels__IsIdentifier(const ItemKind *kind) {
+    return strcmp(kind->code, "isc") == 0 || strcmp(kind->code, "ibk") == 0;
+}
+
+// The next click chooses the item
+static void GamePanels__StartIdentifying(GamePanels *panels, int index) {
+    const InventoryItem *identifier = &panels->inventory.items[index];
+    bool                 useful     = false;
+    for (int i = 0; i < panels->inventory.count; i++) {
+        useful |= panels->inventory.items[i].saved.unidentified;
+    }
+    if (!useful) {
+        GamePanels__ShowMessage(panels, "There is nothing to identify");
+    } else if (strcmp(identifier->kind->code, "ibk") == 0 && identifier->saved.quantity <= 0) {
+        GamePanels__ShowMessage(panels, "The book is empty");
+    } else {
+        panels->identifier = index;
+        panels->right      = RIGHT_INVENTORY;
+        GamePanels__ShowMessage(panels, "Click the item to identify");
+    }
+}
+
+static void GamePanels__Identify(GamePanels *panels, int index) {
+    const int identifier = panels->identifier;
+    panels->identifier   = NO_ITEM;
+    if (index == NO_ITEM || !panels->inventory.items[index].saved.unidentified) {
+        GamePanels__ShowMessage(panels, "There is nothing to identify");
+        return;
+    }
+    panels->inventory.items[index].saved.unidentified = false;
+    GamePanels__ShowMessage(panels, panels->inventory.items[index].saved.title);
+    if (strcmp(panels->inventory.items[identifier].kind->code, "ibk") == 0) {
+        panels->inventory.items[identifier].saved.quantity--;
+    } else {
+        Inventory_Remove(&panels->inventory, identifier);
+    }
+    panels->changed = true;
 }
 
 static void GamePanels__UseItem(GamePanels *panels, int index) {
@@ -1007,6 +1165,10 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
     }
     if (strcmp(kind->code, "tsc") == 0 || strcmp(kind->code, "tbk") == 0) {
         GamePanels__OpenPortal(panels, index, strcmp(kind->code, "tbk") == 0);
+        return;
+    }
+    if (GamePanels__IsIdentifier(kind)) {
+        GamePanels__StartIdentifying(panels, index);
         return;
     }
     const char *obstacle = GamePanels__GetObstacle(kind);
@@ -1103,14 +1265,17 @@ static SDL_Rect GamePanels__GetArea(const GamePanels *panels, const ItemSpot *sp
 }
 
 static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
-    ItemSpot spot;
-    if (!GamePanels__FindSpot(panels, x, y, &spot)) {
+    ItemSpot   spot;
+    const bool found = GamePanels__FindSpot(panels, x, y, &spot);
+    const int  index = found ? Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y) : NO_ITEM;
+    const int  held  = Inventory_FindHeld(&panels->inventory);
+    if (panels->identifier != NO_ITEM) {
+        GamePanels__Identify(panels, index);
+    } else if (!found) {
         return;
-    }
-    if (Inventory_FindHeld(&panels->inventory) == NO_ITEM) {
-        const int index  = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
+    } else if (held == NO_ITEM) {
         panels->changed |= Inventory_PickUp(&panels->inventory, index);
-    } else {
+    } else if (spot.place != ITEM_PLACE_EQUIPMENT || GamePanels__IsKnown(panels, held)) {
         panels->changed |= Inventory_PutDown(&panels->inventory, spot.place, spot.x, spot.y);
     }
 }
@@ -1120,8 +1285,10 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     bool     right_down;
     ItemSpot spot;
     InputManager_GetMouseButtons(NULL, NULL, &right_down);
-    if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
-        GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
+    if (right_down && !panels->right_was_down && panels->identifier != NO_ITEM) {
+        panels->identifier = NO_ITEM; // Changed the mind
+    } else if (right_down && !panels->right_was_down && Inventory_FindHeld(&panels->inventory) == NO_ITEM &&
+               GamePanels__FindSpot(panels, x, y, &spot) && spot.place != ITEM_PLACE_EQUIPMENT) {
         const int index = Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y);
         if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
             GamePanels__Sell(panels, index);
@@ -1133,6 +1300,7 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     for (int i = 0; i < BELT_COLUMNS; i++) {
         const bool down = InputManager_IsKeyPressed((SDL_Scancode)(SDL_SCANCODE_1 + i));
         if (down && !panels->belt_was_down[i]) {
+            panels->identifier = NO_ITEM; // Items may move now
             GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, ITEM_PLACE_BELT, i, 0));
         }
         panels->belt_was_down[i] = down;
@@ -1290,6 +1458,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
     panels->message_time -= SDL_min(panels->message_time, delta);
 
+    GamePanels__UpdateStats(panels);
     Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));
     GamePanels__UpdateLife(panels, (double)delta / 1000.0);
     GamePanels__UpdateUse(panels, x, y);
@@ -1545,7 +1714,13 @@ static void GamePanels__DrawRightBorder(const GamePanels *panels) {
 static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
     const Fighter hero   = GamePanels_GetFighter(panels);
     DamageRange   result = {"Attack", hero.min_damage, hero.max_damage, hero.attack_rating};
+    Hit           plain  = {.fighter = hero};
+    GamePanels_AddItemDamage(panels, &plain);
     if (index == NO_SKILL) {
+        for (int i = 0; i < ELEMENT_COUNT; i++) {
+            result.min += plain.min[i];
+            result.max += plain.max[i];
+        }
         return result;
     }
     const SkillInfo   *info    = &panels->skills.infos[index];
@@ -1556,8 +1731,8 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
     result.max           = hit.weapon ? hit.fighter.max_damage : 0;
     result.attack_rating = hit.weapon ? hit.fighter.attack_rating : 0;
     for (int i = 0; i < ELEMENT_COUNT; i++) {
-        result.min += hit.min[i];
-        result.max += hit.max[i];
+        result.min += hit.min[i] + (hit.weapon ? plain.min[i] : 0);
+        result.max += hit.max[i] + (hit.weapon ? plain.max[i] : 0);
     }
     return result;
 }
@@ -1565,22 +1740,27 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
 static CharacterView GamePanels__GetView(const GamePanels *panels) {
     const HeroSave *hero   = &panels->hero;
     CharacterView   result = {
-        .name       = hero->name,
-        .hero_class = hero->hero_class,
-        .level      = hero->level,
-        .experience = hero->experience,
-        .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
-        .points     = hero->attribute_points,
-        .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
-                       GamePanels__GetDamage(panels, panels->skills.right)},
-        .defense    = GamePanels_GetFighter(panels).defense,
-        .stamina    = panels->stats.stamina,
-        .life       = (int)ceil(panels->life),
-        .max_life   = GamePanels_GetMaxLife(panels),
-        .mana       = (int)panels->mana,
-        .max_mana   = GamePanels__GetMaxMana(panels)
+          .name       = hero->name,
+          .hero_class = hero->hero_class,
+          .level      = hero->level,
+          .experience = hero->experience,
+          .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
+          .points     = hero->attribute_points,
+          .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
+                         GamePanels__GetDamage(panels, panels->skills.right)},
+          .defense    = GamePanels_GetFighter(panels).defense,
+          .stamina    = panels->stats.stamina,
+          .life       = (int)ceil(panels->life),
+          .max_life   = GamePanels_GetMaxLife(panels),
+          .mana       = (int)panels->mana,
+          .max_mana   = GamePanels__GetMaxMana(panels)
     };
     memcpy(result.attributes, panels->stats.attributes, sizeof(result.attributes));
+    for (int i = 0; i < 4; i++) {
+        static const ItemStat resistances[] = {ITEM_STAT_FIRE_RESISTANCE, ITEM_STAT_COLD_RESISTANCE,
+                                               ITEM_STAT_LIGHTNING_RESISTANCE, ITEM_STAT_POISON_RESISTANCE};
+        result.resistances[i]               = GamePanels__GetResistance(panels, resistances[i]);
+    }
     return result;
 }
 
@@ -1642,7 +1822,8 @@ static void GamePanels__DrawItems(GamePanels *panels) {
         }
         const SDL_Rect area = GamePanels__GetArea(panels, &spot, item->kind->width, item->kind->height);
         if (spot.place != ITEM_PLACE_BELT) {
-            GamePanels__Fill(&area, 0x20, 0x20, 0x80, 0x40);
+            const bool unknown = item->saved.unidentified;
+            GamePanels__Fill(&area, unknown ? 0xA0 : 0x20, 0x20, unknown ? 0x20 : 0x80, 0x40);
         }
         GamePanels__DrawItem(panels, item->kind, area.x + (area.w / 2), area.y + (area.h / 2));
     }
@@ -1687,6 +1868,74 @@ static void GamePanels__DrawTreeHint(GamePanels *panels, int index) {
         snprintf(second, sizeof(second), "%s", obstacle != NULL ? obstacle : SkillPanel_GetDescription(info));
     }
     GamePanels__DrawHint(panels, &area, SkillPanel_GetName(info), second);
+}
+
+SDL_Color GamePanels_GetColor(const HeroItem *item) {
+    static const SDL_Color colors[ITEM_QUALITY_COUNT] = {
+        {0xFF, 0xFF, 0xFF, 0xFF},
+        {0x78, 0x78, 0xFF, 0xFF},
+        {0xFF, 0xFF, 0x60, 0xFF}
+    };
+    return colors[item->quality];
+}
+
+static void GamePanels__AddLine(GamePanels *panels, int *count, SDL_Color color, const char *text) {
+    if (text[0] != '\0' && *count < HINT_LINES) {
+        Label *label = panels->lines[(*count)++];
+        Label_SetText(label, text);
+        Label_SetColor(label, color.r, color.g, color.b, color.a);
+    }
+}
+
+// Everything about an item, and what a click does with it
+static void GamePanels__DrawItemHint(GamePanels *panels, const SDL_Rect *area, const InventoryItem *item,
+                                     const char *help) {
+    const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
+    const SDL_Color blue  = {0x78, 0x78, 0xFF, 0xFF};
+    const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
+    const SDL_Color gray  = {0xA0, 0xA0, 0xA0, 0xFF};
+    const ItemKind *kind  = item->kind;
+    const HeroItem *saved = &item->saved;
+    const bool      known = saved->quality != ITEM_QUALITY_NORMAL && !saved->unidentified;
+    char            text[96];
+    int             count = 0;
+    GamePanels__AddLine(panels, &count, GamePanels_GetColor(saved), known ? saved->title : kind->name);
+    if (known && saved->quality == ITEM_QUALITY_RARE) {
+        GamePanels__AddLine(panels, &count, GamePanels_GetColor(saved), kind->name);
+    }
+    if (kind->weapon) {
+        const int percent = 100 + GamePanels__GetProperty(saved, ITEM_STAT_DAMAGE_PERCENT);
+        snprintf(text, sizeof(text), "Damage: %d to %d",
+                 (kind->min_damage * percent / 100) + GamePanels__GetProperty(saved, ITEM_STAT_MIN_DAMAGE),
+                 (kind->max_damage * percent / 100) + GamePanels__GetProperty(saved, ITEM_STAT_MAX_DAMAGE));
+        GamePanels__AddLine(panels, &count, white, text);
+    }
+    if (kind->defense > 0) {
+        const int percent = 100 + GamePanels__GetProperty(saved, ITEM_STAT_DEFENSE_PERCENT);
+        snprintf(text, sizeof(text), "Defense: %d",
+                 (kind->defense * percent / 100) + GamePanels__GetProperty(saved, ITEM_STAT_DEFENSE));
+        GamePanels__AddLine(panels, &count, white, text);
+    }
+    for (int i = 0; known && i < saved->property_count; i++) {
+        ItemProperty_Describe(&saved->properties[i], text, sizeof(text));
+        GamePanels__AddLine(panels, &count, blue, text);
+    }
+    GamePanels__AddLine(panels, &count, red, saved->unidentified ? "Unidentified" : "");
+    GamePanels__AddLine(panels, &count, gray, help);
+
+    int width = 0;
+    for (int i = 0; i < count; i++) {
+        width = SDL_max(width, Label_GetWidth(panels->lines[i]) + 12);
+    }
+    const int      height     = (count * LINE_HEIGHT) + 6;
+    const int      x          = SDL_clamp(area->x + (area->w / 2) - (width / 2), 0, SCREEN_WIDTH - width);
+    const int      above      = area->y - height;
+    const int      y          = above >= 0 ? above : SDL_min(area->y + area->h, SCREEN_HEIGHT - height);
+    const SDL_Rect background = {x, y, width, height};
+    GamePanels__Fill(&background, 0, 0, 0, 0xD0);
+    for (int i = 0; i < count; i++) {
+        Label_Draw(panels->lines[i], x + (width / 2), y + 3 + (i * LINE_HEIGHT));
+    }
 }
 
 static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
@@ -1761,16 +2010,17 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         const ItemSpot       top  = {item->saved.place, item->saved.x, item->saved.y};
         const SDL_Rect       area = GamePanels__GetArea(panels, &top, item->kind->width, item->kind->height);
         if (GamePanels_IsTrading(panels) && spot.place == ITEM_PLACE_BACKPACK) {
-            snprintf(text, sizeof(text), "Right click: sell for %d",
-                     Shop_GetOffer(&panels->shops[panels->trader], item->kind, item->saved.quantity));
+            snprintf(text, sizeof(text), "Right click: sell for %d", GamePanels__GetOffer(panels, item));
         } else if (item->saved.quantity > 0) {
             snprintf(text, sizeof(text), "Quantity: %d%s", item->saved.quantity, GamePanels__GetQuiverHint(item->kind));
-        } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT) {
+        } else if (panels->identifier != NO_ITEM && item->saved.unidentified) {
+            snprintf(text, sizeof(text), "Click: identify");
+        } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT && !item->saved.unidentified) {
             snprintf(text, sizeof(text), "Right click: put on");
-        } else if (item->kind->beltable) {
+        } else if (item->kind->beltable || GamePanels__IsIdentifier(item->kind)) {
             snprintf(text, sizeof(text), "Right click: use");
         }
-        GamePanels__DrawHint(panels, &area, item->kind->name, text);
+        GamePanels__DrawItemHint(panels, &area, item, text);
     }
 }
 

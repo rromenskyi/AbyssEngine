@@ -16,7 +16,8 @@ typedef struct HeroStats {
 
 HeroTable *HeroTable_Create(void);
 void       HeroTable_Destroy(HeroTable **table);
-HeroStats  HeroTable_GetStats(const HeroTable *table, const HeroSave *hero);                // Without items and skills
+HeroStats  HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int level,
+                              const int added[HERO_ATTRIBUTE_COUNT]);                       // Without items and skills
 int64_t    HeroTable_GetNextLevel(const HeroTable *table, HeroClass hero_class, int level); // Experience it takes
 void       HeroTable_AddFirstItems(const HeroTable *table, HeroClass hero_class, const ItemTable *items,
                                    Inventory *inventory);

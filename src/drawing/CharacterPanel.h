@@ -29,6 +29,7 @@ typedef struct CharacterView {
     int         max_life;
     int         mana;
     int         max_mana;
+    int         resistances[4]; // Fire, cold, lightning and poison
 } CharacterView;
 
 CharacterPanel *CharacterPanel_Create(int x, int y, const char *palette_name);

@@ -10,8 +10,14 @@
 #define NORMAL_MULTIPLIER 256
 
 // Our own numbers, chosen for the balance of this game
-#define GOLD_BASE      10
-#define GOLD_PER_LEVEL 4
+#define QUALITY_UNIT      10000 // Chances are parts of this
+#define QUALITY_LEVEL_MAX 60
+#define RARE_CHANCE       150
+#define RARE_GAIN         10 // For each level of the monster
+#define MAGIC_CHANCE      1800
+#define MAGIC_GAIN        40
+#define GOLD_BASE         10
+#define GOLD_PER_LEVEL    4
 
 typedef struct TreasureRoll {
     const DataTable *classes;
@@ -87,21 +93,12 @@ static void Treasure__RollClass(TreasureRoll *roll, int row, int depth) {
     }
 }
 
-static void Treasure__AssignQuality(TreasureRoll *roll, int monster_level) {
-    for (int i = 0; i < roll->count; i++) {
-        roll->drops[i].quality = Treasure_RollQuality(monster_level, roll->random);
-    }
-}
-
-int Treasure_RollEx(const DataTable *classes, const char *name, int monster_level, uint32_t *random,
-                    TreasureDrop drops[TREASURE_DROPS_MAX]) {
+int Treasure_Roll(const DataTable *classes, const char *name, uint32_t *random,
+                  TreasureDrop drops[TREASURE_DROPS_MAX]) {
     TreasureRoll roll = {classes, random, drops, 0};
     const int row = name[0] == '\0' ? DATA_TABLE_NOT_FOUND : DataTable_FindRowByText(classes, "Treasure Class", name);
     if (row != DATA_TABLE_NOT_FOUND) {
         Treasure__RollClass(&roll, row, 0);
-    }
-    if (monster_level > 0) {
-        Treasure__AssignQuality(&roll, monster_level);
     }
     return roll.count;
 }
@@ -114,11 +111,14 @@ int Treasure_RollGold(int level, int multiplier, uint32_t *random) {
     return result < 1 ? 1 : (result > INT32_MAX ? INT32_MAX : (int)result);
 }
 
-ItemQuality Treasure_RollQuality(int monster_level, uint32_t *random) {
-    (void)monster_level;
-    (void)random;
-    // Item quality by itemratio.txt is not hooked up yet; everything drops as normal quality for now.
-    return ITEM_QUALITY_NORMAL;
+ItemQuality Treasure_RollQuality(int monster_level, int magic_find, uint32_t *random) {
+    const int level = monster_level < 1 ? 1 : (monster_level > QUALITY_LEVEL_MAX ? QUALITY_LEVEL_MAX : monster_level);
+    const int luck  = 100 + (magic_find < 0 ? 0 : magic_find);
+    const int rare  = (RARE_CHANCE + (RARE_GAIN * level)) * luck / 100;
+    const int magic = (MAGIC_CHANCE + (MAGIC_GAIN * level)) * luck / 100;
+    const int value = (int)Combat_Random(random, QUALITY_UNIT);
+    if (value < rare) {
+        return ITEM_QUALITY_RARE;
+    }
+    return value < rare + magic ? ITEM_QUALITY_MAGIC : ITEM_QUALITY_NORMAL;
 }
-
-const DataTable *Treasure_ItemRatioTable(void) { return NULL; }

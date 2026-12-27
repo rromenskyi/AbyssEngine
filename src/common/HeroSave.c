@@ -24,6 +24,7 @@
 #endif // NO_LOGGING
 
 #define HERO_FILE_EXTENSION ".hero"
+#define ITEM_VALUE_MAX      10000 // Of a property
 #define HERO_FILE_HEADER    "abyss-hero 1"
 #define MAX_DIRECTORY_LEN   4096
 #define HERO_GOLD_MAX       (HERO_LEVEL_MAX * HERO_GOLD_PER_LEVEL)
@@ -39,6 +40,8 @@ static const char *const hero_class_names[HERO_CLASS_COUNT] = {
     [HERO_CLASS_BARBARIAN] = "Barbarian", [HERO_CLASS_PALADIN] = "Paladin",   [HERO_CLASS_SORCERESS] = "Sorceress",
     [HERO_CLASS_DRUID] = "Druid",
 };
+
+static const char *const item_quality_names[ITEM_QUALITY_COUNT] = {"normal", "magic", "rare"};
 
 static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = "hand", [ITEM_PLACE_BACKPACK] = "backpack",   [ITEM_PLACE_STASH] = "stash",
@@ -107,6 +110,16 @@ static bool HeroSave__CreateDirectory(void) {
 #endif
 }
 
+static void HeroSave__WriteMagic(FILE *file, const HeroItem *item) {
+    if (item->quality == ITEM_QUALITY_NORMAL) {
+        return;
+    }
+    fprintf(file, "magic=%s %d %s\n", item_quality_names[item->quality], !item->unidentified, item->title);
+    for (int i = 0; i < item->property_count; i++) {
+        fprintf(file, "property=%s %d\n", ItemStat_GetCode(item->properties[i].stat), item->properties[i].value);
+    }
+}
+
 static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
@@ -128,6 +141,7 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
             const HeroItem *item = &hero->items[i];
             fprintf(file, "item=%s %s %d %d %d\n", item->code, item_place_names[item->place], item->x, item->y,
                     item->quantity);
+            HeroSave__WriteMagic(file, item);
         }
     }
     const bool written = ferror(file) == 0;
@@ -220,6 +234,39 @@ static bool HeroSave__ParseItem(const char *text, HeroSave *hero) {
         }
     }
     return false;
+}
+
+// Belongs to the item before it
+static bool HeroSave__ParseMagic(const char *text, HeroSave *hero) {
+    char quality[16];
+    int  identified;
+    int  length = 0;
+    if (hero->item_count == 0 || sscanf(text, "%15s %d %n", quality, &identified, &length) != 2 || length == 0) {
+        return false;
+    }
+    HeroItem *item = &hero->items[hero->item_count - 1];
+    for (int i = ITEM_QUALITY_MAGIC; i < ITEM_QUALITY_COUNT; i++) {
+        if (strcmp(quality, item_quality_names[i]) == 0) {
+            item->quality      = (ItemQuality)i;
+            item->unidentified = identified == 0;
+            snprintf(item->title, sizeof(item->title), "%s", text + length);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool HeroSave__ParseProperty(const char *text, HeroSave *hero) {
+    char      code[16];
+    int       value;
+    HeroItem *item = hero->item_count == 0 ? NULL : &hero->items[hero->item_count - 1];
+    if (item == NULL || item->quality == ITEM_QUALITY_NORMAL || item->property_count >= ITEM_PROPERTIES_MAX ||
+        sscanf(text, "%15s %d", code, &value) != 2 || value < -ITEM_VALUE_MAX || value > ITEM_VALUE_MAX ||
+        ItemStat_Find(code) == ITEM_STAT_COUNT) {
+        return false;
+    }
+    item->properties[item->property_count++] = (ItemProperty){ItemStat_Find(code), value};
+    return true;
 }
 
 static bool HeroSave__ParseSkill(const char *text, HeroSave *hero) {
@@ -337,6 +384,10 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             saved_items     = strtol(value, NULL, 10);
         } else if (strcmp(line, "item") == 0) {
             valid = HeroSave__ParseItem(value, hero);
+        } else if (strcmp(line, "magic") == 0) {
+            valid = HeroSave__ParseMagic(value, hero);
+        } else if (strcmp(line, "property") == 0) {
+            valid = HeroSave__ParseProperty(value, hero);
         }
     }
     valid = valid && saved_items == hero->item_count && (saved_skills < 0 || saved_skills == hero->skill_count);

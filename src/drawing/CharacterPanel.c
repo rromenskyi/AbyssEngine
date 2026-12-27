@@ -135,7 +135,6 @@ void CharacterPanel_Draw(const CharacterPanel *panel, const CharacterView *view,
         {"strchrvit", "Vitality" },
         {"strchreng", "Energy"   }
     };
-    // TODO: Resistances, once items or skills give any
     static const char *const resistances[] = {"Fire Resist", "Cold Resist", "Lightning Resist", "Poison Resist"};
     Sprite_DrawMulti(panel->background, 0, panel->x, panel->y, 2, 2);
     CharacterPanel__DrawHeader(panel, view);
@@ -153,7 +152,7 @@ void CharacterPanel_Draw(const CharacterPanel *panel, const CharacterView *view,
     CharacterPanel__DrawPair(panel, 292, GameText_Get("strchrman", "Mana"), view->max_mana, view->mana);
     for (int i = 0; i < 4; i++) {
         CharacterPanel__WriteName(panel, 173, 270, 331 + (i * 24), resistances[i]);
-        CharacterPanel__WriteNumber(panel, 270, 312, 331 + (i * 24), 0);
+        CharacterPanel__WriteNumber(panel, 270, 312, 331 + (i * 24), view->resistances[i]);
     }
     if (view->points > 0) {
         Sprite_DrawMulti(panel->points, 0, panel->x + POINTS_X, panel->y + POINTS_Y, 1, 1);

@@ -1,21 +1,24 @@
 #ifndef ABYSS_HERO_SAVE_H
 #define ABYSS_HERO_SAVE_H
 
+#include "ItemProperties.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define HERO_NAME_MIN_LENGTH 2
-#define HERO_NAME_MAX_LENGTH 15
-#define HERO_LEVEL_MAX       99
-#define HERO_ITEMS_MAX       128
-#define HERO_SKILL_POINT_MAX 255
-#define HERO_ATTRIBUTE_MAX   1000
-#define HERO_LEVEL_POINTS    5  // For the attributes
-#define HERO_SKILL_COUNT     30 // Of each class
-#define HERO_SKILL_LEVEL_MAX 20
-#define HERO_HOTKEY_COUNT    8
-#define HERO_GOLD_PER_LEVEL  10000 // What a hero can carry
+#define HERO_NAME_MIN_LENGTH  2
+#define HERO_NAME_MAX_LENGTH  15
+#define HERO_LEVEL_MAX        99
+#define HERO_ITEMS_MAX        128
+#define ITEM_TITLE_MAX_LENGTH 79
+#define ITEM_PROPERTIES_MAX   16
+#define HERO_SKILL_POINT_MAX  255
+#define HERO_ATTRIBUTE_MAX    1000
+#define HERO_LEVEL_POINTS     5  // For the attributes
+#define HERO_SKILL_COUNT      30 // Of each class
+#define HERO_SKILL_LEVEL_MAX  20
+#define HERO_HOTKEY_COUNT     8
+#define HERO_GOLD_PER_LEVEL   10000 // What a hero can carry
 
 #define HERO_ITEM_CODE_MAX_LENGTH 4
 
@@ -40,12 +43,19 @@ typedef enum ItemPlace {
     ITEM_PLACE_COUNT
 } ItemPlace;
 
+typedef enum ItemQuality { ITEM_QUALITY_NORMAL, ITEM_QUALITY_MAGIC, ITEM_QUALITY_RARE, ITEM_QUALITY_COUNT } ItemQuality;
+
 typedef struct HeroItem {
-    char      code[HERO_ITEM_CODE_MAX_LENGTH + 1]; // Its name in the item tables of the game
-    ItemPlace place;
-    int       x;
-    int       y;
-    int       quantity;
+    char         code[HERO_ITEM_CODE_MAX_LENGTH + 1]; // Its name in the item tables of the game
+    ItemPlace    place;
+    int          x;
+    int          y;
+    int          quantity;
+    ItemQuality  quality;
+    bool         unidentified;                     // Its properties do not work yet
+    char         title[ITEM_TITLE_MAX_LENGTH + 1]; // Only magic items have one
+    int          property_count;
+    ItemProperty properties[ITEM_PROPERTIES_MAX];
 } HeroItem;
 
 typedef enum HeroAttribute {
