@@ -1,6 +1,7 @@
 #include "Network.h"
 #include "Logging.h"
 #include "Message.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -13,7 +14,8 @@
 #define QUESTION        0x3F425941U
 #define ANSWER          0x21425941U
 #define ASK_INTERVAL    1000 // Milliseconds
-#define FORGET_TIME     3500
+#define SWEEP_QUESTIONS 3    // Every so many questions go to each address
+#define FORGET_TIME     7500
 #define PACKETS_A_FRAME 16
 #define GOODBYE_TIME    300
 #define WAIT_TIME       5
@@ -30,6 +32,7 @@ struct NetworkSearch {
     Socket   *socket; // NULL without a network
     uint16_t  port;
     uint64_t  time; // Until the next question
+    int       questions;
     FoundGame games[NETWORK_MAX_FOUND];
     int       count;
 };
@@ -186,6 +189,22 @@ static void NetworkSearch__Add(NetworkSearch *search, const FoundGame *game) {
     }
 }
 
+// iPads neither send nor get what is meant for the whole network, and neither do some routers. So ask every address
+// that only differs from the own one in the last number, which is all of a usual home network.
+static void NetworkSearch__AskEach(const NetworkSearch *search, const Message *question) {
+    char  own[SOCKET_ADDRESS_LENGTH];
+    char  address[SOCKET_ADDRESS_LENGTH + 4];
+    char *last = Socket_GetOwnAddress(own) ? strrchr(own, '.') : NULL;
+    if (last == NULL) {
+        return;
+    }
+    *last = '\0';
+    for (int i = 1; i < 255; i++) {
+        snprintf(address, sizeof(address), "%s.%d", own, i);
+        Socket_SendPacket(search->socket, address, search->port, question->data, question->size);
+    }
+}
+
 void NetworkSearch_Update(NetworkSearch *search, uint64_t delta) {
     if (search->socket == NULL) {
         return;
@@ -198,6 +217,10 @@ void NetworkSearch_Update(NetworkSearch *search, uint64_t delta) {
         Socket_SendPacket(search->socket, "127.0.0.1", search->port, question.data,
                           question.size); // Not always included
         search->time = ASK_INTERVAL;
+        search->questions++;
+        if (search->questions % SWEEP_QUESTIONS == 1) {
+            NetworkSearch__AskEach(search, &question);
+        }
     }
     for (int i = 0; i < PACKETS_A_FRAME; i++) {
         Message   message = {0};

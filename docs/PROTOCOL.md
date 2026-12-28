@@ -178,9 +178,10 @@ subtiles, or the area is another one, the hero appears there at once.
 ## Search
 
 Those who look for a game send a UDP packet to port 27512 of the whole local network and of the own computer, once per
-second. It contains the u32 `0x3F425941`. Every host answers to the sender: u32 `0x21425941`, u16 version, u32 a random
+second. Every third time they also ask each address that only differs from the own one in the last number, because iPads
+are not allowed to use the other way. The question contains the u32 `0x3F425941`. Every host answers to the sender: u32 `0x21425941`, u16 version, u32 a random
 number of the game (one computer may answer from several addresses), u8 number of players, text name of the hero of the
-host. A game that does not answer for 3.5 seconds disappears from the list.
+host. A game that does not answer for 7.5 seconds disappears from the list.
 
 ## Safety
 
