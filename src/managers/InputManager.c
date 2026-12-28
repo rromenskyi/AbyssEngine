@@ -13,6 +13,7 @@ typedef struct InputManager {
     char    text_input[MAX_TEXT_INPUT_LENGTH + 1];
     uint8_t mouse_buttons;
     int     mouse_wheel;
+    bool    typing; // Letters belong to a text
 } InputManager;
 
 InputManager *input_manager;
@@ -76,11 +77,13 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
 
 void InputManager_StartTextInput(void) {
     memset(input_manager->text_input, 0, sizeof(input_manager->text_input));
+    input_manager->typing = true;
     SDL_StartTextInput();
 }
 
 void InputManager_StopTextInput(void) {
     memset(input_manager->text_input, 0, sizeof(input_manager->text_input));
+    input_manager->typing = false;
     SDL_StopTextInput();
 }
 
@@ -92,7 +95,12 @@ void InputManager_SetTextInput(const char *text) {
     snprintf(input_manager->text_input, sizeof(input_manager->text_input), "%s", text);
 }
 
-bool InputManager_IsKeyPressed(SDL_Scancode scancode) { return input_manager->key_pressed[scancode]; }
+bool InputManager_IsKeyPressed(SDL_Scancode scancode) {
+    // Everything that writes something must not do anything else at the same time
+    const bool letter = (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_0) ||
+                        (scancode >= SDL_SCANCODE_SPACE && scancode <= SDL_SCANCODE_SLASH);
+    return input_manager->key_pressed[scancode] && !(letter && input_manager->typing);
+}
 
 void InputManager_GetMousePosition(int *mouse_x, int *mouse_y) {
     if (mouse_x != NULL) {

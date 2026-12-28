@@ -166,7 +166,7 @@ if (APPLE)
             PRODUCT_BUNDLE_IDENTIFIER "com.abyssengine"
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.abyssengine"
             MACOSX_BUNDLE_ICON_FILE "icon.icns"
-            #MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/macos/MacOSXBundleInfo.plist.in"
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/macos/MacOSXBundleInfo.plist.in"
             MACOSX_BUNDLE_COPYRIGHT "(c) 2023 Timothy Sarbin"
     )
 
@@ -180,6 +180,9 @@ if (APPLE)
                 MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/ios/Info.plist.in"
                 MACOSX_BUNDLE_GUI_IDENTIFIER "com.abyssengine.ipad"
         )
+        file(GLOB ABYSS_IOS_ICONS "${CMAKE_SOURCE_DIR}/extra/ios/*.png")
+        add_custom_command(TARGET AbyssEngine POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ABYSS_IOS_ICONS} $<TARGET_BUNDLE_DIR:AbyssEngine>)
         enable_language(OBJC)
         target_sources(AbyssEngine PRIVATE src/ios/SceneDelegate.m)
         set_source_files_properties(src/ios/SceneDelegate.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")

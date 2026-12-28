@@ -1,5 +1,6 @@
 #include "AudioManager.h"
 #include "../audio/SoundMixer.h"
+#include "../audio/Voice.h"
 #include "../common/AbyssConfiguration.h"
 #include "../common/FileManager.h"
 #include "../common/Logging.h"
@@ -21,14 +22,40 @@ typedef struct AudioManager {
     struct AudioStream *background_music;
     char               *background_music_path;
     SoundMixer          mixer;
-    Sound              *sounds; // Everything that was played so far
+    VoiceMixer          voices;
+    int32_t             voice_sample; // The same for all channels
+    int                 voice_channel;
+    float               quiet; // How loud everything else is, changes slowly
+    bool                talking;
+    SDL_AudioDeviceID   microphone; // Zero while it is closed
+    Sound              *sounds;     // Everything that was played so far
     size_t              sound_count;
     Sound               speech; // The last one, these are too long to keep them all
     float               volume[AUDIO_SET_VOLUME_TYPE_MAX];
     float               volume_actual[AUDIO_SET_VOLUME_TYPE_MAX];
 } AudioManager;
 
+#define TALKING_VOLUME 0.15F
+#define HEARING_VOLUME 0.45F
+#define VOLUME_STEP    0.0005F // Of the way in each sample
+#define VOICE_GAIN     2
+
 AudioManager *audio_manager;
+
+// Voices are more important than the rest
+static int32_t AudioManager__AddVoices(AudioManager *manager, int32_t sample) {
+    if (manager->voice_channel == 0) {
+        bool heard = false;
+        for (int i = 0; i < VOICE_SPEAKERS; i++) {
+            heard |= VoiceMixer_IsPlaying(&manager->voices, i);
+        }
+        const float wanted     = manager->talking ? TALKING_VOLUME : (heard ? HEARING_VOLUME : 1);
+        manager->quiet        += (wanted - manager->quiet) * VOLUME_STEP;
+        manager->voice_sample  = VoiceMixer_GetSample(&manager->voices, manager->audio_spec.freq);
+    }
+    manager->voice_channel = (manager->voice_channel + 1) % manager->audio_spec.channels;
+    return (int32_t)((float)sample * manager->quiet) + (manager->talking ? 0 : manager->voice_sample * VOICE_GAIN);
+}
 
 void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
     memset(stream, 0, len);
@@ -58,6 +85,7 @@ void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
                 sample += (int32_t)((double)AudioStream_GetSample(manager->background_music) * volume_bgm);
             }
             sample += (int32_t)((float)SoundMixer_GetSample(&manager->mixer) * volume_sfx);
+            sample  = AudioManager__AddVoices(manager, sample);
         }
 
         if (sample < -32768) {
@@ -77,6 +105,7 @@ void AudioManager_InitSingleton(void) {
     memset(audio_manager, 0, sizeof(AudioManager));
 
     audio_manager->audio_mute = false;
+    audio_manager->quiet      = 1;
 
     SDL_AudioSpec want = {.freq     = 48000,
                           .format   = AUDIO_S16,
@@ -129,6 +158,7 @@ void AudioManager_InitSingleton(void) {
 void AudioManager_DestroySingleton(void) {
     LOG_INFO("Finalizing audio...");
 
+    AudioManager_SetTalking(false);
     if (audio_manager->audio_available) {
         SDL_PauseAudioDevice(audio_manager->audio_device_id, SDL_TRUE);
         SDL_CloseAudioDevice(audio_manager->audio_device_id);
@@ -275,6 +305,43 @@ uint32_t AudioManager_PlaySpeech(const char *path, float volume) {
     const uint64_t rate = (uint64_t)audio_manager->audio_spec.freq * audio_manager->audio_spec.channels;
     return (uint32_t)(speech->count * 1000 / rate);
 }
+
+bool AudioManager_SetTalking(bool talking) {
+    if (audio_manager == NULL) {
+        return false; // Scenes are destroyed after the sound
+    }
+    if (talking && audio_manager->microphone == 0) {
+        const SDL_AudioSpec want  = {.freq = VOICE_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512};
+        audio_manager->microphone = SDL_OpenAudioDevice(NULL, 1, &want, NULL, 0);
+        if (audio_manager->microphone == 0) {
+            LOG_WARN("The microphone cannot be used: %s", SDL_GetError());
+            return false;
+        }
+        SDL_PauseAudioDevice(audio_manager->microphone, SDL_FALSE);
+    } else if (!talking && audio_manager->microphone != 0) {
+        SDL_CloseAudioDevice(audio_manager->microphone);
+        audio_manager->microphone = 0;
+    }
+    audio_manager->talking = talking;
+    return true;
+}
+
+size_t AudioManager_TakeVoice(int16_t *samples, size_t max) {
+    if (audio_manager->microphone == 0) {
+        return 0;
+    }
+    return SDL_DequeueAudio(audio_manager->microphone, samples, (Uint32)(max * sizeof(int16_t))) / sizeof(int16_t);
+}
+
+void AudioManager_PlayVoice(int speaker, const int16_t *samples, size_t count) {
+    if (audio_manager->audio_available && speaker >= 0 && speaker < VOICE_SPEAKERS) {
+        SDL_LockAudioDevice(audio_manager->audio_device_id);
+        VoiceMixer_Add(&audio_manager->voices, speaker, samples, count);
+        SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    }
+}
+
+bool AudioManager_IsSpeaking(int speaker) { return VoiceMixer_IsPlaying(&audio_manager->voices, speaker); }
 
 void AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume) {
     audio_manager->volume[audio_set_volume_type]        = volume;

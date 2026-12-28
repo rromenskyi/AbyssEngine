@@ -130,6 +130,8 @@ player leaves, the others go on alone. Do not open the port to the internet, the
 | `R`                  | Walk or run                                                   |
 | `Alt`                | Show the names of all items on the ground while held, they can be clicked |
 | `Space`              | Close all panels                                              |
+| `Enter`              | Write to the other players                                    |
+| `V`                  | Talk to the other players as long as it is held               |
 | `Esc`                | Stop a speech, close a menu or panel, return to the town after death, or exit        |
 | Left `Alt` + `Enter` | Full screen                                                   |
 

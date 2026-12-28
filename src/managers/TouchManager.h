@@ -15,6 +15,8 @@ bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event);
 void TouchManager_Update(uint64_t delta); // Before the scene
 void TouchManager_Draw(void);             // After it
 
+void TouchManager_SetOnline(bool online); // Shows also those for talking to others
+
 // Shows the buttons for a game. Everywhere else the whole screen is a panel, NULL returns to that.
 void TouchManager_SetQuery(TouchPlaceQuery query, void *context);
 

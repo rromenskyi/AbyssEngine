@@ -11,7 +11,7 @@
 // A game that several players share. One of them is the host, all others are connected to the host only, who passes
 // everything on. It knows nothing about sockets and drawing.
 // Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
-#define SESSION_VERSION     3
+#define SESSION_VERSION     4
 #define SESSION_MAX_PLAYERS 8
 #define SESSION_HOST        0 // The number of the host
 #define SESSION_MAX_AREAS   64
@@ -112,6 +112,8 @@ typedef enum SessionEventType {
     SESSION_EVENT_GONE,     // To the area, from the host: u32 id, somebody else has it
     SESSION_EVENT_OPEN,     // To the host: u16 index of a chest, somebody wants to open it
     SESSION_EVENT_OPENED,   // To the area, from the host: u8 1 if it is old, u8 number of the player, u16 index
+    SESSION_EVENT_CHAT,     // To everybody: a text
+    SESSION_EVENT_VOICE,    // To everybody: samples of a voice until the end. Left out if the connection is too slow
     SESSION_EVENT_COUNT
 } SessionEventType;
 

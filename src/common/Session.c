@@ -6,21 +6,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAGIC          0x59424121U
-#define HEADER_SIZE    2       // The size of the message
-#define MAX_QUEUE      1048576 // Whoever cannot take more is gone
-#define POSE_INTERVAL  50      // Milliseconds
-#define SILENCE_LIMIT  30000   // Loading a level may take long
-#define PING_INTERVAL  2000
-#define GREETING_LIMIT 5000
-#define MAX_NEWS       16
-#define NOBODY_YET     (-1)
-#define NO_OWNER       255 // In messages
-#define EVENT_HEADER   4
-#define MAX_EVENTS     4096
-#define MAX_ITEMS      512 // On the ground of an area, the oldest ones disappear
-#define MAX_OPENED     512
-#define ITEMS_SIZE     3000 // Of a message with several of them, one more always fits
+#define MAGIC           0x59424121U
+#define HEADER_SIZE     2       // The size of the message
+#define MAX_QUEUE       1048576 // Whoever cannot take more is gone
+#define POSE_INTERVAL   50      // Milliseconds
+#define SILENCE_LIMIT   30000   // Loading a level may take long
+#define PING_INTERVAL   2000
+#define GREETING_LIMIT  5000
+#define MAX_NEWS        16
+#define NOBODY_YET      (-1)
+#define NO_OWNER        255 // In messages
+#define EVENT_HEADER    4
+#define MAX_EVENTS      4096
+#define MAX_VOICE_QUEUE 32768
+#define MAX_ITEMS       512 // On the ground of an area, the oldest ones disappear
+#define MAX_OPENED      512
+#define ITEMS_SIZE      3000 // Of a message with several of them, one more always fits
 
 typedef enum MessageType {
     MESSAGE_HELLO,   // From a new player: magic, version, hero
@@ -289,6 +290,9 @@ static void Session__GiveEvent(Session *session, int number, SessionEventType ty
     Message_WriteU8(&message, (uint32_t)from);
     Message_WriteU8(&message, (uint32_t)type);
     Message_WriteU8(&message, (uint32_t)target);
+    if (type == SESSION_EVENT_VOICE && peer != NULL && peer->output_size > MAX_VOICE_QUEUE) {
+        return; // Nobody wants to hear it much later
+    }
     if (peer != NULL && message.size + size <= sizeof(message.data)) {
         memcpy(&message.data[message.size], data, size);
         message.size += size;
@@ -449,7 +453,8 @@ static bool Session__Route(Session *session, SessionEventType type, int from, in
         }
         return true;
     }
-    if (type == SESSION_EVENT_PORTAL || type == SESSION_EVENT_PROGRESS) {
+    if (type == SESSION_EVENT_PORTAL || type == SESSION_EVENT_PROGRESS || type == SESSION_EVENT_CHAT ||
+        type == SESSION_EVENT_VOICE) {
         for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
             if (i != from && session->players[i].present) {
                 Session__GiveEvent(session, i, type, from, 0, data, size);

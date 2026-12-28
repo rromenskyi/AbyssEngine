@@ -127,7 +127,8 @@ void Touch_Release(Touch *touch, int64_t id, int x, int y) {
     const Finger finger        = touch->fingers[index];
     touch->fingers[index].used = false;
     if (finger.button != TOUCH_BUTTON_COUNT) {
-        touch->buttons[finger.button] = finger.time < HOLD_TIME && !touch->was_on[finger.button];
+        const bool stays              = finger.button < TOUCH_BUTTON_TALK;
+        touch->buttons[finger.button] = stays && finger.time < HOLD_TIME && !touch->was_on[finger.button];
         return;
     }
     touch->pointer = NO_FINGER;

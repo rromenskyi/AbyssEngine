@@ -13,7 +13,7 @@
 #define KEY_X      (AREA_X + 25)
 #define TEXT_X     (AREA_X + 190)
 #define FIRST_Y    (AREA_Y + 52)
-#define ROW_HEIGHT 24
+#define ROW_HEIGHT 22
 #ifdef __APPLE__
 #define NAMES_KEY "Command or Alt"
 #else
@@ -41,6 +41,8 @@ static const struct {
     {"Tab",          "Map"                              },
     {"Space",        "Close everything"                 },
     {"Esc",          "Close, or save and leave the game"},
+    {"Enter",        "Write to the other players"       },
+    {"V",            "Talk to them while held"          },
     {"H",            "This help"                        }
 };
 #define ROW_COUNT (sizeof(rows) / sizeof(rows[0]))

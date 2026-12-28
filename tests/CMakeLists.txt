@@ -148,3 +148,7 @@ add_test(NAME world_test COMMAND $<TARGET_FILE:world_test>)
 add_executable(touch_test ./TouchTest.c ../src/common/Touch.c)
 
 add_test(NAME touch_test COMMAND $<TARGET_FILE:touch_test>)
+
+add_executable(voice_test ./VoiceTest.c ../src/audio/Voice.c)
+
+add_test(NAME voice_test COMMAND $<TARGET_FILE:voice_test>)

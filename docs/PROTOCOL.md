@@ -1,4 +1,4 @@
-# Network protocol, version 3
+# Network protocol, version 4
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -19,6 +19,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 1       | Players see each other: heroes, places, animations, life. Monsters, loot and quests are not shared yet |
 | 2       | Shared monsters, allies and portals: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
 | 3       | Shared items, chests and quests: the events 9 to 16, damage to attackers in *ally* |
+| 4       | Writing and talking to each other: the events 17 and 18 |
 
 ## Roles
 
@@ -68,6 +69,12 @@ What only one player can have is decided by the host, for all areas, and remembe
 The quests belong to the heroes and are saved with them, but the company advances together: PROGRESS tells everybody what
 was achieved, wherever they are, and whoever was not that far goes on from there. Rewards are given to each hero by the
 people in the town. Those who join later only have what they achieved before.
+
+## Voices
+
+A microphone is only open while the player holds the key. The host passes voices on like everything else. If more than
+32768 bytes wait for a connection, voices for it are left out until it is faster again. The receiver waits for 120
+milliseconds of a voice before it plays it, because the network does not deliver evenly.
 
 ## Portals
 
@@ -137,6 +144,8 @@ until the end of the message.
 | 14   | GONE     | everybody in the area | u32 id                                                        |
 | 15   | OPEN     | the host             | u16 index of the chest in the population of the area           |
 | 16   | OPENED   | everybody in the area | u8 1 if it is open for a while, u8 number of the player, u16 index |
+| 17   | CHAT     | everybody            | text of up to 70 printable ASCII characters                    |
+| 18   | VOICE    | everybody            | 640 samples of 40 milliseconds, one byte each (mu-law, 16000 per second) |
 
 The host closes the connection of clients that send kinds 1, 11, 13, 14 or 16. The target of DROP, ITEMS, TAKE, GIVEN,
 GONE, OPEN and OPENED is the area.

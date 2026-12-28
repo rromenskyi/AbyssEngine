@@ -2,21 +2,32 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>
-    <string>Abyss Engine</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>AbyssEngine</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.abyssengine</string>
-    <key>CFBundleVersion</key>
-    <string>0.1</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1</string>
+    <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIconFile</key>
-    <string>icon.icns</string>
+    <string>${MACOSX_BUNDLE_ICON_FILE}</string>
+    <key>CFBundleIdentifier</key>
+    <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>English</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Without these texts the system ends the program instead of asking -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>To talk to the other players while you hold the key.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>To play with others in your home network.</string>
 </dict>
 </plist>

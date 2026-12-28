@@ -8,7 +8,7 @@
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
 #define BUTTON_X      738
-#define BUTTON_Y      250
+#define BUTTON_Y      200
 #define BUTTON_WIDTH  56
 #define BUTTON_HEIGHT 44
 #define BUTTON_PITCH  52
@@ -17,13 +17,15 @@ typedef struct TouchManager {
     Touch          *touch;
     TouchPlaceQuery query;
     void           *context;
+    bool            online;
+    bool            chat;
     Label          *labels[TOUCH_BUTTON_COUNT];
 } TouchManager;
 
 static TouchManager *touch_manager = NULL;
 
 void TouchManager_InitializeSingleton(void) {
-    static const char *const names[TOUCH_BUTTON_COUNT] = {"Skill", "Stand", "Names"};
+    static const char *const names[TOUCH_BUTTON_COUNT] = {"Skill", "Stand", "Names", "Talk", "Chat"};
     touch_manager                                      = calloc(1, sizeof(TouchManager));
     FAIL_IF_NULL(touch_manager);
     touch_manager->touch = Touch_Create();
@@ -48,6 +50,12 @@ void TouchManager_DestroySingleton(void) {
 
 bool TouchManager_IsActive(void) { return touch_manager != NULL; }
 
+void TouchManager_SetOnline(bool online) {
+    if (touch_manager != NULL) {
+        touch_manager->online = online;
+    }
+}
+
 void TouchManager_SetQuery(TouchPlaceQuery query, void *context) {
     if (touch_manager != NULL) {
         touch_manager->query   = query;
@@ -67,7 +75,8 @@ static SDL_Rect TouchManager__GetArea(TouchButton button) {
 // They make room for panels
 static bool TouchManager__IsVisible(TouchButton button) {
     const SDL_Rect area = TouchManager__GetArea(button);
-    return TouchManager__GetPlace(area.x + (area.w / 2), area.y + (area.h / 2)) == TOUCH_PLACE_WORLD;
+    return (button < TOUCH_BUTTON_TALK || touch_manager->online) &&
+           TouchManager__GetPlace(area.x + (area.w / 2), area.y + (area.h / 2)) == TOUCH_PLACE_WORLD;
 }
 
 static void TouchManager__Press(int64_t finger, int x, int y) {
@@ -147,6 +156,11 @@ void TouchManager_Update(uint64_t delta) {
     }
     TouchManager__SendKey(SDL_SCANCODE_LSHIFT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_STAND));
     TouchManager__SendKey(SDL_SCANCODE_LALT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_NAMES));
+    TouchManager__SendKey(SDL_SCANCODE_V, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_TALK));
+    if (touch_manager->chat != Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_CHAT)) { // Keyboards also have this key
+        touch_manager->chat = !touch_manager->chat;
+        TouchManager__SendKey(SDL_SCANCODE_RETURN, touch_manager->chat);
+    }
 }
 
 void TouchManager_Draw(void) {

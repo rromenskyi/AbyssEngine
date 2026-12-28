@@ -1,5 +1,6 @@
 #include "SceneGame.h"
 #include "../audio/GameSound.h"
+#include "../audio/Voice.h"
 #include "../common/Chests.h"
 #include "../common/Combat.h"
 #include "../common/FileManager.h"
@@ -17,6 +18,7 @@
 #include "../common/WeaponSounds.h"
 #include "../common/Wilderness.h"
 #include "../drawing/Character.h"
+#include "../drawing/ChatPanel.h"
 #include "../drawing/Companions.h"
 #include "../drawing/Dialog.h"
 #include "../drawing/GameMenu.h"
@@ -249,6 +251,10 @@ typedef struct SceneGame {
     int          pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
     bool         in_pass;                       // The hero was there at the last update, so it was not entered just now
     Companions  *companions;                    // NULL if the hero is alone
+    ChatPanel   *chat;                          // The same
+    bool         talking;
+    int16_t      voice[VOICE_PACKET];
+    size_t       voice_count;
     int          player_count;
     enum AreaId  entered;      // The area the others know about
     uint64_t     changes_time; // Since the monsters were sent
@@ -612,6 +618,7 @@ void *Game_Create(void) {
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     if (current_network != NULL) {
         result->companions = Companions_Create(PALETTE_ACT_1);
+        result->chat       = ChatPanel_Create();
         result->slot       = Session_GetOwnNumber(Network_GetSession(current_network));
     }
     result->lights = Lights_Create();
@@ -623,6 +630,7 @@ void *Game_Create(void) {
 
     Game__UpdateLevel(result);
     TouchManager_SetQuery(Game__GetTouchPlace, result);
+    TouchManager_SetOnline(current_network != NULL);
     return result;
 }
 
@@ -921,6 +929,9 @@ void Game_Render(void *scene_ref) {
         Game__DrawMap(scene);
     }
     Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
+    if (scene->chat != NULL) {
+        ChatPanel_Draw(scene->chat);
+    }
     Label_Draw(scene->help_label, 10, 10);
     if (scene->panels != NULL) {
         GamePanels_Draw(scene->panels);
@@ -2956,6 +2967,61 @@ static void Game__ReadOrders(SceneGame *scene, Session *session, SessionEvent *e
     }
 }
 
+static bool Game__IsPrintable(const char *text) {
+    while (*text >= ' ' && *text <= '~') {
+        text++;
+    }
+    return *text == '\0';
+}
+
+// Sends what the player says as long as the key is held
+static void Game__UpdateVoice(SceneGame *scene, Session *session) {
+    const bool wanted    = InputManager_IsKeyPressed(SDL_SCANCODE_V);
+    char       names[96] = "";
+    size_t     count;
+    if (wanted != scene->talking) {
+        scene->talking     = wanted;
+        scene->voice_count = 0;
+        if (!AudioManager_SetTalking(wanted) && wanted) {
+            GamePanels_ShowMessage(scene->panels, "The microphone cannot be used");
+        }
+    }
+    while ((count = AudioManager_TakeVoice(&scene->voice[scene->voice_count], VOICE_PACKET - scene->voice_count)) > 0) {
+        scene->voice_count += count;
+        if (scene->voice_count == VOICE_PACKET) {
+            Message content = Session_StartEvent();
+            for (int i = 0; i < VOICE_PACKET; i++) {
+                Message_WriteU8(&content, Voice_Encode(scene->voice[i]));
+            }
+            Session_SendEvent(session, SESSION_EVENT_VOICE, 0, &content);
+            scene->voice_count = 0;
+        }
+    }
+    if (scene->talking) {
+        snprintf(names, sizeof(names), "You are talking");
+    }
+    for (int i = 0; i < SESSION_MAX_PLAYERS && !scene->talking; i++) {
+        const SessionPlayer *player = Session_GetPlayer(session, i);
+        const size_t         length = strlen(names);
+        if (player->present && AudioManager_IsSpeaking(i)) {
+            snprintf(&names[length], sizeof(names) - length, "%s%s", length == 0 ? "Talking: " : ", ",
+                     player->hero.name);
+        }
+    }
+    ChatPanel_SetSpeakers(scene->chat, names);
+}
+
+static void Game__UpdateChat(SceneGame *scene, Session *session, uint64_t delta) {
+    char text[CHAT_TEXT_LENGTH + 1];
+    if (ChatPanel_Update(scene->chat, delta, text)) {
+        Message content = Session_StartEvent();
+        Message_WriteText(&content, text);
+        Session_SendEvent(session, SESSION_EVENT_CHAT, 0, &content);
+        ChatPanel_Add(scene->chat, current_hero.name, text);
+    }
+    Game__UpdateVoice(scene, session);
+}
+
 static void Game__UpdateEvents(SceneGame *scene, Session *session) {
     static SessionEvent event; // Large
     while (Session_TakeEvent(session, &event)) {
@@ -2984,6 +3050,23 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
                 Game__ReadAllies(scene, event.from, &event.content);
             }
             break;
+        case SESSION_EVENT_CHAT: {
+            char text[CHAT_TEXT_LENGTH + 1];
+            Message_ReadText(&event.content, text, sizeof(text));
+            if (!event.content.broken && Game__IsPrintable(text)) {
+                ChatPanel_Add(scene->chat, Session_GetPlayer(session, event.from)->hero.name, text);
+            }
+            break;
+        }
+        case SESSION_EVENT_VOICE: {
+            int16_t      samples[VOICE_PACKET];
+            const size_t count = SDL_min(event.content.size, VOICE_PACKET);
+            for (size_t i = 0; i < count; i++) {
+                samples[i] = Voice_Decode(event.content.data[i]);
+            }
+            AudioManager_PlayVoice(event.from, samples, count);
+            break;
+        }
         case SESSION_EVENT_PROGRESS:
             Game__ReadProgress(scene, &event.content);
             break;
@@ -3141,6 +3224,7 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
     Network_Update(current_network, delta);
     Companions_Update(scene->companions, session, delta);
     Game__UpdateControl(scene, session, delta);
+    Game__UpdateChat(scene, session, delta);
     while (Session_TakeNews(session, name, &joined)) {
         char text[64];
         snprintf(text, sizeof(text), "%s %s the game", name, joined ? "joined" : "left");
@@ -3154,6 +3238,10 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
     if (Session_GetState(session) == SESSION_STATE_LOST) {
         Network_Destroy(&current_network); // The world stays the same
         Companions_Destroy(&scene->companions);
+        ChatPanel_Destroy(&scene->chat);
+        AudioManager_SetTalking(false);
+        scene->talking = false;
+        TouchManager_SetOnline(false);
         for (int i = 0; i < AREA_COUNT; i++) {
             Game__TakeControl(scene, (enum AreaId)i);
             if (scene->areas[i].monsters != NULL) {
@@ -3171,11 +3259,12 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
 }
 
 void Game_Update(void *scene_ref, uint64_t delta) {
-    SceneGame *scene = (SceneGame *)scene_ref;
+    SceneGame *scene   = (SceneGame *)scene_ref;
+    const bool writing = ChatPanel_IsWriting(scene->chat); // Escape is for that then
     Game__UpdateNetwork(scene, delta);
 
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
-    const bool escape_hit  = escape_down && !scene->escape_was_down;
+    const bool escape_hit  = escape_down && !scene->escape_was_down && !writing;
     scene->escape_was_down = escape_down;
 
     const bool tab_down = InputManager_IsKeyPressed(SDL_SCANCODE_TAB);
@@ -3368,6 +3457,8 @@ void Game_Free(void **scene_ref) {
     HelpPanel_Destroy(&scene->help);
     Lights_Destroy(&scene->lights);
     Companions_Destroy(&scene->companions);
+    ChatPanel_Destroy(&scene->chat);
+    AudioManager_SetTalking(false);
     Game_SetNetwork(NULL);
 
     free(*scene_ref);

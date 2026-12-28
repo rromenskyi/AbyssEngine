@@ -13,6 +13,7 @@ target_sources(${PROJECT_NAME}
         Lights.c Lights.h
         Loot.c Loot.h
         Missiles.c Missiles.h
+        ChatPanel.c ChatPanel.h
         Companions.c Companions.h
         Monsters.c Monsters.h
         Population.c Population.h

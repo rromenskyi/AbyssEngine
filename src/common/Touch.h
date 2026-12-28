@@ -17,6 +17,8 @@ typedef enum TouchButton {
     TOUCH_BUTTON_SKILL, // Fingers in the world are the right button instead
     TOUCH_BUTTON_STAND, // Shift
     TOUCH_BUTTON_NAMES, // Alt
+    TOUCH_BUTTON_TALK,  // Only as long as it is held
+    TOUCH_BUTTON_CHAT,  // Works like Return
     TOUCH_BUTTON_COUNT
 } TouchButton;
 
