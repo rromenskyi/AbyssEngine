@@ -3,6 +3,7 @@ target_sources(${PROJECT_NAME}
         Scene.c Scene.h
         SceneGame.c SceneGame.h
         SceneHeroList.c SceneHeroList.h
+        SceneLicense.c SceneLicense.h
         SceneMainMenu.c SceneMainMenu.h
         SceneSelectHero.c SceneSelectHero.h
         SceneIntroVideos.c SceneIntroVideos.h

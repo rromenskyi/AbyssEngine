@@ -16,7 +16,7 @@ the way, not the goal. When choosing what to do next, prefer the work that bring
 Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
-- Intro videos and main menu
+- A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes
 - Data tables, map tiles (DT1) and map layouts (DS1)
 - The Act I town, drawn from the user's own game files
@@ -159,7 +159,7 @@ On macOS every local build runs `clang-format` on `src/`. Elsewhere, run
 `cmake --build build-ninja --target clang-format` before committing.
 
 Running the game requires the original MPQ files and a configured `abyss.ini`; see `README.md`.
-Pass `--nointro` to skip the intro videos.
+Pass `--nointro` to skip the intro videos, or `--testmode` to start in the town at once with the first hero.
 
 Run test programs that draw without a window (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`) and with a time limit.
 Never block on a running game: start it in the background.

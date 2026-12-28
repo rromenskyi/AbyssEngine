@@ -14,6 +14,7 @@
 #include "scenes/Scene.h"
 #include "scenes/SceneGame.h"
 #include "scenes/SceneIntroVideos.h"
+#include "scenes/SceneLicense.h"
 #include "scenes/SceneMainMenu.h"
 #include "types/Palette.h"
 #include "util/Crypto.h"
@@ -110,7 +111,8 @@ int main(int argc, char **argv) {
         free(list);
         Scene_Set(SCENE_REF(Game));
     } else {
-        Scene_Set(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
+        License_SetNext(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
+        Scene_Set(SCENE_REF(License));
     }
     Label_InitializeCaches();
     InputManager_InitializeSingleton();

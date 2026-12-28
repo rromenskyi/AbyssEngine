@@ -155,7 +155,7 @@ To see the log on macOS, run the binary inside of the app bundle:
 
 ### Command Line Options
 
-- `--nointro`: skip the intro videos and go straight to the main menu
+- `--nointro`: skip the intro videos. The page about the project and its license is always shown
 
 With `open`, options go after `--args`.
 
