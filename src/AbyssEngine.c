@@ -24,6 +24,7 @@
 #include "types/Palette.h"
 #include "util/Crypto.h"
 #include <libavutil/log.h>
+#include <stdlib.h>
 
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
@@ -242,5 +243,8 @@ int main(int argc, char **argv) {
     SDL_DestroyWindow(sdl_window);
     SDL_Quit();
     Updater_Finish(argv);
+#ifdef ABYSS_IOS
+    exit(0); // SDL leaves an empty screen behind when this function returns
+#endif
     return 0;
 }
