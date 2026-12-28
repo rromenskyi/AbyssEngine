@@ -1,4 +1,4 @@
-# Network protocol, version 4
+# Network protocol, version 5
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -20,6 +20,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 2       | Shared monsters, allies and portals: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
 | 3       | Shared items, chests and quests: the events 9 to 16, damage to attackers in *ally* |
 | 4       | Writing and talking to each other: the events 17 and 18 |
+| 5       | Broken connections come back: tickets and counters in HELLO, WELCOME and PING, AWAY and BYE |
 
 ## Roles
 
@@ -28,6 +29,24 @@ The host listens on TCP port 27512. Each player decides about the own hero, nobo
 the number in messages of clients and uses the one that belongs to the connection.
 
 If a client leaves, its number is free again. If the host leaves, everybody goes on alone in the same world.
+
+## Coming back
+
+Connections break, above all those of tablets, which stop programs that nobody sees. So everybody can come back:
+
+- All messages after WELCOME are counted, in both directions. The sender keeps them until the other side has confirmed
+  them. PING does so every 2 seconds, with the number of messages that have arrived. An older number than the last one
+  means nothing.
+- The client gets a ticket with WELCOME. When the connection breaks, it connects again every 1.5 seconds and sends HELLO
+  with the ticket and the number of messages that it has got. The host answers with the same number of the player, the
+  same ticket, and its own count. Then both send again what the other side has not got. So every message arrives once
+  and in the right order, however often the connection breaks.
+- Poses and voices are not sent while there is no connection. Everything else waits, up to 4 MiB.
+- Whoever goes to the background says so with AWAY before, and again with 0 after coming back.
+- The place of a player who is gone without BYE is kept for 60 seconds, after AWAY for 10 minutes. Meanwhile somebody
+  else takes care of the area, and nobody can attack the hero. Whoever comes back sends ENTER again.
+- While the host is away or cannot be reached, the games of the others stand still. They can also go on alone.
+- A client with an unknown ticket gets REFUSED with 4.
 
 ## Monsters
 
@@ -61,7 +80,7 @@ What only one player can have is decided by the host, for all areas, and remembe
 - OPEN and OPENED do the same for chests, bodies and hiding places. The one named in OPENED lets the treasure fall.
 - Whoever enters an area gets everything that lies there and the chests that are open, before OWNER. Old ones make no
   noise and do not fall.
-- Whoever leaves the game waits a moment for an item that was asked for. If the connection breaks just then, it is lost.
+- Whoever leaves the game waits a moment for an item that was asked for.
 - At most 512 things lie in an area, then the oldest one disappears.
 
 ## Quests
@@ -98,16 +117,18 @@ closes the connection.
 
 | Type | Name    | From          | Content                                                       |
 |------|---------|---------------|---------------------------------------------------------------|
-| 0    | HELLO   | client        | u32 magic `0x59424121`, u16 version, *hero*                   |
-| 1    | WELCOME | host          | u8 number of the client, u32 seed of the world                |
-| 2    | REFUSED | host          | u8 reason: 2 other version, 3 the game is full                |
+| 0    | HELLO   | client        | u32 magic `0x59424121`, u16 version, u32 ticket (0 for new players), u32 number of messages that have arrived, *hero* |
+| 1    | WELCOME | host          | u8 number of the client, u32 seed of the world, u32 ticket, u32 number of messages that have arrived |
+| 2    | REFUSED | host          | u8 reason: 2 other version, 3 the game is full, 4 unknown ticket |
 | 3    | HERO    | both          | u8 number, u8 1 if the player has joined just now, *hero*     |
 | 4    | POSE    | both          | u8 number, *pose*                                             |
 | 5    | LEFT    | host          | u8 number                                                     |
-| 6    | PING    | both          | nothing                                                       |
+| 6    | PING    | both          | u32 number of messages that have arrived                      |
 | 7    | ENTER   | client        | u8 number, u8 area                                            |
 | 8    | OWNER   | host          | u8 area, u8 number of the owner, 255 for nobody               |
 | 9    | EVENT   | both          | u8 number of the sender, u8 kind, u8 target, content          |
+| 10   | AWAY    | both          | u8 number, u8 1 if the player is away, 0 after coming back    |
+| 11   | BYE     | both          | nothing. The sender leaves for good                           |
 
 **hero**: text name (up to 15 characters), u32 build (0 if it was not published), u8 class (0 Amazon, 1 Assassin,
 2 Necromancer, 3 Barbarian, 4 Paladin, 5 Sorceress, 6 Druid), u8 level, u8 shape (0 human, 1 wolf, 2 bear), text weapon
@@ -177,9 +198,9 @@ move, position how far it is thrown back, u32 time it changes sides. What a type
 2. The host sends REFUSED and closes the connection, or WELCOME, followed by HERO and POSE of everybody who is there.
 3. The others get the HERO of the new player, with the 1.
 4. Both sides send a POSE 20 times per second, and HERO when something about the hero changes. The host passes both on.
-5. Both send a PING every 2 seconds. Without any bytes for 30 seconds the connection counts as broken. Loading a level
+5. Both send a PING every 2 seconds. Without any bytes for 30 seconds the connection counts as broken, after AWAY only after 10 minutes. Loading a level
    may take long, so this time is not short.
-6. Whoever leaves closes the connection. The host tells the others with LEFT.
+6. Whoever leaves sends BYE and closes the connection. The host tells the others with LEFT.
 
 The receiver moves the image of a hero to a new place within about 100 milliseconds. If the distance is more than 12
 subtiles, or the area is another one, the hero appears there at once.

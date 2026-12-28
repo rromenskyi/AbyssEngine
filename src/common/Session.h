@@ -11,7 +11,7 @@
 // A game that several players share. One of them is the host, all others are connected to the host only, who passes
 // everything on. It knows nothing about sockets and drawing.
 // Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
-#define SESSION_VERSION     4
+#define SESSION_VERSION     5
 #define SESSION_MAX_PLAYERS 8
 #define SESSION_HOST        0 // The number of the host
 #define SESSION_MAX_AREAS   64
@@ -54,6 +54,7 @@ typedef struct SessionPlayer {
     bool        present;
     uint32_t    visit; // Another one for everybody who gets this number after somebody else
     SessionHero hero;
+    bool        away;   // For a moment, the place is kept
     bool        placed; // Has a pose
     SessionPose pose;
 } SessionPlayer;
@@ -129,7 +130,29 @@ Message Session_StartEvent(void); // Empty, for the content
 void    Session_SendEvent(Session *session, SessionEventType type, int target, const Message *content);
 bool    Session_TakeEvent(Session *session, SessionEvent *event); // Returns false if there are no more
 
+typedef enum SessionNewsType {
+    SESSION_NEWS_JOINED,
+    SESSION_NEWS_LEFT,
+    SESSION_NEWS_AWAY, // But may come back
+    SESSION_NEWS_BACK
+} SessionNewsType;
+
 // Who came or left since the last call. Returns false if there is nothing new.
-bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], bool *joined);
+bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], SessionNewsType *type);
+
+// Tablets stop programs that nobody sees. Say so before and after, then the others wait longer.
+void Session_SetAway(Session *session, bool away);
+void Session_Leave(Session *session); // For good. Otherwise the others wait for a new connection
+
+// A client whose connection breaks can come back with a new link, and nothing that was sent is lost. Until then, or
+// while the host is away, the game has to wait.
+bool     Session_IsWaiting(const Session *session);
+uint64_t Session_GetPatience(const Session *session); // Milliseconds until the session gives up
+bool     Session_NeedsLink(const Session *session);
+void     Session_Return(Session *session, const Link *link); // Takes the link in any case
+bool     Session_TakeReturn(Session *session);               // True once after coming back. Enter the area again then
+void     Session_GiveUp(Session *session);                   // Do not wait any longer
+
+void Session_SetSalt(Session *session, uint32_t salt); // Any number, so that nobody comes back to another game
 
 #endif // ABYSS_SESSION_H

@@ -18,6 +18,9 @@ void     Network_Destroy(Network **network);
 void     Network_Update(Network *network, uint64_t delta);
 Session *Network_GetSession(const Network *network);
 
+// Tablets stop programs that nobody sees, and close their connections. Call it right before and after.
+void Network_SetAway(Network *network, bool away);
+
 typedef struct FoundGame {
     uint32_t id; // One computer may answer from several addresses
     char     address[SOCKET_ADDRESS_LENGTH];

@@ -19,6 +19,7 @@
 #define PACKETS_A_FRAME 16
 #define GOODBYE_TIME    300
 #define WAIT_TIME       5
+#define RETRY_INTERVAL  1500 // To connect again
 
 struct Network {
     Session *session;
@@ -26,6 +27,9 @@ struct Network {
     Socket  *answers;    // For those who search
     Socket  *connection; // Of a client to the host, belongs to the session
     uint32_t id;
+    uint16_t port;
+    char     address[SOCKET_ADDRESS_LENGTH]; // Of the host
+    uint64_t retry_time;
 };
 
 struct NetworkSearch {
@@ -61,6 +65,8 @@ Network *Network_Host(const SessionHero *hero, uint32_t seed, uint16_t port) {
     result->id       = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)result ^ seed;
     result->answers  = Socket_OpenPackets(port); // Without it the address has to be typed
     result->session  = Session_CreateHost(hero, seed);
+    result->port     = Socket_GetPort(listener);
+    Session_SetSalt(result->session, result->id);
     return result;
 }
 
@@ -74,6 +80,8 @@ Network *Network_Join(const SessionHero *hero, const char *address, uint16_t por
     const Link link    = Network__CreateLink(socket);
     result->session    = Session_CreateClient(hero, &link);
     result->connection = socket;
+    result->port       = port;
+    snprintf(result->address, sizeof(result->address), "%s", address);
     return result;
 }
 
@@ -87,11 +95,13 @@ static void Network__Wait(void) {
 
 // Lets the last messages arrive, but not at any price
 static void Network__SayGoodbye(Network *network) {
+    Session_Leave(network->session);
     for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
         Network__Wait();
     }
     // Otherwise the session has closed the connection already
-    if (Session_GetState(network->session) != SESSION_STATE_OPEN || network->connection == NULL) {
+    if (Session_GetState(network->session) != SESSION_STATE_OPEN || network->connection == NULL ||
+        Session_NeedsLink(network->session)) {
         return;
     }
     // Closing at once would throw away what the other side has not read yet, so wait until it closes, too
@@ -145,7 +155,47 @@ static void Network__Answer(Network *network) {
     }
 }
 
+// The connection of a client has broken. The host may be gone for a moment only.
+static void Network__Reconnect(Network *network, uint64_t delta) {
+    if (!Session_NeedsLink(network->session)) {
+        network->retry_time = 0;
+        return;
+    }
+    network->connection  = NULL; // The session has closed it
+    network->retry_time += delta;
+    if (network->retry_time < RETRY_INTERVAL) {
+        return;
+    }
+    network->retry_time = 0;
+    Socket *socket      = Socket_Connect(network->address, network->port);
+    if (socket != NULL) {
+        const Link link     = Network__CreateLink(socket);
+        network->connection = socket;
+        Session_Return(network->session, &link);
+    }
+}
+
+void Network_SetAway(Network *network, bool away) {
+    Session_SetAway(network->session, away);
+    if (away) {
+        for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
+            Network__Wait();
+        }
+        return;
+    }
+    if (network->listener != NULL) { // The system may have closed them without a word
+        Socket_Destroy(&network->listener);
+        Socket_Destroy(&network->answers);
+        network->listener = Socket_Listen(network->port);
+        network->answers  = Socket_OpenPackets(network->port);
+        if (network->listener == NULL) {
+            LOG_WARN("Nobody can come back to this game");
+        }
+    }
+}
+
 void Network_Update(Network *network, uint64_t delta) {
+    Network__Reconnect(network, delta);
     Socket *socket = network->listener == NULL ? NULL : Socket_Accept(network->listener);
     for (int i = 0; socket != NULL && i < SESSION_MAX_PLAYERS; i++) {
         const Link link = Network__CreateLink(socket);

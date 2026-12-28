@@ -17,8 +17,10 @@ Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
 - Several players in the local network fight the same monsters in the same world, and share allies, town portals, items, chests and the progress in quests (`src/common/Session.c`, `docs/PROTOCOL.md`)
+- Players whose connection breaks come back to the game, and nothing gets lost (`Session_Return`)
 - Those players write (Enter) and talk (V) to each other (`ChatPanel.c`, `src/audio/Voice.c`)
-- A version for iPads with fingers instead of a mouse (`src/common/Touch.c`, `src/ios`, `extra/ios`)
+- A version for iPads (`src/common/Touch.c`, `src/ios`, `extra/ios`) with buttons for fights (`Game__UpdateButtons`) and
+  buttons for what can be done with an item (`GamePanels__ListCard`). It is tried on a Mac with `--touch`
 - A first start that asks for the folder of the game and writes `abyss.ini` (`src/common/FirstStart.c`)
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu

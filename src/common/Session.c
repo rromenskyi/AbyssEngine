@@ -8,11 +8,13 @@
 
 #define MAGIC           0x59424121U
 #define HEADER_SIZE     2       // The size of the message
-#define MAX_QUEUE       1048576 // Whoever cannot take more is gone
+#define MAX_QUEUE       4194304 // Whoever cannot take more is gone
 #define POSE_INTERVAL   50      // Milliseconds
 #define SILENCE_LIMIT   30000   // Loading a level may take long
 #define PING_INTERVAL   2000
 #define GREETING_LIMIT  5000
+#define RETURN_LIMIT    60000  // To come back after the connection broke
+#define AWAY_LIMIT      600000 // The same for those who said that they go away
 #define MAX_NEWS        16
 #define NOBODY_YET      (-1)
 #define NO_OWNER        255 // In messages
@@ -30,29 +32,46 @@ typedef enum MessageType {
     MESSAGE_HERO,    // Number, whether the player has come just now, hero
     MESSAGE_POSE,    // Number, pose
     MESSAGE_LEFT,    // Number
-    MESSAGE_PING,    // Nothing, but shows that somebody is there
+    MESSAGE_PING,    // How many messages have arrived. Also shows that somebody is there
     MESSAGE_ENTER,   // Number, area
     MESSAGE_OWNER,   // Area, number
-    MESSAGE_EVENT    // Number of the sender, type, target, content
+    MESSAGE_EVENT,   // Number of the sender, type, target, content
+    MESSAGE_AWAY,    // Number, whether the player is away now
+    MESSAGE_BYE      // Nothing, the sender leaves for good
 } MessageType;
 
+// The other end of a connection, which may break and be replaced by a new one. Messages after the greeting are counted,
+// and kept until the other side has confirmed them, so that nothing is lost or arrives twice.
 typedef struct Peer {
     bool     used;
+    bool     connected; // The link exists
     Link     link;
     bool     greeted; // The number is valid
+    bool     ready;   // The greeting is done on this link, too
     int      number;  // Of the player at the other end
+    uint32_t ticket;  // Who has it may come back
+    bool     away;    // Said so
     bool     leaving; // Closed as soon as everything is sent
-    uint64_t silence; // Milliseconds since the last bytes
+    bool     gone;    // Said good-bye
+    uint64_t silence; // Milliseconds since the last bytes, or since the connection broke
+    uint64_t attempt; // Milliseconds since this link began to say hello
     uint8_t  input[HEADER_SIZE + MESSAGE_MAX_SIZE];
     size_t   input_size;
-    uint8_t *output;
-    size_t   output_size;
-    size_t   output_capacity;
+    uint32_t received; // Counted messages
+    uint8_t  greeting[HEADER_SIZE + MESSAGE_MAX_SIZE];
+    size_t   greeting_size;
+    size_t   greeting_sent;
+    uint8_t *queue; // Counted messages that are not confirmed
+    size_t   queue_size;
+    size_t   queue_capacity;
+    size_t   queue_sent; // Bytes that the current link has taken
+    uint32_t first;      // The number of the first message in the queue
+    uint32_t count;
 } Peer;
 
 typedef struct News {
-    char name[HERO_NAME_MAX_LENGTH + 1];
-    bool joined;
+    char            name[HERO_NAME_MAX_LENGTH + 1];
+    SessionNewsType type;
 } News;
 
 typedef struct Event {
@@ -94,14 +113,31 @@ struct Session {
     int           event_count;
     uint32_t      last_item; // The last id
     uint32_t      visits;
+    uint32_t      tickets;
+    uint32_t      salt;     // Makes the tickets different in every game
+    bool          away;     // This computer said so
+    bool          returned; // The connection is new
 };
 
-static void Session__AddNews(Session *session, const char *name, bool joined) {
+static void Session__AddNews(Session *session, const char *name, SessionNewsType type) {
     if (session->news_count < MAX_NEWS) {
         News *news = &session->news[session->news_count++];
         snprintf(news->name, sizeof(news->name), "%s", name);
-        news->joined = joined;
+        news->type = type;
     }
+}
+
+static void Session__Frame(uint8_t *target, const Message *message) {
+    target[0] = (uint8_t)message->size;
+    target[1] = (uint8_t)(message->size >> 8);
+    memcpy(&target[HEADER_SIZE], message->data, message->size);
+}
+
+// Greetings are not counted, and only belong to the current link
+static void Session__SendGreeting(Peer *peer, const Message *message) {
+    Session__Frame(peer->greeting, message);
+    peer->greeting_size = HEADER_SIZE + message->size;
+    peer->greeting_sent = 0;
 }
 
 static void Session__Send(Peer *peer, const Message *message) {
@@ -109,16 +145,37 @@ static void Session__Send(Peer *peer, const Message *message) {
     if (!peer->used || message->broken) {
         return;
     }
-    if (peer->output_size + size > peer->output_capacity) {
-        peer->output_capacity = (peer->output_size + size) * 2;
-        peer->output          = realloc(peer->output, peer->output_capacity);
-        FAIL_IF_NULL(peer->output);
+    if (peer->queue_size + size > peer->queue_capacity) {
+        peer->queue_capacity = (peer->queue_size + size) * 2;
+        peer->queue          = realloc(peer->queue, peer->queue_capacity);
+        FAIL_IF_NULL(peer->queue);
     }
-    uint8_t *target = &peer->output[peer->output_size];
-    target[0]       = (uint8_t)message->size;
-    target[1]       = (uint8_t)(message->size >> 8);
-    memcpy(&target[HEADER_SIZE], message->data, message->size);
-    peer->output_size += size;
+    Session__Frame(&peer->queue[peer->queue_size], message);
+    peer->queue_size += size;
+    peer->count++;
+}
+
+// Forgets messages that have arrived. Returns false if the other side cannot have got so many.
+static bool Session__Confirm(Peer *peer, uint32_t received) {
+    const uint32_t count = received - peer->first;
+    size_t         size  = 0;
+    if (count > UINT32_MAX / 2) {
+        return true; // Written before the connection broke, newer ones have come with the greeting
+    }
+    if (count > peer->count) {
+        return false;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        size += HEADER_SIZE + (peer->queue[size] | ((size_t)peer->queue[size + 1] << 8));
+    }
+    peer->queue_size -= size;
+    peer->queue_sent  = peer->queue_sent > size ? peer->queue_sent - size : 0;
+    peer->first       = received;
+    peer->count      -= count;
+    if (size > 0) {
+        memmove(peer->queue, &peer->queue[size], peer->queue_size);
+    }
+    return true;
 }
 
 // The host sends to everybody except for one player, a client only knows the host
@@ -290,7 +347,8 @@ static void Session__GiveEvent(Session *session, int number, SessionEventType ty
     Message_WriteU8(&message, (uint32_t)from);
     Message_WriteU8(&message, (uint32_t)type);
     Message_WriteU8(&message, (uint32_t)target);
-    if (type == SESSION_EVENT_VOICE && peer != NULL && peer->output_size > MAX_VOICE_QUEUE) {
+    if (type == SESSION_EVENT_VOICE && peer != NULL &&
+        (!peer->ready || peer->queue_size - peer->queue_sent > MAX_VOICE_QUEUE)) {
         return; // Nobody wants to hear it much later
     }
     if (peer != NULL && message.size + size <= sizeof(message.data)) {
@@ -544,17 +602,60 @@ static void Session__RemovePlayer(Session *session, int number) {
         if (session->host) {
             Session__LeaveArea(session, number);
         }
-        Session__AddNews(session, session->players[number].hero.name, false);
+        Session__AddNews(session, session->players[number].hero.name, SESSION_NEWS_LEFT);
         memset(&session->players[number], 0, sizeof(SessionPlayer));
     }
 }
 
+static Message Session__CreateAwayMessage(int number, bool away) {
+    Message message = Session__Start(MESSAGE_AWAY);
+    Message_WriteU8(&message, (uint32_t)number);
+    Message_WriteU8(&message, away);
+    return message;
+}
+
+// The host tells the others about it. The place stays free for whoever is away, but the monsters need somebody else.
+static void Session__SetPlayerAway(Session *session, int number, bool away) {
+    SessionPlayer *player = &session->players[number];
+    if (!player->present || player->away == away) {
+        return;
+    }
+    player->away = away;
+    Session__AddNews(session, player->hero.name, away ? SESSION_NEWS_AWAY : SESSION_NEWS_BACK);
+    if (!session->host) {
+        return;
+    }
+    const Message message = Session__CreateAwayMessage(number, away);
+    Session__SendAll(session, &message, number);
+    if (away) {
+        Session__LeaveArea(session, number);
+        player->pose.safe  = true;
+        const Message pose = Session__CreatePoseMessage(session, number);
+        if (player->placed) {
+            Session__SendAll(session, &pose, number);
+        }
+    }
+}
+
+static void Session__CloseLink(Peer *peer) {
+    if (peer->connected) {
+        peer->link.close(peer->link.context);
+    }
+    peer->connected     = false;
+    peer->ready         = false;
+    peer->input_size    = 0;
+    peer->greeting_size = 0;
+    peer->greeting_sent = 0;
+    peer->queue_sent    = 0;
+}
+
+// The player at the other end does not come back
 static void Session__ClosePeer(Session *session, Peer *peer) {
     if (!peer->used) {
         return;
     }
-    peer->link.close(peer->link.context);
-    free(peer->output);
+    Session__CloseLink(peer);
+    free(peer->queue);
     const bool greeted = peer->greeted;
     const int  number  = peer->number;
     memset(peer, 0, sizeof(*peer));
@@ -573,14 +674,28 @@ static void Session__ClosePeer(Session *session, Peer *peer) {
     }
 }
 
+// The connection is gone, but maybe there will be a new one
+static void Session__BreakPeer(Session *session, Peer *peer) {
+    if (!peer->greeted || peer->leaving) {
+        Session__ClosePeer(session, peer);
+        return;
+    }
+    peer->silence = peer->ready ? 0 : peer->silence; // Attempts to come back do not start it again
+    Session__CloseLink(peer);
+    if (session->host) {
+        Session__SetPlayerAway(session, peer->number, true);
+    }
+}
+
 static Peer *Session__OpenPeer(Session *session, const Link *link) {
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
         Peer *peer = &session->peers[i];
         if (!peer->used) {
             memset(peer, 0, sizeof(*peer));
-            peer->used   = true;
-            peer->link   = *link;
-            peer->number = NOBODY_YET;
+            peer->used      = true;
+            peer->connected = true;
+            peer->link      = *link;
+            peer->number    = NOBODY_YET;
             return peer;
         }
     }
@@ -612,16 +727,78 @@ Session *Session_CreateHost(const SessionHero *hero, uint32_t seed) {
     return result;
 }
 
-Session *Session_CreateClient(const SessionHero *hero, const Link *link) {
-    Session *result = Session__Create(hero);
-    Peer    *peer   = Session__OpenPeer(result, link);
-    Message  hello  = Session__Start(MESSAGE_HELLO);
-    result->number  = NOBODY_YET;
+static void Session__SayHello(Session *session, Peer *peer) {
+    Message hello = Session__Start(MESSAGE_HELLO);
     Message_WriteU32(&hello, MAGIC);
     Message_WriteU16(&hello, SESSION_VERSION);
-    Session__WriteHero(&hello, hero);
-    Session__Send(peer, &hello);
+    Message_WriteU32(&hello, peer->ticket);
+    Message_WriteU32(&hello, peer->received);
+    Session__WriteHero(&hello,
+                       session->number == NOBODY_YET ? &session->self.hero : &session->players[session->number].hero);
+    Session__SendGreeting(peer, &hello);
+}
+
+Session *Session_CreateClient(const SessionHero *hero, const Link *link) {
+    Session *result = Session__Create(hero);
+    result->number  = NOBODY_YET;
+    Session__SayHello(result, Session__OpenPeer(result, link));
     return result;
+}
+
+bool Session_NeedsLink(const Session *session) {
+    return !session->host && session->state == SESSION_STATE_OPEN && !session->peers[0].connected;
+}
+
+void Session_Return(Session *session, const Link *link) {
+    if (!Session_NeedsLink(session)) {
+        link->close(link->context);
+        return;
+    }
+    Peer *peer      = &session->peers[0];
+    peer->connected = true;
+    peer->link      = *link;
+    peer->attempt   = 0;
+    Session__SayHello(session, peer);
+}
+
+void Session_SetSalt(Session *session, uint32_t salt) { session->salt = salt; }
+
+void Session_SetAway(Session *session, bool away) {
+    if (session->number == NOBODY_YET || session->away == away) {
+        return;
+    }
+    const Message message  = Session__CreateAwayMessage(session->number, away);
+    session->away          = away;
+    session->returned     |= !away && !session->host; // The host has given the area to somebody else
+    Session__SendAll(session, &message, NOBODY_YET);
+}
+
+bool Session_IsWaiting(const Session *session) {
+    const Peer *host = &session->peers[0];
+    return !session->host && session->state == SESSION_STATE_OPEN && (!host->ready || host->away);
+}
+
+uint64_t Session_GetPatience(const Session *session) {
+    const Peer    *host  = &session->peers[0];
+    const uint64_t limit = host->away ? AWAY_LIMIT : RETURN_LIMIT;
+    return Session_IsWaiting(session) && host->silence < limit ? limit - host->silence : 0;
+}
+
+void Session_GiveUp(Session *session) {
+    if (!session->host) {
+        Session__ClosePeer(session, &session->peers[0]);
+    }
+}
+
+bool Session_TakeReturn(Session *session) {
+    const bool result = session->returned;
+    session->returned = false;
+    return result;
+}
+
+void Session_Leave(Session *session) {
+    const Message message = Session__Start(MESSAGE_BYE);
+    Session__SendAll(session, &message, NOBODY_YET);
 }
 
 void Session_AddLink(Session *session, const Link *link) { Session__OpenPeer(session, link); }
@@ -633,8 +810,8 @@ void Session_Destroy(Session **session) {
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
         Peer *peer = &(*session)->peers[i];
         if (peer->used) {
-            peer->link.close(peer->link.context);
-            free(peer->output);
+            Session__CloseLink(peer);
+            free(peer->queue);
         }
     }
     for (int i = 0; i < SESSION_MAX_AREAS; i++) {
@@ -654,8 +831,44 @@ void Session_Destroy(Session **session) {
 static void Session__Refuse(Peer *peer, SessionState reason) {
     Message message = Session__Start(MESSAGE_REFUSED);
     Message_WriteU8(&message, reason);
-    Session__Send(peer, &message);
+    Session__SendGreeting(peer, &message);
     peer->leaving = true;
+}
+
+static void Session__Welcome(const Session *session, Peer *peer) {
+    Message welcome = Session__Start(MESSAGE_WELCOME);
+    Message_WriteU8(&welcome, (uint32_t)peer->number);
+    Message_WriteU32(&welcome, session->seed);
+    Message_WriteU32(&welcome, peer->ticket);
+    Message_WriteU32(&welcome, peer->received);
+    Session__SendGreeting(peer, &welcome);
+    peer->ready = true;
+}
+
+// Somebody comes back with a new link, which moves to the peer that is still waiting. The new one is free afterwards.
+static bool Session__WelcomeBack(Session *session, Peer *visitor, uint32_t ticket, uint32_t received) {
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        Peer *peer = &session->peers[i];
+        if (!peer->greeted || peer->ticket != ticket) {
+            continue;
+        }
+        if (!Session__Confirm(peer, received)) {
+            return false;
+        }
+        Session__CloseLink(peer); // It may not have noticed yet that the old one is gone
+        peer->connected = true;
+        peer->link      = visitor->link;
+        peer->silence   = 0;
+        free(visitor->queue);
+        memset(visitor, 0, sizeof(*visitor));
+        Session__Welcome(session, peer);
+        Session__SetPlayerAway(session, peer->number, true); // Has to enter the area again in any case
+        peer->away = false;
+        Session__SetPlayerAway(session, peer->number, false);
+        return true;
+    }
+    Session__Refuse(visitor, SESSION_STATE_LOST);
+    return true;
 }
 
 // Returns false if the other side is no player
@@ -669,8 +882,13 @@ static bool Session__Greet(Session *session, Peer *peer, Message *hello) {
         Session__Refuse(peer, SESSION_STATE_REFUSED_VERSION); // The rest may look different
         return true;
     }
+    const uint32_t ticket   = Message_ReadU32(hello);
+    const uint32_t received = Message_ReadU32(hello);
     if (!Session__ReadHero(hello, &hero) || !Message_IsComplete(hello)) {
         return false;
+    }
+    if (ticket != 0) {
+        return Session__WelcomeBack(session, peer, ticket, received);
     }
     for (int i = SESSION_MAX_PLAYERS - 1; i > SESSION_HOST; i--) {
         number = session->players[i].present ? number : i;
@@ -679,10 +897,10 @@ static bool Session__Greet(Session *session, Peer *peer, Message *hello) {
         Session__Refuse(peer, SESSION_STATE_REFUSED_FULL);
         return true;
     }
-    Message welcome = Session__Start(MESSAGE_WELCOME);
-    Message_WriteU8(&welcome, (uint32_t)number);
-    Message_WriteU32(&welcome, session->seed);
-    Session__Send(peer, &welcome);
+    peer->greeted = true;
+    peer->number  = number;
+    peer->ticket  = ((session->salt ^ session->seed) + (++session->tickets * 2654435761U)) | 1U; // Never zero
+    Session__Welcome(session, peer);
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
         if (session->players[i].present) {
             const Message other = Session__CreateHeroMessage(session, i, false);
@@ -692,13 +910,54 @@ static bool Session__Greet(Session *session, Peer *peer, Message *hello) {
             const Message pose = Session__CreatePoseMessage(session, i);
             Session__Send(peer, &pose);
         }
+        if (session->players[i].away) {
+            const Message away = Session__CreateAwayMessage(i, true);
+            Session__Send(peer, &away);
+        }
     }
     session->players[number] = (SessionPlayer){.present = true, .visit = ++session->visits, .hero = hero};
-    peer->greeted            = true;
-    peer->number             = number;
     const Message news       = Session__CreateHeroMessage(session, number, true);
     Session__SendAll(session, &news, number);
-    Session__AddNews(session, hero.name, true);
+    Session__AddNews(session, hero.name, SESSION_NEWS_JOINED);
+    return true;
+}
+
+// The answer of the host to a client
+static bool Session__HandleGreeting(Session *session, Peer *peer, MessageType type, Message *message) {
+    if (type == MESSAGE_REFUSED) {
+        const uint8_t reason = Message_ReadU8(message);
+        if (peer->greeted) {
+            return false; // The host has forgotten this player
+        }
+        session->state =
+            reason == SESSION_STATE_REFUSED_FULL ? SESSION_STATE_REFUSED_FULL : SESSION_STATE_REFUSED_VERSION;
+        peer->leaving = true;
+        return !message->broken;
+    }
+    const int      number   = Message_ReadU8(message);
+    const uint32_t seed     = Message_ReadU32(message);
+    const uint32_t ticket   = Message_ReadU32(message);
+    const uint32_t received = Message_ReadU32(message);
+    if (type != MESSAGE_WELCOME || number == SESSION_HOST || number >= SESSION_MAX_PLAYERS ||
+        !Message_IsComplete(message)) {
+        return false;
+    }
+    if (peer->greeted) { // Back again
+        if (ticket != peer->ticket || number != session->number || !Session__Confirm(peer, received)) {
+            return false;
+        }
+        session->returned = true;
+        peer->away        = false;
+    } else {
+        session->seed            = seed;
+        session->number          = number;
+        session->players[number] = session->self;
+        session->state           = SESSION_STATE_OPEN;
+        peer->number             = SESSION_HOST;
+        peer->ticket             = ticket;
+    }
+    peer->greeted = true;
+    peer->ready   = true;
     return true;
 }
 
@@ -708,32 +967,20 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
     if (session->host && type == MESSAGE_HELLO) {
         return Session__Greet(session, peer, message);
     }
-    if (!session->host && !peer->greeted) {
-        if (type == MESSAGE_REFUSED) {
-            const uint8_t reason = Message_ReadU8(message);
-            session->state =
-                reason == SESSION_STATE_REFUSED_FULL ? SESSION_STATE_REFUSED_FULL : SESSION_STATE_REFUSED_VERSION;
-            peer->leaving = true;
-            return !message->broken;
-        }
-        const int number = Message_ReadU8(message);
-        session->seed    = Message_ReadU32(message);
-        if (type != MESSAGE_WELCOME || number == SESSION_HOST || number >= SESSION_MAX_PLAYERS ||
-            !Message_IsComplete(message)) {
-            return false;
-        }
-        session->number          = number;
-        session->players[number] = session->self;
-        session->state           = SESSION_STATE_OPEN;
-        peer->greeted            = true;
-        peer->number             = SESSION_HOST;
-        return true;
+    if (!session->host && !peer->ready) {
+        return Session__HandleGreeting(session, peer, type, message);
     }
-    if (!peer->greeted) {
+    if (!peer->ready) {
         return false;
     }
+    peer->received++;
 
     if (type == MESSAGE_PING) {
+        const uint32_t received = Message_ReadU32(message);
+        return Message_IsComplete(message) && Session__Confirm(peer, received);
+    }
+    if (type == MESSAGE_BYE) {
+        peer->gone = true;
         return Message_IsComplete(message);
     }
 
@@ -778,7 +1025,7 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
             return false;
         }
         if (fresh && !player->present) {
-            Session__AddNews(session, hero.name, true);
+            Session__AddNews(session, hero.name, SESSION_NEWS_JOINED);
         }
         player->visit   = player->present ? player->visit : ++session->visits;
         player->present = true;
@@ -790,8 +1037,9 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
         if (!Message_IsComplete(message) || !player->present) {
             return false;
         }
-        player->pose   = pose;
-        player->placed = true;
+        player->pose      = pose;
+        player->pose.safe = pose.safe || player->away;
+        player->placed    = true;
         break;
     }
     case MESSAGE_ENTER: {
@@ -800,6 +1048,17 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
             return false;
         }
         Session__EnterArea(session, number, area);
+        return true;
+    }
+    case MESSAGE_AWAY: {
+        const bool away = Message_ReadU8(message) != 0;
+        if (!Message_IsComplete(message)) {
+            return false;
+        }
+        if (session->host || number == SESSION_HOST) {
+            peer->away = away;
+        }
+        Session__SetPlayerAway(session, number, away);
         return true;
     }
     case MESSAGE_LEFT:
@@ -844,7 +1103,10 @@ static bool Session__Receive(Session *session, Peer *peer) {
             start += HEADER_SIZE + size;
             if (!Session__Handle(session, peer, &message)) {
                 LOG_WARN("A player sent something wrong");
-                return false;
+                peer->gone = true;
+            }
+            if (!peer->used || peer->gone) {
+                return true; // The link belongs to somebody else now, or nobody needs it any more
             }
         }
         peer->input_size -= start;
@@ -853,53 +1115,92 @@ static bool Session__Receive(Session *session, Peer *peer) {
     return true;
 }
 
-static bool Session__Flush(Peer *peer) {
-    size_t sent = 0;
-    while (sent < peer->output_size) {
-        const int count = peer->link.send(peer->link.context, &peer->output[sent], peer->output_size - sent);
+// Returns false if the link is broken
+static bool Session__SendBytes(Peer *peer, const uint8_t *data, size_t size, size_t *sent) {
+    while (*sent < size) {
+        const int count = peer->link.send(peer->link.context, &data[*sent], size - *sent);
         if (count < 0) {
             return false;
         }
         if (count == 0) {
             break;
         }
-        sent += (size_t)count;
+        *sent += (size_t)count;
     }
-    peer->output_size -= sent;
-    if (sent > 0) {
-        memmove(peer->output, &peer->output[sent], peer->output_size);
+    return true;
+}
+
+static bool Session__Flush(Peer *peer) {
+    if (!Session__SendBytes(peer, peer->greeting, peer->greeting_size, &peer->greeting_sent)) {
+        return false;
     }
-    return peer->output_size <= MAX_QUEUE && !(peer->leaving && peer->output_size == 0);
+    const bool greeted = peer->greeting_sent == peer->greeting_size;
+    if (peer->ready && greeted && !Session__SendBytes(peer, peer->queue, peer->queue_size, &peer->queue_sent)) {
+        return false;
+    }
+    return !(peer->leaving && greeted);
+}
+
+// Finds out who is not there any more
+static void Session__UpdatePeer(Session *session, Peer *peer, uint64_t delta) {
+    const uint64_t passed  = delta < 1000 ? delta : 1000; // The program itself may have been busy
+    peer->silence         += passed;
+    if (peer->connected && !Session__Receive(session, peer)) {
+        Session__BreakPeer(session, peer);
+    }
+    if (!peer->used) {
+        return;
+    }
+    if (peer->gone || peer->queue_size > MAX_QUEUE) {
+        Session__ClosePeer(session, peer);
+    } else if (!peer->greeted) {
+        if (peer->silence > (session->host ? GREETING_LIMIT : SILENCE_LIMIT)) {
+            Session__ClosePeer(session, peer);
+        }
+    } else if (!peer->ready) {
+        peer->attempt += passed;
+        if (peer->silence > (peer->away ? AWAY_LIMIT : RETURN_LIMIT)) {
+            Session__ClosePeer(session, peer);
+        } else if (peer->connected && peer->attempt > GREETING_LIMIT) { // Nobody answers, try it again
+            Session__CloseLink(peer);
+        }
+    } else if (peer->silence > (peer->away ? AWAY_LIMIT : SILENCE_LIMIT)) {
+        Session__BreakPeer(session, peer);
+    }
 }
 
 void Session_Update(Session *session, uint64_t delta) {
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
-        Peer *peer = &session->peers[i];
-        if (!peer->used) {
-            continue;
-        }
-        const uint64_t limit  = peer->greeted || !session->host ? SILENCE_LIMIT : GREETING_LIMIT;
-        peer->silence        += delta < 1000 ? delta : 1000; // The program itself may have been busy
-        if (!Session__Receive(session, peer) || peer->silence > limit) {
-            Session__ClosePeer(session, peer);
+        if (session->peers[i].used) {
+            Session__UpdatePeer(session, &session->peers[i], delta);
         }
     }
     session->ping_time += delta;
     if (session->ping_time >= PING_INTERVAL) {
-        const Message message = Session__Start(MESSAGE_PING);
-        session->ping_time    = 0;
-        Session__SendAll(session, &message, NOBODY_YET);
+        session->ping_time = 0;
+        for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+            Peer *peer = &session->peers[i];
+            if (peer->ready) {
+                Message message = Session__Start(MESSAGE_PING);
+                Message_WriteU32(&message, peer->received);
+                Session__Send(peer, &message);
+            }
+        }
     }
     session->pose_time += delta;
     if (session->pose_time >= POSE_INTERVAL && session->number != NOBODY_YET &&
         session->players[session->number].placed) {
         const Message message = Session__CreatePoseMessage(session, session->number);
         session->pose_time    = 0;
-        Session__SendAll(session, &message, session->number);
+        for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+            if (session->peers[i].ready) { // Nobody needs old ones
+                Session__Send(&session->peers[i], &message);
+            }
+        }
     }
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
-        if (session->peers[i].used && !Session__Flush(&session->peers[i])) {
-            Session__ClosePeer(session, &session->peers[i]);
+        if (session->peers[i].connected && !Session__Flush(&session->peers[i])) {
+            Session__BreakPeer(session, &session->peers[i]);
         }
     }
 }
@@ -908,12 +1209,8 @@ bool Session_Flush(Session *session) {
     bool result = true;
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
         Peer *peer = &session->peers[i];
-        if (peer->used && peer->output_size > 0) {
-            if (Session__Flush(peer)) {
-                result = result && peer->output_size == 0;
-            } else {
-                peer->output_size = 0; // It cannot be reached any more
-            }
+        if (peer->connected && Session__Flush(peer)) { // Others cannot be reached any more
+            result = result && peer->queue_sent == peer->queue_size;
         }
     }
     return result;
@@ -1009,12 +1306,12 @@ bool Session_TakeEvent(Session *session, SessionEvent *event) {
     return true;
 }
 
-bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], bool *joined) {
+bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], SessionNewsType *type) {
     if (session->news_count == 0) {
         return false;
     }
     memcpy(name, session->news[0].name, sizeof(session->news[0].name));
-    *joined = session->news[0].joined;
+    *type = session->news[0].type;
     session->news_count--;
     memmove(&session->news[0], &session->news[1], (size_t)session->news_count * sizeof(News));
     return true;

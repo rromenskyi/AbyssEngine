@@ -17,6 +17,7 @@
 #include "../common/Walker.h"
 #include "../common/WeaponSounds.h"
 #include "../common/Wilderness.h"
+#include "../drawing/Button.h"
 #include "../drawing/Character.h"
 #include "../drawing/ChatPanel.h"
 #include "../drawing/Companions.h"
@@ -272,6 +273,8 @@ typedef struct SceneGame {
     unsigned     gossip[PERSON_COUNT]; // How often they were asked
     Label       *level_label;
     Label       *help_label;
+    Label       *waiting_label; // For the host
+    Button      *alone_button;
     Label       *name_label;
     Label       *foe_label;
     Label       *loot_label;
@@ -553,9 +556,12 @@ static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
     Game__UpdateLevel(scene);
 }
 
+static bool Game__IsWaiting(const SceneGame *scene);
+
 static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
     const SceneGame *scene = context;
-    if (scene->panels == NULL || scene->dead || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu)) {
+    if (scene->panels == NULL || scene->dead || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu) ||
+        Game__IsWaiting(scene)) {
         return TOUCH_PLACE_MENU;
     }
     if (!GamePanels_IsOver(scene->panels, x, y)) {
@@ -589,6 +595,11 @@ static bool Game__OnSystemEvent(void *context, SDL_Event *event) {
         GamePanels_Save(scene->panels);
         AudioManager_SetTalking(false);
     }
+    if (current_network != NULL && event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        Network_SetAway(current_network, true); // The others wait then
+    } else if (current_network != NULL && event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        Network_SetAway(current_network, false);
+    }
     return true;
 }
 
@@ -620,7 +631,10 @@ void *Game_Create(void) {
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
-    result->help_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    result->help_label    = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    result->waiting_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    result->alone_button  = Button_Create(BUTTON_STYLE_WIDE, "GO ON ALONE", (VIEW_WIDTH / 2) - 136, 280);
+    Label_SetAlignment(result->waiting_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
     Label_SetAlignment(result->help_label, LABEL_ALIGN_BEGIN, LABEL_ALIGN_BEGIN);
 
     result->name_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
@@ -988,6 +1002,15 @@ void Game_Render(void *scene_ref) {
         GamePanels_Draw(scene->panels);
     }
     HelpPanel_Draw(scene->help);
+    if (Game__IsWaiting(scene)) {
+        const SDL_Rect back = {200, 230, 400, 110};
+        SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xD0);
+        Draw_Fill(&back);
+        SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+        Label_Draw(scene->waiting_label, VIEW_WIDTH / 2, back.y + 20);
+        Button_Draw(scene->alone_button);
+    }
     GameMenu_Draw(scene->menu);
     if (scene->dialog != NULL) {
         Dialog_Draw(scene->dialog);
@@ -3395,7 +3418,7 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
                                      .safe   = Game__IsSafe(scene)};
     SessionHero           hero    = Game_GetSessionHero();
     char                  name[HERO_NAME_MAX_LENGTH + 1];
-    bool                  joined;
+    SessionNewsType       news;
     hero.level   = (uint8_t)GamePanels_GetHeroLevel(scene->panels);
     hero.shape   = (uint8_t)scene->shape;
     hero.look    = scene->look;
@@ -3406,9 +3429,16 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
     Companions_Update(scene->companions, session, delta);
     Game__UpdateControl(scene, session, delta);
     Game__UpdateChat(scene, session, delta);
-    while (Session_TakeNews(session, name, &joined)) {
-        char text[64];
-        snprintf(text, sizeof(text), "%s %s the game", name, joined ? "joined" : "left");
+    if (Session_TakeReturn(session)) {
+        scene->entered = NO_AREA; // Somebody else may have changed something there
+    }
+    while (Session_TakeNews(session, name, &news)) {
+        static const char *const texts[] = {[SESSION_NEWS_JOINED] = "%s joined the game",
+                                            [SESSION_NEWS_LEFT]   = "%s left the game",
+                                            [SESSION_NEWS_AWAY]   = "%s is away for a moment",
+                                            [SESSION_NEWS_BACK]   = "%s is back"};
+        char                     text[64];
+        snprintf(text, sizeof(text), texts[news], name);
         GamePanels_ShowMessage(scene->panels, text);
     }
     const int players = Session_CountPlayers(session);
@@ -3436,6 +3466,22 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
             scene->portals[i].open = scene->portals[i].open && i == scene->slot;
         }
         GamePanels_ShowMessage(scene->panels, "The connection is gone. You go on alone");
+    }
+}
+
+// Without the host nothing can be decided. Returns whether the game stands still until the host is back.
+static bool Game__IsWaiting(const SceneGame *scene) {
+    return current_network != NULL && scene->panels != NULL && Session_IsWaiting(Network_GetSession(current_network));
+}
+
+static void Game__UpdateWaiting(SceneGame *scene) {
+    Session *session = Network_GetSession(current_network);
+    char     text[96];
+    snprintf(text, sizeof(text), "Waiting for %s... %d", Session_GetPlayer(session, SESSION_HOST)->hero.name,
+             (int)(Session_GetPatience(session) / 1000));
+    Label_SetText(scene->waiting_label, text);
+    if (Button_Update(scene->alone_button)) {
+        Session_GiveUp(session);
     }
 }
 
@@ -3515,9 +3561,16 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         bool right;
         InputManager_GetMouseButtons(&scene->mouse_was_down, NULL, &right);
         scene->right_was_down = right;
-        if (current_network == NULL || !GameMenu_IsOpen(scene->menu)) {
+        if (current_network == NULL || !GameMenu_IsOpen(scene->menu) || Game__IsWaiting(scene)) {
             return;
         }
+    }
+    if (Game__IsWaiting(scene)) {
+        bool right;
+        Game__UpdateWaiting(scene);
+        InputManager_GetMouseButtons(&scene->mouse_was_down, NULL, &right);
+        scene->right_was_down = right;
+        return;
     }
     const bool controlled = !GameMenu_IsOpen(scene->menu);
     HelpPanel_Update(scene->help);
@@ -3667,6 +3720,8 @@ void Game_Free(void **scene_ref) {
     }
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
+    Label_Destroy(&scene->waiting_label);
+    Button_Destroy(&scene->alone_button);
     MapPanel_Destroy(&scene->map_panel);
     GameMenu_Destroy(&scene->menu);
     HelpPanel_Destroy(&scene->help);

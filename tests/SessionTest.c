@@ -120,10 +120,18 @@ static void run(Session **sessions, int count, int steps) {
     }
 }
 
-static bool take_news(Session *session, const char *expected_name, bool expected) {
-    char name[HERO_NAME_MAX_LENGTH + 1];
-    bool joined;
-    return Session_TakeNews(session, name, &joined) && strcmp(name, expected_name) == 0 && joined == expected;
+static bool take_news(Session *session, const char *expected_name, SessionNewsType expected) {
+    char            name[HERO_NAME_MAX_LENGTH + 1];
+    SessionNewsType type;
+    return Session_TakeNews(session, name, &type) && strcmp(name, expected_name) == 0 && type == expected;
+}
+
+// Says good-bye before
+static void leave(Session **session) {
+    Session_Leave(*session);
+    for (int i = 0; i < 1000 && !Session_Flush(*session); i++) {
+    }
+    Session_Destroy(session);
 }
 
 static void test_message(void) {
@@ -152,7 +160,7 @@ static void test_players(void) {
     run(sessions, 2, 200);
     assert(Session_GetState(sessions[1]) == SESSION_STATE_OPEN && Session_GetSeed(sessions[1]) == 4711);
     assert(Session_GetOwnNumber(sessions[1]) == 1 && Session_CountPlayers(sessions[1]) == 2);
-    assert(take_news(sessions[0], "Ann", true) && !take_news(sessions[0], "", true));
+    assert(take_news(sessions[0], "Ann", SESSION_NEWS_JOINED) && !take_news(sessions[0], "", SESSION_NEWS_JOINED));
 
     const SessionPose place = {3, 100.5, 42.25, 2, true, 9, 40000, 80, true};
     Session_SetPose(sessions[1], &place);
@@ -167,7 +175,7 @@ static void test_players(void) {
         assert(ann->pose.life == 80 && strcmp(ann->hero.look.parts[BODY_PART_HEAD], "cap") == 0);
         assert(Session_CountPlayers(sessions[i]) == 3);
     }
-    assert(take_news(sessions[1], "Bob", true));
+    assert(take_news(sessions[1], "Bob", SESSION_NEWS_JOINED));
 
     // Changes reach everybody
     SessionHero hero = create_hero("Ann");
@@ -177,16 +185,16 @@ static void test_players(void) {
     assert(strcmp(Session_GetPlayer(sessions[2], 1)->hero.look.parts[BODY_PART_HEAD], "crn") == 0);
 
     // Somebody leaves, and the number is free again
-    Session_Destroy(&sessions[1]);
+    leave(&sessions[1]);
     run(sessions, 3, 300);
-    assert(take_news(sessions[0], "Bob", true) && take_news(sessions[0], "Ann", false));
-    assert(take_news(sessions[2], "Ann", false) && !Session_GetPlayer(sessions[2], 1)->present);
+    assert(take_news(sessions[0], "Bob", SESSION_NEWS_JOINED) && take_news(sessions[0], "Ann", SESSION_NEWS_LEFT));
+    assert(take_news(sessions[2], "Ann", SESSION_NEWS_LEFT) && !Session_GetPlayer(sessions[2], 1)->present);
     sessions[1] = join(sessions[0], "Eve");
     run(sessions, 3, 300);
     assert(Session_GetOwnNumber(sessions[1]) == 1 && Session_CountPlayers(sessions[2]) == 3);
 
     // Without the host the game is over for the others
-    Session_Destroy(&sessions[0]);
+    leave(&sessions[0]);
     run(sessions, 3, 300);
     assert(Session_GetState(sessions[1]) == SESSION_STATE_LOST && Session_CountPlayers(sessions[1]) == 1);
     Session_Destroy(&sessions[1]);
@@ -259,7 +267,7 @@ static void test_strange_player(void) {
             const size_t size           = 1 + next_random(80);
             pipe->data[pipe->written++] = (uint8_t)size;
             pipe->data[pipe->written++] = 0;
-            pipe->data[pipe->written++] = (uint8_t)(3 + next_random(8));
+            pipe->data[pipe->written++] = (uint8_t)(3 + next_random(9));
             for (size_t b = 1; b < size; b++) {
                 pipe->data[pipe->written++] = (uint8_t)next_random(next_random(2) == 0 ? 8 : 256);
             }
@@ -268,7 +276,7 @@ static void test_strange_player(void) {
         SessionEvent event;
         while (Session_TakeEvent(sessions[0], &event) || Session_TakeEvent(sessions[1], &event)) {
         }
-        Session_Destroy(&strange);
+        leave(&strange);
         run(sessions, 2, 5);
     }
     run(sessions, 2, 1500);
@@ -376,7 +384,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 4 && sum == 0xFA250074U);
+    assert(SESSION_VERSION == 5 && sum == 0x09EF38E5U);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -464,7 +472,7 @@ static void test_areas(void) {
     Session_Enter(sessions[0], 6);
     run(sessions, 3, 100);
     assert(Session_GetOwner(sessions[2], 5) == 2 && Session_GetOwner(sessions[0], 6) == 1);
-    Session_Destroy(&sessions[2]);
+    leave(&sessions[2]);
     run(sessions, 3, 100);
     assert(Session_GetOwner(sessions[1], 5) == SESSION_NOBODY);
     Session_Enter(sessions[1], 5);
@@ -617,7 +625,140 @@ static void test_things(void) {
     }
 }
 
+static void break_link(Session *session, Link *near_end) {
+    End *end         = near_end->context;
+    end->in->broken  = true;
+    end->out->broken = true;
+    (void)session;
+}
+
+static Message create_number(uint32_t number) {
+    Message content = Session_StartEvent();
+    Message_WriteU32(&content, number);
+    return content;
+}
+
+// Connections break again and again, but every message arrives once and in the right order
+static void test_return(void) {
+    const SessionHero dad         = create_hero("Dad");
+    const SessionHero ann         = create_hero("Ann");
+    Session          *sessions[2] = {Session_CreateHost(&dad, 5)};
+    SessionEvent      event;
+    Link              near_end;
+    Link              far_end;
+    uint32_t          sent[2] = {0, 0};
+    uint32_t          seen[2] = {0, 0};
+    int               returns = 0;
+    create_links(&near_end, &far_end);
+    Session_AddLink(sessions[0], &far_end);
+    sessions[1] = Session_CreateClient(&ann, &near_end);
+    run(sessions, 2, 200);
+    for (int i = 0; i < 3000; i++) {
+        for (int k = 0; k < 2; k++) {
+            if (next_random(3) == 0) { // Portals reach everybody
+                const Message content = create_number(++sent[k]);
+                Session_SendEvent(sessions[k], SESSION_EVENT_PORTAL, 0, &content);
+            }
+        }
+        if (Session_NeedsLink(sessions[1]) && next_random(4) == 0) {
+            assert(Session_IsWaiting(sessions[1]) && Session_GetPatience(sessions[1]) > 0);
+            create_links(&near_end, &far_end);
+            Session_AddLink(sessions[0], &far_end);
+            Session_Return(sessions[1], &near_end);
+        } else if (!Session_NeedsLink(sessions[1]) && next_random(60) == 0) {
+            break_link(sessions[1], &near_end); // Also in the middle of a greeting
+        }
+        run(sessions, 2, 3);
+        returns += Session_TakeReturn(sessions[1]);
+        for (int k = 0; k < 2; k++) {
+            while (Session_TakeEvent(sessions[k], &event)) {
+                assert(event.type == SESSION_EVENT_PORTAL && Message_ReadU32(&event.content) == ++seen[1 - k]);
+            }
+        }
+    }
+    while (Session_NeedsLink(sessions[1]) || !Session_GetPlayer(sessions[0], 1)->present ||
+           Session_IsWaiting(sessions[1])) {
+        if (Session_NeedsLink(sessions[1])) {
+            create_links(&near_end, &far_end);
+            Session_AddLink(sessions[0], &far_end);
+            Session_Return(sessions[1], &near_end);
+        }
+        run(sessions, 2, 3);
+    }
+    run(sessions, 2, 2000);
+    for (int k = 0; k < 2; k++) {
+        while (Session_TakeEvent(sessions[k], &event)) {
+            assert(Message_ReadU32(&event.content) == ++seen[1 - k]);
+        }
+        assert(sent[k] > 500 && seen[k] == sent[k]);
+    }
+    assert(returns > 10 && Session_GetOwnNumber(sessions[1]) == 1 && Session_CountPlayers(sessions[0]) == 2);
+
+    // Nobody waits forever
+    break_link(sessions[1], &near_end);
+    run(sessions, 2, 100);
+    assert(Session_GetPlayer(sessions[0], 1)->present && Session_GetPlayer(sessions[0], 1)->away);
+    run(sessions, 2, 3200);
+    assert(!Session_GetPlayer(sessions[0], 1)->present && Session_GetState(sessions[1]) == SESSION_STATE_LOST);
+
+    // Nor longer than the player wants to, and other games do not know the ticket
+    sessions[1] = (Session_Destroy(&sessions[1]), join(sessions[0], "Bob"));
+    run(sessions, 2, 200);
+    Session_GiveUp(sessions[1]);
+    assert(Session_GetState(sessions[1]) == SESSION_STATE_LOST && !Session_IsWaiting(sessions[1]));
+    Session_Destroy(&sessions[1]);
+    Session_Destroy(&sessions[0]);
+}
+
+// Tablets in the background
+static void test_away(void) {
+    const SessionHero dad         = create_hero("Dad");
+    Session          *sessions[3] = {Session_CreateHost(&dad, 5)};
+    sessions[1]                   = join(sessions[0], "Ann");
+    run(sessions, 2, 200);
+    sessions[2] = join(sessions[0], "Bob");
+    run(sessions, 3, 300);
+    Session_Enter(sessions[1], 4);
+    run(sessions, 3, 100);
+    Session_Enter(sessions[0], 4);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[2], 4) == 1);
+    while (take_news(sessions[2], "Ann", SESSION_NEWS_JOINED) || take_news(sessions[2], "Bob", SESSION_NEWS_JOINED)) {
+    }
+
+    // Somebody else takes care of the monsters in the meantime, for up to ten minutes
+    Session_SetAway(sessions[1], true);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[2], 4) == 0 && Session_GetPlayer(sessions[2], 1)->away);
+    assert(take_news(sessions[2], "Ann", SESSION_NEWS_AWAY));
+    Session *others[] = {sessions[0], sessions[2]};
+    run(others, 2, 25000);
+    assert(Session_GetPlayer(sessions[0], 1)->present);
+    Session_SetAway(sessions[1], false);
+    assert(Session_TakeReturn(sessions[1]) && !Session_TakeReturn(sessions[1]));
+    run(sessions, 3, 200);
+    assert(take_news(sessions[2], "Ann", SESSION_NEWS_BACK) && !Session_GetPlayer(sessions[2], 1)->away);
+
+    // Without the host everybody waits
+    Session_SetAway(sessions[0], true);
+    run(sessions, 3, 100);
+    assert(Session_IsWaiting(sessions[1]) && Session_IsWaiting(sessions[2]) && !Session_IsWaiting(sessions[0]));
+    run(&sessions[1], 2, 25000);
+    assert(Session_GetState(sessions[2]) == SESSION_STATE_OPEN);
+    Session_SetAway(sessions[0], false);
+    run(sessions, 3, 200);
+    assert(!Session_IsWaiting(sessions[1]) && !Session_IsWaiting(sessions[2]));
+    for (int i = 2; i >= 0; i--) {
+        Session_Destroy(&sessions[i]);
+    }
+}
+
 int main(void) {
+    for (uint32_t i = 1; i <= 10; i++) {
+        random_state = i;
+        test_return();
+        test_away();
+    }
     test_format();
     test_areas();
     test_item_records();

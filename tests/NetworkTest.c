@@ -60,6 +60,22 @@ int main(void) {
     }
     assert(Session_GetPlayer(Network_GetSession(host), 1)->pose.area == 1);
 
+    // The host is a tablet that goes to the background. Afterwards it listens again, and the client finds it.
+    Network_SetAway(host, true);
+    for (int i = 0; i < MAX_STEPS && !Session_IsWaiting(Network_GetSession(client)); i++) {
+        Network_Update(client, 5);
+        WAIT();
+    }
+    assert(Session_IsWaiting(Network_GetSession(client)));
+    Network_SetAway(host, false);
+    for (int i = 0; i < MAX_STEPS && Session_IsWaiting(Network_GetSession(client)); i++) {
+        Network_Update(client, 5);
+        Network_Update(host, 5);
+        WAIT();
+    }
+    assert(!Session_IsWaiting(Network_GetSession(client)));
+    assert(Session_GetPlayer(Network_GetSession(host), 1)->present);
+
     // What is sent at the very end still arrives, and the other side notices that somebody is gone
     Session *last = Network_GetSession(client);
     Session_Enter(last, 3);
