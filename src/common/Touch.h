@@ -1,0 +1,54 @@
+#ifndef ABYSS_TOUCH_H
+#define ABYSS_TOUCH_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// Turns fingers into what a mouse would do. Knows nothing about the screen and the system.
+//
+// In the world a finger is the held left button. On panels a short touch is a click, a long one uses things like the
+// right button, and pulling something carries it to where the finger ends. In the belt a short touch drinks.
+#define TOUCH_MAX_FINGERS 10
+
+typedef enum TouchPlace { TOUCH_PLACE_WORLD, TOUCH_PLACE_PANEL, TOUCH_PLACE_BELT } TouchPlace;
+
+// Buttons on the screen. They stay on after a short touch, or work as long as they are held.
+typedef enum TouchButton {
+    TOUCH_BUTTON_SKILL, // Fingers in the world are the right button instead
+    TOUCH_BUTTON_STAND, // Shift
+    TOUCH_BUTTON_NAMES, // Alt
+    TOUCH_BUTTON_COUNT
+} TouchButton;
+
+typedef enum TouchActionType {
+    TOUCH_ACTION_MOVE,
+    TOUCH_ACTION_LEFT_DOWN,
+    TOUCH_ACTION_LEFT_UP,
+    TOUCH_ACTION_RIGHT_DOWN,
+    TOUCH_ACTION_RIGHT_UP
+} TouchActionType;
+
+typedef struct TouchAction {
+    TouchActionType type;
+    int             x;
+    int             y;
+} TouchAction;
+
+typedef struct Touch Touch;
+
+Touch *Touch_Create(void);
+void   Touch_Destroy(Touch **touch);
+
+// The place is where the finger comes down
+void Touch_Press(Touch *touch, int64_t finger, int x, int y, TouchPlace place);
+void Touch_PressButton(Touch *touch, int64_t finger, TouchButton button);
+void Touch_Move(Touch *touch, int64_t finger, int x, int y);
+void Touch_Release(Touch *touch, int64_t finger, int x, int y);
+void Touch_Reset(Touch *touch); // Forgets the fingers and switches all buttons off
+void Touch_Update(Touch *touch, uint64_t delta);
+bool Touch_IsOn(const Touch *touch, TouchButton button);
+
+// At most one press or release each time, so that the game sees all of them. Returns false if there is nothing to do.
+bool Touch_TakeAction(Touch *touch, TouchAction *action);
+
+#endif // ABYSS_TOUCH_H

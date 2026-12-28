@@ -3,6 +3,7 @@
 #include "ConfigurationTemplate.h"
 #include "GameFolder.h"
 #include "Logging.h"
+#include "Platform.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +20,18 @@
 #define HELP_ADDRESS "https://github.com/rromenskyi/AbyssEngine#absolutely-no-piracy"
 #define PATH_LENGTH  4096
 #define TEXT_LENGTH  2048
+#ifdef ABYSS_IOS
+#define MAX_CONFIGURATION 65536
+#endif
 
+#ifdef ABYSS_IOS
+#define EXPLANATION                                                                                                    \
+    "You need your own copy of Diablo II with the expansion Lord of Destruction, installed on a computer with "        \
+    "Windows. Diablo II: Resurrected is a different game, its files do not work.\n\n"                                  \
+    "Copy the folder \"Diablo II\" to this iPad: connect it to a Mac, select it in the Finder, open Files, and drag "  \
+    "the folder to Abyss Engine. Or use the app Files: On My iPad, Abyss Engine. Then tap \"Check again\"."
+#define CHOOSE_TEXT "Check again"
+#else // ABYSS_IOS
 #define EXPLANATION                                                                                                    \
     "You need your own copy of Diablo II and of the expansion Lord of Destruction, both of them. "                     \
     "Diablo II: Resurrected is a different game, its files do not work.\n\n"                                           \
@@ -27,15 +39,17 @@
     "install it on a computer with Windows, and copy the whole folder \"Diablo II\" to this one. It contains files "   \
     "like d2data.mpq and d2exp.mpq.\n\n"                                                                               \
     "If you do not have it: Blizzard still sells the classic games. \"How to buy\" opens a page with the details."
+#define CHOOSE_TEXT "Choose folder..."
+#endif // ABYSS_IOS
 
 typedef enum Answer { ANSWER_QUIT, ANSWER_HELP, ANSWER_CHOOSE, ANSWER_USE } Answer;
 
 static Answer FirstStart__Ask(const char *text, bool usable) {
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT,              ANSWER_QUIT,   "Quit"            },
-        {0,                                                    ANSWER_HELP,   "How to buy"      },
-        {usable ? 0 : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, ANSWER_CHOOSE, "Choose folder..."},
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT,              ANSWER_USE,    "Use this folder" }
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT,              ANSWER_QUIT,   "Quit"           },
+        {0,                                                    ANSWER_HELP,   "How to buy"     },
+        {usable ? 0 : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, ANSWER_CHOOSE, CHOOSE_TEXT      },
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT,              ANSWER_USE,    "Use this folder"}
     };
     const SDL_MessageBoxData box    = {.flags      = SDL_MESSAGEBOX_INFORMATION,
                                        .title      = "Abyss Engine: where is Diablo II?",
@@ -64,6 +78,10 @@ static bool FirstStart__ChooseFolder(char *path, size_t size) {
         CoUninitialize();
     }
     return result && (size_t)snprintf(path, size, "%s", chosen) < size;
+#elif defined(ABYSS_IOS)
+    (void)path;
+    (void)size;
+    return false; // There is only one place where it can be
 #elif defined(__APPLE__)
     const char *arguments[] = {"osascript",
                                "-e",
@@ -106,10 +124,14 @@ static bool FirstStart__FindFolder(char *path, size_t size) {
     static const char *const places[] = {"C:/Program Files (x86)/Diablo II", "C:/Program Files/Diablo II",
                                          "C:/Games/Diablo II", "C:/Diablo II"};
     const char              *home     = "";
-#else  // _WIN32
+#else // _WIN32
+#ifdef ABYSS_IOS
+    static const char *const places[] = {"/Documents", "/Documents/Diablo II"};
+#else
     static const char *const places[] = {"/Games/Diablo II", "/Diablo II", "/Documents/Diablo II",
                                          "/.wine/drive_c/Program Files (x86)/Diablo II"};
-    const char              *home     = getenv("HOME");
+#endif
+    const char *home = getenv("HOME");
 #endif // _WIN32
     for (size_t i = 0; home != NULL && i < sizeof(places) / sizeof(places[0]); i++) {
         GameFolder folder;
@@ -182,13 +204,41 @@ static bool FirstStart__Write(const char *config_path, const char *text) {
     return true;
 }
 
+#ifdef ABYSS_IOS
+// The folder of the app gets another name with every new version
+static bool FirstStart__UpdatePath(const char *config_path) {
+    static char old[MAX_CONFIGURATION];
+    char        path[PATH_LENGTH];
+    GameFolder  folder;
+    if (!FirstStart__FindFolder(path, sizeof(path))) {
+        remove(config_path);
+        return FirstStart_Run(config_path);
+    }
+    FILE *file = fopen(config_path, "rb");
+    if (file == NULL) {
+        return false;
+    }
+    old[fread(old, 1, sizeof(old) - 1, file)] = '\0';
+    fclose(file);
+    GameFolder_Read(&folder, path);
+    char      *text   = GameFolder_CreateConfiguration(&folder, path, old);
+    const bool result = text != NULL && FirstStart__Write(config_path, text);
+    free(text);
+    return result;
+}
+#endif // ABYSS_IOS
+
 bool FirstStart_Run(const char *config_path) {
-    FILE *existing = fopen(config_path, "rb");
+    char  path[PATH_LENGTH] = {0};
+    FILE *existing          = fopen(config_path, "rb");
     if (existing != NULL) {
         fclose(existing);
+#ifdef ABYSS_IOS
+        return FirstStart__UpdatePath(config_path);
+#else
         return true;
+#endif
     }
-    char path[PATH_LENGTH] = {0};
     char text[PATH_LENGTH + TEXT_LENGTH];
     bool usable = FirstStart__FindFolder(path, sizeof(path));
     if (usable) {
@@ -197,8 +247,12 @@ bool FirstStart_Run(const char *config_path) {
         snprintf(text, sizeof(text), "Welcome! Please show me the folder with Diablo II.\n\n%s", EXPLANATION);
     }
     while (true) {
-        GameFolder   folder;
+        GameFolder folder;
+#ifdef ABYSS_IOS
+        const Answer answer = usable ? ANSWER_USE : FirstStart__Ask(text, false); // There is nothing to choose
+#else
         const Answer answer = FirstStart__Ask(text, usable);
+#endif
         if (answer == ANSWER_QUIT) {
             return false;
         }
@@ -208,9 +262,13 @@ bool FirstStart_Run(const char *config_path) {
         }
         if (answer == ANSWER_CHOOSE) {
             char chosen[PATH_LENGTH];
+#ifdef ABYSS_IOS
+            FirstStart__FindFolder(chosen, sizeof(chosen)); // Otherwise the last place it looked at
+#else
             if (!FirstStart__ChooseFolder(chosen, sizeof(chosen))) {
                 continue;
             }
+#endif
             snprintf(path, sizeof(path), "%s", chosen);
         }
         GameFolder_Read(&folder, path);

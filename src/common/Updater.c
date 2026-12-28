@@ -1,6 +1,7 @@
 #include "Updater.h"
 #include "../util/Process.h"
 #include "Logging.h"
+#include "Platform.h"
 #include "UpdateManifest.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -28,7 +29,9 @@
 #define ABYSS_UPDATE_PROTOCOL "=https"
 #endif
 
-#if defined(__APPLE__) && defined(__aarch64__)
+#if defined(ABYSS_IOS)
+#define PLATFORM "" // Only the system can replace apps there
+#elif defined(__APPLE__) && defined(__aarch64__)
 #define PLATFORM "macos-arm64"
 #elif defined(__linux__) && defined(__x86_64__)
 #define PLATFORM "linux-x64"

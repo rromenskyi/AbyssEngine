@@ -35,6 +35,7 @@ target_sources(${PROJECT_NAME}
         SkillText.c SkillText.h
         Skills.c Skills.h
         TextLines.c TextLines.h
+        Touch.c Touch.h
         Treasure.c Treasure.h
         UpdateManifest.c UpdateManifest.h
         Updater.c Updater.h

@@ -868,15 +868,23 @@ static enum PanelButton GamePanels__FindButton(const GamePanels *panels, int x, 
 
 static bool GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y);
 
-bool GamePanels_IsMouseOver(const GamePanels *panels) {
+bool GamePanels_IsOver(const GamePanels *panels, int x, int y) {
     const SDL_Rect mini = {MINI_X, MINI_Y, MINI_WIDTH, MINI_HEIGHT};
-    int            x;
-    int            y;
-    InputManager_GetMousePosition(&x, &y);
     return panels->choosing != BUTTON_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
            (panels->right != RIGHT_NONE && x >= INVENTORY_X) || (panels->left != LEFT_NONE && x < INVENTORY_X) ||
            (panels->mini_open && GamePanels__Contains(&mini, x, y)) || GamePanels__IsOverPortrait(panels, x, y);
+}
+
+bool GamePanels_IsMouseOver(const GamePanels *panels) {
+    int x;
+    int y;
+    InputManager_GetMousePosition(&x, &y);
+    return GamePanels_IsOver(panels, x, y);
+}
+
+bool GamePanels_IsOverBelt(int x, int y) {
+    return y >= BELT_Y && y < BELT_Y + BELT_SIZE && x >= BELT_X && x < BELT_X + (BELT_COLUMNS * BELT_PITCH);
 }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {

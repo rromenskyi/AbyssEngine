@@ -22,7 +22,9 @@ void        GamePanels_Update(GamePanels *panels, uint64_t delta);
 void        GamePanels_UpdateTime(GamePanels *panels, uint64_t delta); // Only what goes on by itself, without any input
 void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draws the item in the hand
 
-bool GamePanels_IsMouseOver(const GamePanels *panels); // The mouse is not over the map
+bool GamePanels_IsMouseOver(const GamePanels *panels);
+bool GamePanels_IsOver(const GamePanels *panels, int x, int y); // The same for any place
+bool GamePanels_IsOverBelt(int x, int y);                       // The mouse is not over the map
 void GamePanels_OpenStash(GamePanels *panels);
 void GamePanels_OpenShop(GamePanels *panels, Trader trader);
 void GamePanels_OpenGamble(GamePanels *panels, Trader trader); // Other wares every time

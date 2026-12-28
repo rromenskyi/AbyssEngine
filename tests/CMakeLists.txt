@@ -144,3 +144,7 @@ set_tests_properties(network_test PROPERTIES TIMEOUT 60)
 add_executable(world_test ./WorldTest.c ../src/common/Wilderness.c ../src/common/Cave.c)
 
 add_test(NAME world_test COMMAND $<TARGET_FILE:world_test>)
+
+add_executable(touch_test ./TouchTest.c ../src/common/Touch.c)
+
+add_test(NAME touch_test COMMAND $<TARGET_FILE:touch_test>)

@@ -33,6 +33,7 @@
 #include "../drawing/SkillEffects.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
+#include "../managers/TouchManager.h"
 #include "SceneHeroList.h"
 #include <ctype.h>
 #include <math.h>
@@ -532,6 +533,16 @@ static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
     Game__UpdateLevel(scene);
 }
 
+static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
+    const SceneGame *scene = context;
+    if (scene->panels == NULL || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu)) {
+        return TOUCH_PLACE_PANEL;
+    }
+    return !GamePanels_IsOver(scene->panels, x, y) ? TOUCH_PLACE_WORLD
+           : GamePanels_IsOverBelt(x, y)           ? TOUCH_PLACE_BELT
+                                                   : TOUCH_PLACE_PANEL;
+}
+
 void *Game_Create(void) {
     SceneGame *result = calloc(1, sizeof(SceneGame));
     FAIL_IF_NULL(result);
@@ -611,6 +622,7 @@ void *Game_Create(void) {
     result->waypoint_sound = GameSound_Find(result->sounds, WAYPOINT_SOUND);
 
     Game__UpdateLevel(result);
+    TouchManager_SetQuery(Game__GetTouchPlace, result);
     return result;
 }
 
@@ -656,7 +668,7 @@ static void Game__DrawFoe(const SceneGame *scene) {
 
 // Alt shows the names of everything on the ground. On a Mac the key at its place is Command.
 static bool Game__ShowsNames(void) {
-#ifdef __APPLE__
+#ifdef __APPLE__ // Also with a keyboard at an iPad
     if (InputManager_IsKeyPressed(SDL_SCANCODE_LGUI) || InputManager_IsKeyPressed(SDL_SCANCODE_RGUI) ||
         (SDL_GetModState() & KMOD_GUI) != 0) {
         return true;
@@ -3320,6 +3332,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
+    TouchManager_SetQuery(NULL, NULL);
     if (current_network != NULL && scene->entered != NO_AREA) {
         Session *session = Network_GetSession(current_network);
         Game__UpdateEvents(scene, session);

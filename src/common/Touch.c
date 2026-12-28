@@ -1,0 +1,177 @@
+#include "Touch.h"
+#include "Logging.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define HOLD_TIME   450 // Milliseconds until a touch is a long one
+#define PULL_LENGTH 14  // How far a finger has to move to carry something
+#define MAX_ACTIONS 32
+#define NO_FINGER   (-1)
+
+typedef struct Finger {
+    bool       used;
+    int64_t    id;
+    int        button; // Below it, or TOUCH_BUTTON_COUNT
+    TouchPlace place;
+    int        start_x;
+    int        start_y;
+    int        x;
+    int        y;
+    uint64_t   time;
+    bool       pulled; // Something was taken at the start
+    bool       done;   // The long touch was used
+    bool       right;  // Holds the right button
+} Finger;
+
+struct Touch {
+    Finger      fingers[TOUCH_MAX_FINGERS];
+    int         pointer; // The finger that is the mouse, or NO_FINGER
+    bool        buttons[TOUCH_BUTTON_COUNT];
+    bool        was_on[TOUCH_BUTTON_COUNT]; // Before the current touch
+    TouchAction actions[MAX_ACTIONS];
+    int         action_count;
+};
+
+Touch *Touch_Create(void) {
+    Touch *result = calloc(1, sizeof(Touch));
+    FAIL_IF_NULL(result);
+    result->pointer = NO_FINGER;
+    return result;
+}
+
+void Touch_Destroy(Touch **touch) {
+    free(*touch);
+    *touch = NULL;
+}
+
+static void Touch__Add(Touch *touch, TouchActionType type, int x, int y) {
+    TouchAction *last = touch->action_count > 0 ? &touch->actions[touch->action_count - 1] : NULL;
+    if (type == TOUCH_ACTION_MOVE && last != NULL && last->type == TOUCH_ACTION_MOVE) {
+        *last = (TouchAction){type, x, y}; // Only the last place matters
+    } else if (touch->action_count < MAX_ACTIONS) {
+        touch->actions[touch->action_count++] = (TouchAction){type, x, y};
+    }
+}
+
+static void Touch__Click(Touch *touch, bool right, int x, int y) {
+    Touch__Add(touch, TOUCH_ACTION_MOVE, x, y);
+    Touch__Add(touch, right ? TOUCH_ACTION_RIGHT_DOWN : TOUCH_ACTION_LEFT_DOWN, x, y);
+    Touch__Add(touch, right ? TOUCH_ACTION_RIGHT_UP : TOUCH_ACTION_LEFT_UP, x, y);
+}
+
+static int Touch__Find(const Touch *touch, int64_t id) {
+    for (int i = 0; i < TOUCH_MAX_FINGERS; i++) {
+        if (touch->fingers[i].used && touch->fingers[i].id == id) {
+            return i;
+        }
+    }
+    return NO_FINGER;
+}
+
+static int Touch__AddFinger(Touch *touch, int64_t id, int button) {
+    for (int i = 0; i < TOUCH_MAX_FINGERS && Touch__Find(touch, id) == NO_FINGER; i++) {
+        if (!touch->fingers[i].used) {
+            touch->fingers[i] = (Finger){.used = true, .id = id, .button = button};
+            return i;
+        }
+    }
+    return NO_FINGER;
+}
+
+void Touch_Press(Touch *touch, int64_t id, int x, int y, TouchPlace place) {
+    const int index = touch->pointer == NO_FINGER ? Touch__AddFinger(touch, id, TOUCH_BUTTON_COUNT) : NO_FINGER;
+    if (index == NO_FINGER) {
+        return; // There is only one mouse
+    }
+    Finger *finger  = &touch->fingers[index];
+    touch->pointer  = index;
+    finger->place   = place;
+    finger->start_x = finger->x = x;
+    finger->start_y = finger->y = y;
+    Touch__Add(touch, TOUCH_ACTION_MOVE, x, y);
+    if (place == TOUCH_PLACE_WORLD) {
+        finger->right = touch->buttons[TOUCH_BUTTON_SKILL];
+        Touch__Add(touch, finger->right ? TOUCH_ACTION_RIGHT_DOWN : TOUCH_ACTION_LEFT_DOWN, x, y);
+    }
+}
+
+void Touch_PressButton(Touch *touch, int64_t id, TouchButton button) {
+    if (Touch__AddFinger(touch, id, button) != NO_FINGER) {
+        touch->was_on[button]  = touch->buttons[button];
+        touch->buttons[button] = true;
+    }
+}
+
+void Touch_Move(Touch *touch, int64_t id, int x, int y) {
+    const int index = Touch__Find(touch, id);
+    if (index == NO_FINGER || index != touch->pointer) {
+        return;
+    }
+    Finger *finger = &touch->fingers[index];
+    finger->x      = x;
+    finger->y      = y;
+    if (finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
+        abs(x - finger->start_x) + abs(y - finger->start_y) > PULL_LENGTH) {
+        finger->pulled = true;
+        Touch__Click(touch, false, finger->start_x, finger->start_y);
+    }
+    Touch__Add(touch, TOUCH_ACTION_MOVE, x, y);
+}
+
+void Touch_Release(Touch *touch, int64_t id, int x, int y) {
+    const int index = Touch__Find(touch, id);
+    if (index == NO_FINGER) {
+        return;
+    }
+    Touch_Move(touch, id, x, y);
+    const Finger finger        = touch->fingers[index];
+    touch->fingers[index].used = false;
+    if (finger.button != TOUCH_BUTTON_COUNT) {
+        touch->buttons[finger.button] = finger.time < HOLD_TIME && !touch->was_on[finger.button];
+        return;
+    }
+    touch->pointer = NO_FINGER;
+    if (finger.place == TOUCH_PLACE_WORLD) {
+        Touch__Add(touch, finger.right ? TOUCH_ACTION_RIGHT_UP : TOUCH_ACTION_LEFT_UP, x, y);
+    } else if (!finger.done) {
+        Touch__Click(touch, finger.place == TOUCH_PLACE_BELT && !finger.pulled, x, y);
+    }
+}
+
+void Touch_Reset(Touch *touch) {
+    const int index = touch->pointer;
+    if (index != NO_FINGER && touch->fingers[index].place == TOUCH_PLACE_WORLD) {
+        const Finger *finger = &touch->fingers[index];
+        Touch__Add(touch, finger->right ? TOUCH_ACTION_RIGHT_UP : TOUCH_ACTION_LEFT_UP, finger->x, finger->y);
+    }
+    memset(touch->fingers, 0, sizeof(touch->fingers));
+    memset(touch->buttons, 0, sizeof(touch->buttons));
+    touch->pointer = NO_FINGER;
+}
+
+void Touch_Update(Touch *touch, uint64_t delta) {
+    for (int i = 0; i < TOUCH_MAX_FINGERS; i++) {
+        Finger *finger = &touch->fingers[i];
+        if (!finger->used) {
+            continue;
+        }
+        finger->time += delta;
+        if (i == touch->pointer && finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
+            finger->time >= HOLD_TIME) {
+            finger->done = true;
+            Touch__Click(touch, finger->place == TOUCH_PLACE_PANEL, finger->x, finger->y);
+        }
+    }
+}
+
+bool Touch_IsOn(const Touch *touch, TouchButton button) { return touch->buttons[button]; }
+
+bool Touch_TakeAction(Touch *touch, TouchAction *action) {
+    if (touch->action_count == 0) {
+        return false;
+    }
+    *action = touch->actions[0];
+    touch->action_count--;
+    memmove(&touch->actions[0], &touch->actions[1], (size_t)touch->action_count * sizeof(TouchAction));
+    return true;
+}

@@ -5,6 +5,7 @@
 #include "common/Globals.h"
 #include "common/HeroSave.h"
 #include "common/Logging.h"
+#include "common/Platform.h"
 #include "common/Updater.h"
 #include "drawing/Cursor.h"
 #include "drawing/Label.h"
@@ -12,6 +13,7 @@
 #include "drawing/SharpFont.h"
 #include "managers/AudioManager.h"
 #include "managers/InputManager.h"
+#include "managers/TouchManager.h"
 #include "managers/VideoManager.h"
 #include "scenes/Scene.h"
 #include "scenes/SceneGame.h"
@@ -26,6 +28,12 @@
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
 
+#ifdef ABYSS_IOS
+#define WINDOW_KIND SDL_WINDOW_FULLSCREEN
+#else
+#define WINDOW_KIND SDL_WINDOW_RESIZABLE
+#endif
+
 int main(int argc, char **argv) {
     Log_SetLevel(LOG_LEVEL_EVERYTHING);
     av_log_set_level(AV_LOG_FATAL);
@@ -34,12 +42,19 @@ int main(int argc, char **argv) {
     bool skip_intro = false;
     bool test_mode  = false;
     bool together   = false;
+#ifdef ABYSS_IOS
+    bool touch = true;
+#else
+    bool touch = false;
+#endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--nointro") == 0) {
             skip_intro = true;
         } else if (strcmp(argv[i], "--testmode") == 0) {
             test_mode  = true;
             skip_intro = true;
+        } else if (strcmp(argv[i], "--touch") == 0) { // The mouse is a finger
+            touch = true;
         } else if (strcmp(argv[i], "--host") == 0) {
             together = true;
             Multiplayer_SetRequest(NULL);
@@ -51,7 +66,15 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (touch) {
+        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
+    }
     LOG_DEBUG("Initializing SDL...");
+#ifdef ABYSS_IOS
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2"); // Its first swipe is not meant for the system
+#endif
     if (SDL_Init(SDL_INIT_EVERYTHING) != 0) {
         FATAL(SDL_GetError());
     }
@@ -69,7 +92,12 @@ int main(int argc, char **argv) {
 #else
     snprintf(config_path, 4096, "%s/.config/abyss/abyss.ini", getenv("HOME"));
 #endif
-    if (!test_mode && !FirstStart_Run(config_path)) {
+#ifdef ABYSS_IOS
+    const bool ask = true; // The place of the files changes with every version
+#else
+    const bool ask = !test_mode;
+#endif
+    if (ask && !FirstStart_Run(config_path)) {
         SDL_Quit();
         return 0;
     }
@@ -93,7 +121,7 @@ int main(int argc, char **argv) {
     sdl_window = SDL_CreateWindow("Abyss Engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                   (int)((float)SCREEN_WIDTH * AbyssConfiguration_GetInitialScale()),
                                   (int)((float)SCREEN_HEIGHT * AbyssConfiguration_GetInitialScale()),
-                                  SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+                                  SDL_WINDOW_SHOWN | WINDOW_KIND | SDL_WINDOW_ALLOW_HIGHDPI);
 
     if (sdl_window == NULL) {
         FATAL(SDL_GetError());
@@ -135,6 +163,9 @@ int main(int argc, char **argv) {
     }
     Label_InitializeCaches();
     InputManager_InitializeSingleton();
+    if (touch) {
+        TouchManager_InitializeSingleton();
+    }
     VideoManager_InitializeSingleton();
     AudioManager_InitSingleton(); // Last, its thread asks for videos right away
 
@@ -144,7 +175,7 @@ int main(int argc, char **argv) {
 
     while (running) {
         while (SDL_PollEvent(&sdl_event)) {
-            if (InputManager_ProcessSdlEvent(&sdl_event)) {
+            if (TouchManager_ProcessSdlEvent(&sdl_event) || InputManager_ProcessSdlEvent(&sdl_event)) {
                 continue;
             }
 
@@ -176,6 +207,7 @@ int main(int argc, char **argv) {
 
         last_ticks = current_ticks;
 
+        TouchManager_Update(tick_delta);
         VideoManager_IsPlayingVideo() ? VideoManager_Update(tick_delta) : Scene_UpdateCurrentScene(tick_delta);
         AudioManager_Update();
         Cursor_Update();
@@ -185,6 +217,7 @@ int main(int argc, char **argv) {
             VideoManager_Render();
         } else {
             Scene_RenderCurrentScene();
+            TouchManager_Draw();
             Cursor_Draw();
         }
         Screen_End();
@@ -194,6 +227,7 @@ int main(int argc, char **argv) {
     AudioManager_DestroySingleton(); // Destroy this first as it reaches into things via threads
     VideoManager_DestroySingleton();
     Scene_DestroyManager(); // Before what the scenes use
+    TouchManager_DestroySingleton();
     InputManager_DestroySingleton();
     Label_FinalizeCaches();
     Cursor_Destroy();

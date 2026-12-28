@@ -4,12 +4,14 @@
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "../common/Platform.h"
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
 #include "../util/PngImage.h"
 #include "Screen.h"
 #include "Sprite.h"
-#ifdef __APPLE__
+
+#ifdef ABYSS_MACOS
 #include <CoreGraphics/CoreGraphics.h>
 #endif
 
@@ -109,10 +111,16 @@ void Cursor_HideSystemCursor(void) {
     SDL_ShowCursor(SDL_DISABLE);
 }
 
-static bool Cursor__IsMouseInWindow(void) { return SDL_GetMouseFocus() == sdl_window; }
+static bool Cursor__IsMouseInWindow(void) {
+#ifdef ABYSS_IOS
+    return false; // Fingers hide enough
+#else
+    return SDL_GetMouseFocus() == sdl_window;
+#endif
+}
 
 void Cursor_Update(void) {
-#ifdef __APPLE__
+#ifdef ABYSS_MACOS
     // SDL only makes the cursor transparent, and the system may replace it at any time. So hide it for real, but only
     // while the mouse belongs to the game. Calls have to be balanced.
     static bool hidden = false;

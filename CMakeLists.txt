@@ -156,7 +156,9 @@ if (APPLE)
         add_dependencies(${PROJECT_NAME} clang-format)
     endif ()
 
-    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/extra/macos/" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/AbyssEngine.app/Contents/Resources")
+    if (NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/extra/macos/" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/AbyssEngine.app/Contents/Resources")
+    endif ()
     set_target_properties(AbyssEngine PROPERTIES
             MACOSX_BUNDLE TRUE
             MACOSX_BUNDLE_BUNDLE_NAME "Abyss Engine"
@@ -167,6 +169,22 @@ if (APPLE)
             #MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/macos/MacOSXBundleInfo.plist.in"
             MACOSX_BUNDLE_COPYRIGHT "(c) 2023 Timothy Sarbin"
     )
+
+    if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        if (NOT DEFINED ABYSS_BUILD_NUMBER)
+            set(ABYSS_IOS_BUILD 1)
+        else ()
+            set(ABYSS_IOS_BUILD ${ABYSS_BUILD_NUMBER})
+        endif ()
+        set_target_properties(AbyssEngine PROPERTIES
+                MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/ios/Info.plist.in"
+                MACOSX_BUNDLE_GUI_IDENTIFIER "com.abyssengine.ipad"
+        )
+        enable_language(OBJC)
+        target_sources(AbyssEngine PRIVATE src/ios/SceneDelegate.m)
+        set_source_files_properties(src/ios/SceneDelegate.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_link_libraries(AbyssEngine SDL2::SDL2main "-framework UIKit")
+    endif ()
 
     set_source_files_properties("extra/macos/icon.icns" PROPERTIES
             MACOSX_PACKAGE_LOCATION "Resources"
@@ -180,7 +198,9 @@ else ()
 endif ()
 
 
-add_subdirectory(tests)
+if (NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    add_subdirectory(tests)
+endif ()
 
 #include(InstallRequiredSystemLibraries)
 #
