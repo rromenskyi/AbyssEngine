@@ -6,7 +6,7 @@
 
 // Connects a session with other computers of the local network
 #define NETWORK_PORT      27512
-#define NETWORK_MAX_FOUND 6
+#define NETWORK_MAX_FOUND 4
 
 typedef struct Network Network;
 

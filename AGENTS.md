@@ -16,6 +16,7 @@ the way, not the goal. When choosing what to do next, prefer the work that bring
 Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
+- Several players in the local network see each other in the same world (`src/common/Session.c`, `docs/PROTOCOL.md`)
 - A first start that asks for the folder of the game and writes `abyss.ini` (`src/common/FirstStart.c`)
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
@@ -74,7 +75,7 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: the Tamoe Highland leads no further, there is
+Not implemented: players only see each other, monsters, loot, portals, allies and quests are not shared yet. The Tamoe Highland leads no further, there is
 no tower, and only three quests exist. Hirelings never use Inner Sight, show heavy
 armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
 everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life
@@ -129,7 +130,7 @@ The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something l
   a personal `abyss.ini`, absolute home paths or credentials.
 - **English only** in code, comments, documentation, log messages and commit messages. Localized
   in-game text is the only exception.
-- Compatibility with original save files is not a goal. Multiplayer is planned but not designed yet.
+- Compatibility with original save files is not a goal. Multiplayer has its own protocol.
 
 ## Layout
 
@@ -163,6 +164,8 @@ On macOS every local build runs `clang-format` on `src/`. Elsewhere, run
 
 Running the game requires the original MPQ files and a configured `abyss.ini`; see `README.md`.
 Pass `--nointro` to skip the intro videos, or `--testmode` to start in the town at once with the first hero.
+With `--testmode --host` and `--testmode --join 127.0.0.1` two copies play together on one computer; give each its own
+`HOME`, so that they have different heroes.
 
 Run test programs that draw without a window (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`) and with a time limit.
 Never block on a running game: start it in the background.

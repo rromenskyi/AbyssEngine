@@ -14,11 +14,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define LEFT_X        264
-#define HOST_Y        120
-#define LIST_Y        215
+#define CENTER_X      317 // Of the frame in the background
+#define LEFT_X        181
+#define HOST_Y        100
+#define LIST_Y        195
 #define ROW_HEIGHT    40
-#define ADDRESS_Y     470
+#define ADDRESS_Y     385
 #define CONNECT_LIMIT 8000 // Milliseconds
 
 typedef struct SceneMultiplayer {
@@ -82,9 +83,9 @@ void *Multiplayer_Create(void) {
     result->status          = Multiplayer__CreateLabel(FONTS_FONT16, "");
     Label_SetColor(result->status, 0xFF, 0x80, 0x60, 0xFF);
     result->host_button = Button_Create(BUTTON_STYLE_WIDE, "NEW GAME", LEFT_X, HOST_Y);
-    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 430, ADDRESS_Y + 20);
+    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 347, ADDRESS_Y + 20);
     result->back_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->address     = TextBox_Create(250, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
+    result->address     = TextBox_Create(167, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
     result->search      = NetworkSearch_Create(NETWORK_PORT);
     return result;
 }
@@ -92,18 +93,18 @@ void *Multiplayer_Create(void) {
 void Multiplayer_Render(void *scene_ref) {
     const SceneMultiplayer *scene = (SceneMultiplayer *)scene_ref;
     Sprite_DrawMulti(scene->background, 0, 0, 0, 4, 3);
-    Label_Draw(scene->title, 400, 30);
+    Label_Draw(scene->title, CENTER_X, 30);
     Button_Draw(scene->host_button);
-    Label_Draw(scene->own_address, 400, HOST_Y + 42);
-    Label_Draw(scene->list_title, 400, LIST_Y - 25);
+    Label_Draw(scene->own_address, CENTER_X, HOST_Y + 42);
+    Label_Draw(scene->list_title, CENTER_X, LIST_Y - 25);
     for (int i = 0; i < scene->game_count; i++) {
         Button_Draw(scene->game_buttons[i]);
     }
-    Label_Draw(scene->address_title, 400, ADDRESS_Y);
+    Label_Draw(scene->address_title, CENTER_X, ADDRESS_Y);
     TextBox_Draw(scene->address);
     Button_Draw(scene->join_button);
     Button_Draw(scene->back_button);
-    Label_Draw(scene->status, 400, 550);
+    Label_Draw(scene->status, 400, 500);
 }
 
 static void Multiplayer__Host(SceneMultiplayer *scene) {
