@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+if (NOT DEFINED VCPKG_TARGET_TRIPLET) # It has its own module for FFmpeg, which knows how to link it statically
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+endif ()
 
 project(AbyssEngine)
 
@@ -9,7 +11,9 @@ enable_testing()
 set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_DISABLE_SOURCE_CHANGES ON)
 set(CMAKE_DISABLE_IN_SOURCE_BUILD ON)
-set(CMAKE_BUILD_TYPE Debug)
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug)
+endif ()
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_DISABLE_SOURCE_CHANGES ON)
 set(CMAKE_DISABLE_IN_SOURCE_BUILD ON)
@@ -28,11 +32,6 @@ function(setup_source_groups curdir)
     endforeach ()
 endfunction()
 
-if (NOT CMAKE_BUILD_TYPE)
-    message(STATUS "No build type selected, defaulting to Release")
-    set(CMAKE_BUILD_TYPE Release)
-endif ()
-
 #turn on all warnings
 if (CMAKE_C_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "GNU")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Wpedantic")
@@ -46,7 +45,7 @@ if (CMAKE_C_COMPILER_ID MATCHES "Clang")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-gnu-zero-variadic-macro-arguments")
 endif ()
 
-if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
+if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT DEFINED VCPKG_TARGET_TRIPLET)
     # Homebrew ships libarchive keg only, include dirs have to be set manually
     execute_process(
             COMMAND brew --prefix libarchive
@@ -77,10 +76,18 @@ target_sources(${PROJECT_NAME} PRIVATE src/AbyssEngine.c)
 add_subdirectory(src)
 setup_source_groups(src)
 
+# Published builds have a number, and look for newer ones
+if (DEFINED ABYSS_VERSION_TEXT)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ABYSS_VERSION_TEXT="${ABYSS_VERSION_TEXT}")
+endif ()
+if (DEFINED ABYSS_BUILD_NUMBER)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE ABYSS_BUILD_NUMBER=${ABYSS_BUILD_NUMBER})
+endif ()
+
 
 # if WIN32 then SDL2::SDL2main needs to be linked
 if (WIN32)
-    set(ADDITIONAL_LIBRARIES SDL2::SDL2 SDL2::SDL2main)
+    set(ADDITIONAL_LIBRARIES SDL2::SDL2main)
 endif ()
 
 if (APPLE)
@@ -96,6 +103,10 @@ if (APPLE)
     )
 elseif (UNIX)
     set(ADDITIONAL_LIBRARIES "m")
+endif ()
+
+if (DEFINED VCPKG_TARGET_TRIPLET)
+    set(SDL2_LIBRARIES $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
 endif ()
 
 target_link_libraries(AbyssEngine

@@ -1,141 +1,193 @@
-# This starter workflow is for a CMake project running on multiple platforms. There is a different starter workflow if you just want a single platform.
-# See: https://github.com/actions/starter-workflows/blob/main/ci/cmake-single-platform.yml
+# Builds and tests everything on three systems. Each push to main also becomes a release that running games find and
+# install, see src/common/Updater.c. The programs are not signed by anybody.
 name: Continuous Integration
 
 on:
     push:
         branches: [ "main" ]
+        paths-ignore: [ "**.md" ]
     pull_request:
         branches: [ "main" ]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    VCPKG_COMMIT: 9eec002df1cd109f8f104cd966a763daf9751489 # 2026.10.16, the same as in vcpkg.json
+    VCPKG_DISABLE_METRICS: 1
 
 jobs:
     build:
-        name: ${{ matrix.name }}
+        name: ${{ matrix.platform }}
         runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
 
         strategy:
             fail-fast: false
-
             matrix:
                 include:
-                    -   name: Windows (MSVC)
-                        os: windows-latest
-                        c_compiler: cl
-                        cpp_compiler: cl
-                        triplet: x64-windows
-                        build_type: Release
-                    -   name: Ubuntu (GCC)
-                        os: ubuntu-latest
-                        c_compiler: gcc
-                        cpp_compiler: g++
-                        triplet: x64-linux
-                        build_type: Release
-                    -   name: MacOS (Clang)
-                        os: macos-13
-                        c_compiler: clang
-                        cpp_compiler: clang++
-                        triplet: arm64-osx
-                        build_type: Release
+                    -   platform: windows-x64
+                        os: windows-2022
+                        triplet: x64-windows-static-release
+                        options: -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+                        program: Release/AbyssEngine.exe
+                    -   platform: linux-x64
+                        os: ubuntu-22.04 # An old one, so that the program runs on others as well
+                        triplet: x64-linux-release
+                        options: -G Ninja
+                        program: AbyssEngine
+                    -   platform: macos-arm64
+                        os: macos-15
+                        triplet: arm64-osx-abyss
+                        options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+                        program: AbyssEngine.app
+
+        defaults:
+            run:
+                shell: bash
+
+        env:
+            VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
 
         steps:
-            -   name: Checkout
-                uses: actions/checkout@v3
-                with:
-                    submodules: recursive
+            -   uses: actions/checkout@v7
 
-            -   name: Set reusable strings
-                id: strings
-                shell: bash
-                run: |
-                    echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
-
-            -   name: Export GitHub Actions cache environment variables
-                uses: actions/github-script@v6
-                with:
-                    script: |
-                        core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-                        core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-
-            -   name: Configure Homebrew cache (macOS)
-                if: runner.os == 'MacOS'
-                uses: actions/cache@v2
-                with:
-                    path: |
-                        ~/Library/Caches/Homebrew/*
-                        ~/Library/Caches/Homebrew/downloads/*
-                    key: brew-${{ hashFiles('.github/brew-formulae') }}
-                    restore-keys: brew-
-
-            -   name: Update Homebrew (macOS)
-                if: runner.os == 'MacOS'
-                run: |
-                    brew update --preinstall
-
-            -   name: Install Deps (Windows)
-                if: runner.os == 'Windows'
-                uses: crazy-max/ghaction-chocolatey@v1
-                with:
-                    args: install nasm ninja
-
-            -   name: Install Dependencies (Linux)
+            -   name: Install tools (Linux)
                 if: runner.os == 'Linux'
                 run: |
                     sudo apt-get update
-                    sudo apt-get install -y build-essential cmake ninja-build libsdl2-dev zlib1g-dev libarchive-dev nasm libxext-dev libavcodec-dev libavformat-dev libavdevice-dev libavfilter-dev libegl-dev gperf autoconf-archive libasound2-dev ninja-build
+                    sudo apt-get install -y ninja-build nasm autoconf automake autoconf-archive libtool pkg-config \
+                        libx11-dev libxext-dev libxft-dev libxi-dev libxcursor-dev libxrandr-dev libxss-dev \
+                        libxtst-dev libxfixes-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev \
+                        libgl1-mesa-dev libibus-1.0-dev libpulse-dev
 
-            -   name: Install Dependencies (macOS)
-                if: runner.os == 'MacOS'
+            -   name: Install tools (macOS)
+                if: runner.os == 'macOS'
+                run: brew install ninja pkgconf
+
+            -   name: Get vcpkg
                 run: |
-                    env HOMEBREW_NO_AUTO_UPDATE=1 brew install make ninja sdl2 ffmpeg libarchive || exit 0
+                    mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+                    git clone --filter=blob:none https://github.com/microsoft/vcpkg vcpkg
+                    git -C vcpkg checkout "$VCPKG_COMMIT"
+                    if [ "$RUNNER_OS" = Windows ]; then
+                        ./vcpkg/bootstrap-vcpkg.bat -disableMetrics
+                    else
+                        ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+                    fi
 
-            -   name: Run VCPKG (Windows/Linux)
-                uses: lukka/run-vcpkg@v10
-                if: runner.os != 'MacOS'
+            -   name: Keep the built libraries
+                uses: actions/cache@v6
                 with:
-                    vcpkgJsonGlob: "**/vcpkg.json"
-                    vcpkgDirectory: "${{ github.workspace }}/vcpkg"
-                    vcpkgGitCommitId: "b4a3d89125e45bc8f80fb94bef9761d4f4e14fb9"
+                    path: vcpkg-cache
+                    key: vcpkg-${{ matrix.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}
 
-            -   name: Configure CMake (Windows/Linux)
-                if: runner.os != 'MacOS'
+            -   name: Configure
                 run: >
-                    cmake
-                    -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
+                    cmake -S . -B build ${{ matrix.options }}
+                    -DCMAKE_BUILD_TYPE=Release
+                    -DCMAKE_TOOLCHAIN_FILE="$PWD/vcpkg/scripts/buildsystems/vcpkg.cmake"
                     -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
-                    -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-                    -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
-                    -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+                    -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/triplets"
+                    -DVCPKG_HOST_TRIPLET=${{ matrix.triplet }}
                     -DGITHUB_ACTIONS=1
-                    -DABYSS_VERSION_TEXT="${{ github.sha }}"
-                    -S ${{ github.workspace }}
-                    -B ${{ steps.strings.outputs.build-output-dir }}
-
-            -   name: Configure CMake (macOS)
-                if: runner.os == 'MacOS'
-                run: >
-                    cmake
-                    -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
-                    -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-                    -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
-                    -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-                    -DGITHUB_ACTIONS=1
-                    -DABYSS_VERSION_TEXT="${{ github.sha }}"
-                    -S ${{ github.workspace }}
-                    -B ${{ steps.strings.outputs.build-output-dir }}
+                    -DABYSS_BUILD_NUMBER=${{ github.run_number }}
+                    -DABYSS_VERSION_TEXT="build ${{ github.run_number }} (${GITHUB_SHA::7})"
 
             -   name: Build
-                run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config Release
+                run: cmake --build build --config Release --parallel
 
-            -   name: Upload Artifacts
-                if: github.ref == 'refs/heads/main'
-                uses: actions/upload-artifact@v4
+            -   name: Test
+                run: ctest --test-dir build -C Release --output-on-failure
+
+            -   name: Package
+                run: |
+                    mkdir -p package/AbyssEngine
+                    cp -R "build/${{ matrix.program }}" package/AbyssEngine/
+                    if [ "$RUNNER_OS" = macOS ]; then # "-" is nobody. Without any signature macOS calls the app damaged
+                        codesign --force --sign - package/AbyssEngine/AbyssEngine.app
+                    fi
+                    cp LICENSE README.md content/abyss.ini package/AbyssEngine/
+                    {
+                        echo "Abyss Engine contains these libraries. All of its source code, and what is needed to"
+                        echo "build it with other versions of them, is at"
+                        echo "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+                        echo "The source code of the libraries is linked in the ports of"
+                        echo "https://github.com/microsoft/vcpkg/tree/$VCPKG_COMMIT"
+                        for file in build/vcpkg_installed/${{ matrix.triplet }}/share/*/copyright; do
+                            name=$(basename "$(dirname "$file")")
+                            case "$name" in vcpkg-*) continue ;; esac
+                            printf '\n\n======== %s ========\n\n' "$name"
+                            cat "$file"
+                        done
+                    } > package/AbyssEngine/THIRD-PARTY.txt
+                    mkdir upload
+                    cd package
+                    case "$RUNNER_OS" in
+                        Windows) 7z a ../upload/AbyssEngine-${{ matrix.platform }}.zip AbyssEngine ;;
+                        *) tar -czf ../upload/AbyssEngine-${{ matrix.platform }}.tar.gz AbyssEngine ;;
+                    esac
+
+            -   name: Check what the program needs from the system
+                run: |
+                    case "$RUNNER_OS" in
+                        macOS)
+                            codesign --verify --strict package/AbyssEngine/AbyssEngine.app
+                            otool -L package/AbyssEngine/AbyssEngine.app/Contents/MacOS/AbyssEngine
+                            ! otool -L package/AbyssEngine/AbyssEngine.app/Contents/MacOS/AbyssEngine | grep -E 'homebrew|/usr/local'
+                            ;;
+                        Linux)
+                            ldd package/AbyssEngine/AbyssEngine
+                            ! ldd package/AbyssEngine/AbyssEngine | grep -E 'not found|libav|libSDL'
+                            ;;
+                    esac
+
+            -   uses: actions/upload-artifact@v7
                 with:
-                    name: unstable-${{ runner.os }}
-                    path: ${{ steps.strings.outputs.build-output-dir }}
+                    name: AbyssEngine-${{ matrix.platform }}
+                    path: upload/*
                     if-no-files-found: error
-                    overwrite: true
 
-        env:
-            VCPKG_DEFAULT_TRIPLET: ${{ matrix.triplet }}
-            VCPKG_DEFAULT_HOST_TRIPLET: ${{ matrix.triplet }}
+    release:
+        name: Release
+        needs: build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
 
+        steps:
+            -   uses: actions/download-artifact@v8
+                with:
+                    path: files
+                    merge-multiple: true
+
+            -   name: Publish
+                env:
+                    GH_TOKEN: ${{ github.token }}
+                    BUILD: ${{ github.run_number }}
+                run: |
+                    cd files
+                    echo "build $BUILD" > manifest.txt
+                    for file in AbyssEngine-*; do
+                        platform=${file#AbyssEngine-}
+                        platform=${platform%.zip}
+                        platform=${platform%.tar.gz}
+                        echo "$platform $(sha256sum "$file" | cut -d ' ' -f 1) $file" >> manifest.txt
+                    done
+                    cat manifest.txt
+                    [ "$(wc -l < manifest.txt)" = 4 ]
+                    cat > ../notes.md <<'NOTES'
+                    You need your own copy of Diablo II with Lord of Destruction. How to set it up is in the
+                    [README](https://github.com/rromenskyi/AbyssEngine#downloads).
+
+                    The programs are not signed, so macOS and Windows warn before the first start.
+                    NOTES
+                    # The files are uploaded to a draft, so nobody ever sees half of a release
+                    gh release create "build-$BUILD" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                        --title "Build $BUILD" --notes-file ../notes.md --generate-notes --latest
