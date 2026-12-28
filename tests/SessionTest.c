@@ -238,6 +238,45 @@ static void test_nonsense(void) {
     Session_Destroy(&sessions[0]);
 }
 
+// A real player who suddenly sends anything, one after the other
+static void test_strange_player(void) {
+    const SessionHero dad         = create_hero("Dad");
+    Session          *sessions[2] = {Session_CreateHost(&dad, 1)};
+    sessions[1]                   = join(sessions[0], "Ann");
+    run(sessions, 2, 200);
+    for (int i = 0; i < 600; i++) {
+        Link              near_end;
+        Link              far_end;
+        const SessionHero hero = create_hero("Odd");
+        create_links(&near_end, &far_end);
+        Session_AddLink(sessions[0], &far_end);
+        Pipe    *pipe    = ((End *)near_end.context)->out;
+        Session *strange = Session_CreateClient(&hero, &near_end);
+        for (int k = 0; k < 20; k++) {
+            Session_Update(strange, 0); // The greeting
+        }
+        for (int k = 0; k < 20; k++) {
+            const size_t size           = 1 + next_random(80);
+            pipe->data[pipe->written++] = (uint8_t)size;
+            pipe->data[pipe->written++] = 0;
+            pipe->data[pipe->written++] = (uint8_t)(3 + next_random(8));
+            for (size_t b = 1; b < size; b++) {
+                pipe->data[pipe->written++] = (uint8_t)next_random(next_random(2) == 0 ? 8 : 256);
+            }
+        }
+        run(sessions, 2, 60);
+        SessionEvent event;
+        while (Session_TakeEvent(sessions[0], &event) || Session_TakeEvent(sessions[1], &event)) {
+        }
+        Session_Destroy(&strange);
+        run(sessions, 2, 5);
+    }
+    run(sessions, 2, 1500);
+    assert(Session_GetState(sessions[1]) == SESSION_STATE_OPEN && Session_CountPlayers(sessions[0]) == 2);
+    Session_Destroy(&sessions[1]);
+    Session_Destroy(&sessions[0]);
+}
+
 // A program with another version is told so
 static void test_version(void) {
     const SessionHero dad  = create_hero("Dad");
@@ -397,6 +436,7 @@ int main(void) {
     }
     test_full();
     test_nonsense();
+    test_strange_player();
     test_version();
     return 0;
 }

@@ -1,4 +1,4 @@
-# Network protocol, version 1
+# Network protocol, version 2
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -17,6 +17,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | Version | Change |
 |---------|--------|
 | 1       | Players see each other: heroes, places, animations, life. Monsters, loot and quests are not shared yet |
+| 2       | Shared monsters: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
 
 ## Roles
 
@@ -25,6 +26,26 @@ The host listens on TCP port 27512. Each player decides about the own hero, nobo
 the number in messages of clients and uses the one that belongs to the connection.
 
 If a client leaves, its number is free again. If the host leaves, everybody goes on alone in the same world.
+
+## Monsters
+
+All computers create the same monsters from the seed, so their number in the list is enough to name one. Each area is
+controlled by one of the players who are there, its owner. Only the owner lets the monsters think, walk, attack and die.
+All others there show what the owner tells, and send the owner what their hero and allies do to the monsters.
+
+- The host decides about the owners. The first player in an area becomes its owner. When the owner leaves, the player
+  with the lowest number who is still there takes over, and without anybody the area stands still.
+- Whoever enters an area says so with ENTER, also when returning. The answer is all that the host remembers about the
+  monsters there (CATCH_UP), then OWNER. Until OWNER arrives, nobody is known to control the area.
+- The owner sends the records of all monsters that have changed 10 times per second, and all of them after taking over.
+- The one who attacks rolls the dice and sends the certain damage. Only the owner decides that a monster is dead.
+- Everybody within 60 subtiles of a monster that dies gets its experience and finds own loot, which others do not see.
+- Whoever is attacked decides about the own life. The owner sends the damage, or the arrow and lets it fly there.
+- Whoever takes over begins the attacks of the monsters again, and carries out own blows that were not sent yet.
+- Whoever leaves the game sends the last changes first, and closes the connection when the host has read them.
+- Two players can use the same corpse if they do it at the same moment.
+- Allies like skeletons and hirelings are not sent yet. Others do not see them, and monsters controlled by another
+  player ignore them.
 
 ## Numbers and texts
 
@@ -49,15 +70,43 @@ closes the connection.
 | 4    | POSE    | both          | u8 number, *pose*                                             |
 | 5    | LEFT    | host          | u8 number                                                     |
 | 6    | PING    | both          | nothing                                                       |
+| 7    | ENTER   | client        | u8 number, u8 area                                            |
+| 8    | OWNER   | host          | u8 area, u8 number of the owner, 255 for nobody               |
+| 9    | EVENT   | both          | u8 number of the sender, u8 kind, u8 target, content          |
 
 **hero**: text name (up to 15 characters), u32 build (0 if it was not published), u8 class (0 Amazon, 1 Assassin,
 2 Necromancer, 3 Barbarian, 4 Paladin, 5 Sorceress, 6 Druid), u8 level, u8 shape (0 human, 1 wolf, 2 bear), text weapon
 class (up to 3), 16 texts with the look of the body parts (up to 4 each), in the order of `enum BodyPart` in
-`src/common/HeroLook.h`. The looks only consist of letters and digits, as they become parts of file names.
+`src/common/HeroLook.h`. The looks only consist of letters and digits, as they become parts of file names. Then what matters when the hero is attacked: u32 defense, u8 block, u8 dodge, u8 dodge of
+missiles (all three in percent), u16 damage to attackers, u16 the same in percent of their damage.
 
 **pose**: u8 area (the order of `enum AreaId` in `src/scenes/SceneGame.c`), position x, position y, u8 animation (the
 order of `CharacterMode` in `src/drawing/Character.h`), u8 1 if it is played once and 0 if it repeats, u8 a counter of
-those that were played once, u16 direction (a full circle is 65536), u8 life in percent.
+those that were played once, u16 direction (a full circle is 65536), u8 life in percent, u8 1 if the hero cannot be
+attacked.
+
+### Events
+
+The host passes events on. The target is an area, or a player for HURT. The content of most kinds is a list that goes on
+until the end of the message.
+
+| Kind | Name     | Goes to              | Content                                                        |
+|------|----------|----------------------|----------------------------------------------------------------|
+| 0    | MONSTERS | everybody in the area | list of *records*, only from the owner                        |
+| 1    | CATCH_UP | who has just come    | the same, only from the host. Deaths in it are old             |
+| 2    | ORDERS   | the owner            | list of *orders*                                               |
+| 3    | HURT     | a player             | u8 area where it happened, u16 damage. Ignored in another area |
+| 4    | SHOTS    | everybody in the area | list of position x, y, u16 direction, u16 damage, u16 number in the table of missiles (0 is the fire of shamans), only from the owner |
+| 5    | MISSILES | everybody in the area | list of u8 kind (`MissileKind`), position x, y, u16 direction, position range, u32 milliseconds. They only look like missiles |
+
+**record**: u16 number of the monster, position x, position y, u8 state (`MonsterState` in `src/drawing/Monsters.c`), u8
+animation, u8 flags (1 played once, 2 the corpse is gone, 4 it was raised, 8 it came out of a grave, 16 slow), u8 counter of animations that were played once, u16 direction, u16 life (65535 is all), u8 curse, u16 its
+percent, u8 aura, u16 its percent, u32 damage that the poison still does times 256, u16 milliseconds of it.
+
+**order**: u8 type (0 blow, 1 curse, 2 aura, 3 scare, 4 drain, 5 the corpse is used), u16 number of the monster, position
+x, position y (the center of the circle, or where the blow comes from), position radius, u8 curse, u16 percent, u32
+milliseconds, damage and poison (both like positions), u32 time of the poison, u32 time it is slow, u32 time it cannot
+move, position how far it is thrown back, u32 time it changes sides. What a type does not need is zero.
 
 ## Course of a connection
 

@@ -1779,17 +1779,23 @@ void Monsters_SetRemote(Monsters *monsters, bool remote) {
     if (monsters->remote == remote) {
         return;
     }
-    monsters->remote      = remote;
-    monsters->order_count = 0;
+    monsters->remote = remote;
     for (size_t i = 0; i < monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
-        monster->seen_x  = monster->walker.x;
-        monster->seen_y  = monster->walker.y;
         monster->fresh   = true;
         monster->raising = NOBODY;
+        monster->casting = false;
+        monster->calling = false;
         Walker_Stop(&monster->walker);
         if (remote) {
+            monster->seen_x = monster->walker.x;
+            monster->seen_y = monster->walker.y;
             continue;
+        }
+        monster->walker.x = monster->seen_x; // The image may still be on its way
+        monster->walker.y = monster->seen_y;
+        if (monster->state == MONSTER_STATE_ATTACK) { // Nobody knows at whom, so it begins again
+            monster->state = MONSTER_STATE_CHASE;
         }
         // Only the other player knew these times
         monster->curse_time = monster->curse != CURSE_NONE ? UNKNOWN_TIME : 0;
@@ -1838,14 +1844,16 @@ static MonsterRecord Monsters__CreateRecord(const Monster *monster, int index) {
                            .raised        = monster->raised,
                            .called        = monster->called,
                            .chilled       = monster->chill_time > 0,
-                           .poisoned      = monster->poison_time > 0};
+                           .poison = (uint32_t)SDL_clamp(monster->poison * monster->poison_time * RECORD_UNIT, 0, 1e9),
+                           .poison_time = (uint16_t)SDL_min(monster->poison_time, UINT16_MAX)};
 }
 
 int Monsters_CollectChanges(Monsters *monsters, MonsterRecord *result, int max) {
     const int total = (int)monsters->count;
+    const int first = monsters->next_change;
     int       count = 0;
     for (int i = 0; i < total && count < max; i++) {
-        const int           index   = (monsters->next_change + i) % total;
+        const int           index   = (first + i) % total;
         Monster            *monster = &monsters->monsters[index];
         const MonsterRecord record  = Monsters__CreateRecord(monster, index);
         if (monster->fresh || !MonsterRecord_IsSame(&record, &monster->sent)) {
@@ -1890,7 +1898,8 @@ bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool 
     monster->used                 = record->used;
     monster->raised               = record->raised;
     monster->chill_time           = record->chilled ? UNKNOWN_TIME : 0;
-    monster->poison_time          = record->poisoned ? UNKNOWN_TIME : 0;
+    monster->poison_time          = record->poison_time;
+    monster->poison               = record->poison_time > 0 ? record->poison / RECORD_UNIT / record->poison_time : 0;
     monster->seen_x               = x;
     monster->seen_y               = y;
     if (old || Monsters__GetDistance(monster, x, y) > JUMP_DISTANCE) {

@@ -22,6 +22,9 @@ SocketState Socket_GetState(Socket *socket); // Of a connection
 uint16_t    Socket_GetPort(const Socket *socket);
 void        Socket_Destroy(Socket **socket);
 
+// Nothing more will be sent, but what was sent still arrives. The other side sees that the connection ends.
+void Socket_FinishSending(Socket *socket);
+
 // Return the number of bytes, SOCKET_NOTHING or SOCKET_BROKEN
 int Socket_Send(Socket *socket, const void *data, size_t size);
 int Socket_Receive(Socket *socket, void *data, size_t size);

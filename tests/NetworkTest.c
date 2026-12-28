@@ -60,8 +60,32 @@ int main(void) {
     }
     assert(Session_GetPlayer(Network_GetSession(host), 1)->pose.area == 1);
 
-    // The other side notices that somebody is gone
+    // What is sent at the very end still arrives, and the other side notices that somebody is gone
+    Session *last = Network_GetSession(client);
+    Session_Enter(last, 3);
+    for (int i = 0; i < MAX_STEPS && Session_GetOwner(last, 3) != 1; i++) {
+        Network_Update(client, 5);
+        Network_Update(host, 5);
+        WAIT();
+    }
+    Session_Enter(Network_GetSession(host), 3);
+    for (uint16_t i = 0; i < 1500; i++) {
+        const MonsterRecord record  = {.index = i, .state = 7};
+        Message             content = Session_StartEvent();
+        MonsterRecord_Write(&content, &record);
+        Session_SendEvent(last, SESSION_EVENT_MONSTERS, 3, &content);
+    }
     Network_Destroy(&client);
+    int          arrived = 0;
+    SessionEvent event;
+    for (int i = 0; i < MAX_STEPS && arrived < 1500; i++) {
+        Network_Update(host, 5);
+        while (Session_TakeEvent(Network_GetSession(host), &event)) {
+            arrived += event.type == SESSION_EVENT_MONSTERS;
+        }
+        WAIT();
+    }
+    assert(arrived == 1500);
     for (int i = 0; i < MAX_STEPS && Session_CountPlayers(Network_GetSession(host)) > 1; i++) {
         Network_Update(host, 5);
         WAIT();

@@ -1,18 +1,10 @@
 #include "MonsterRecord.h"
 
-enum RecordFlag {
-    FLAG_ONCE     = 1,
-    FLAG_USED     = 2,
-    FLAG_RAISED   = 4,
-    FLAG_CALLED   = 8,
-    FLAG_CHILLED  = 16,
-    FLAG_POISONED = 32
-};
+enum RecordFlag { FLAG_ONCE = 1, FLAG_USED = 2, FLAG_RAISED = 4, FLAG_CALLED = 8, FLAG_CHILLED = 16 };
 
 static uint32_t MonsterRecord__GetFlags(const MonsterRecord *record) {
     return (record->once ? FLAG_ONCE : 0U) | (record->used ? FLAG_USED : 0U) | (record->raised ? FLAG_RAISED : 0U) |
-           (record->called ? FLAG_CALLED : 0U) | (record->chilled ? FLAG_CHILLED : 0U) |
-           (record->poisoned ? FLAG_POISONED : 0U);
+           (record->called ? FLAG_CALLED : 0U) | (record->chilled ? FLAG_CHILLED : 0U);
 }
 
 void MonsterRecord_Write(Message *message, const MonsterRecord *record) {
@@ -29,6 +21,8 @@ void MonsterRecord_Write(Message *message, const MonsterRecord *record) {
     Message_WriteU16(message, record->curse_percent);
     Message_WriteU8(message, record->aura);
     Message_WriteU16(message, record->aura_percent);
+    Message_WriteU32(message, record->poison);
+    Message_WriteU16(message, record->poison_time);
 }
 
 MonsterRecord MonsterRecord_Read(Message *message) {
@@ -46,12 +40,13 @@ MonsterRecord MonsterRecord_Read(Message *message) {
     result.curse_percent = Message_ReadU16(message);
     result.aura          = Message_ReadU8(message);
     result.aura_percent  = Message_ReadU16(message);
+    result.poison        = Message_ReadU32(message);
+    result.poison_time   = Message_ReadU16(message);
     result.once          = (flags & FLAG_ONCE) != 0;
     result.used          = (flags & FLAG_USED) != 0;
     result.raised        = (flags & FLAG_RAISED) != 0;
     result.called        = (flags & FLAG_CALLED) != 0;
     result.chilled       = (flags & FLAG_CHILLED) != 0;
-    result.poisoned      = (flags & FLAG_POISONED) != 0;
     if (result.index >= MONSTER_RECORD_MAX_INDEX) {
         message->broken = true;
         result.index    = 0;
@@ -63,6 +58,7 @@ bool MonsterRecord_IsSame(const MonsterRecord *a, const MonsterRecord *b) {
     return a->index == b->index && a->x == b->x && a->y == b->y && a->state == b->state && a->mode == b->mode &&
            a->plays == b->plays && a->facing == b->facing && a->life == b->life && a->curse == b->curse &&
            a->curse_percent == b->curse_percent && a->aura == b->aura && a->aura_percent == b->aura_percent &&
+           a->poison == b->poison && a->poison_time == b->poison_time &&
            MonsterRecord__GetFlags(a) == MonsterRecord__GetFlags(b);
 }
 

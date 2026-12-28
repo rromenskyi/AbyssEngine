@@ -756,6 +756,21 @@ void Session_Update(Session *session, uint64_t delta) {
     }
 }
 
+bool Session_Flush(Session *session) {
+    bool result = true;
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        Peer *peer = &session->peers[i];
+        if (peer->used && peer->output_size > 0) {
+            if (Session__Flush(peer)) {
+                result = result && peer->output_size == 0;
+            } else {
+                peer->output_size = 0; // It cannot be reached any more
+            }
+        }
+    }
+    return result;
+}
+
 SessionState Session_GetState(const Session *session) { return session->state; }
 
 bool Session_IsHost(const Session *session) { return session->host; }

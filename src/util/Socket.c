@@ -169,21 +169,27 @@ SocketState Socket_GetState(Socket *socket) {
     FD_ZERO(&failed);
     FD_SET(socket->handle, &writable);
     FD_SET(socket->handle, &failed);
-    if (select(0, NULL, &writable, &failed, &none) <= 0) {
+    const int ready = select(0, NULL, &writable, &failed, &none);
+    if (ready == 0) {
         return SOCKET_STATE_CONNECTING;
     }
-    if (FD_ISSET(socket->handle, &failed)) {
+    if (ready < 0 || FD_ISSET(socket->handle, &failed)) {
         socket->state = SOCKET_STATE_BROKEN;
         return socket->state;
     }
 #else  // _WIN32
-    struct pollfd wait = {socket->handle, POLLOUT, 0};
-    if (poll(&wait, 1, 0) <= 0) {
+    struct pollfd wait  = {socket->handle, POLLOUT, 0};
+    const int     ready = poll(&wait, 1, 0);
+    if (ready == 0 || (ready < 0 && errno == EINTR)) {
         return SOCKET_STATE_CONNECTING;
     }
+    if (ready < 0) {
+        socket->state = SOCKET_STATE_BROKEN;
+        return socket->state;
+    }
 #endif // _WIN32
-    getsockopt(socket->handle, SOL_SOCKET, SO_ERROR, (char *)&error, &length);
-    socket->state = error == 0 ? SOCKET_STATE_OPEN : SOCKET_STATE_BROKEN;
+    const bool known = getsockopt(socket->handle, SOL_SOCKET, SO_ERROR, (char *)&error, &length) == 0;
+    socket->state    = known && error == 0 ? SOCKET_STATE_OPEN : SOCKET_STATE_BROKEN;
     return socket->state;
 }
 
@@ -199,6 +205,14 @@ void Socket_Destroy(Socket **socket) {
         free(*socket);
         *socket = NULL;
     }
+}
+
+void Socket_FinishSending(Socket *socket) {
+#ifdef _WIN32
+    shutdown(socket->handle, SD_SEND);
+#else  // _WIN32
+    shutdown(socket->handle, SHUT_WR);
+#endif // _WIN32
 }
 
 int Socket_Send(Socket *socket, const void *data, size_t size) {

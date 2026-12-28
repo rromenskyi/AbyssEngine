@@ -19,6 +19,7 @@ typedef struct GamePanels GamePanels;
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name);
 void        GamePanels_Destroy(GamePanels **panels); // Saves the items
 void        GamePanels_Update(GamePanels *panels, uint64_t delta);
+void        GamePanels_UpdateTime(GamePanels *panels, uint64_t delta); // Only what goes on by itself, without any input
 void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draws the item in the hand
 
 bool GamePanels_IsMouseOver(const GamePanels *panels); // The mouse is not over the map

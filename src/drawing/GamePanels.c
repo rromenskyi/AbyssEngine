@@ -2227,18 +2227,22 @@ static void GamePanels__UpdateLife(GamePanels *panels, double seconds) {
     panels->mana_healing = panels->mana < max_mana ? panels->mana_healing - drunk : 0;
 }
 
+void GamePanels_UpdateTime(GamePanels *panels, uint64_t delta) {
+    // Nobody can read while the game loads something
+    panels->message_time -= SDL_min(panels->message_time, SDL_min(delta, MESSAGE_STEP));
+    GamePanels__UpdateStats(panels);
+    Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));
+    GamePanels__UpdateLife(panels, (double)delta / 1000.0);
+}
+
 void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     int  x;
     int  y;
     bool mouse_down;
     InputManager_GetMousePosition(&x, &y);
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
-    // Nobody can read while the game loads something
-    panels->message_time -= SDL_min(panels->message_time, SDL_min(delta, MESSAGE_STEP));
 
-    GamePanels__UpdateStats(panels);
-    Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));
-    GamePanels__UpdateLife(panels, (double)delta / 1000.0);
+    GamePanels_UpdateTime(panels, delta);
     GamePanels__UpdateUse(panels, x, y);
     GamePanels__UpdateHotkeys(panels, x, y);
 

@@ -5,16 +5,24 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif // _WIN32
+
 #define QUESTION        0x3F425941U
 #define ANSWER          0x21425941U
 #define ASK_INTERVAL    1000 // Milliseconds
 #define FORGET_TIME     3500
 #define PACKETS_A_FRAME 16
+#define GOODBYE_TIME    300
+#define WAIT_TIME       5
 
 struct Network {
     Session *session;
-    Socket  *listener; // Only of the host
-    Socket  *answers;  // For those who search
+    Socket  *listener;   // Only of the host
+    Socket  *answers;    // For those who search
+    Socket  *connection; // Of a client to the host, belongs to the session
     uint32_t id;
 };
 
@@ -60,15 +68,47 @@ Network *Network_Join(const SessionHero *hero, const char *address, uint16_t por
     }
     Network *result = calloc(1, sizeof(Network));
     FAIL_IF_NULL(result);
-    const Link link = Network__CreateLink(socket);
-    result->session = Session_CreateClient(hero, &link);
+    const Link link    = Network__CreateLink(socket);
+    result->session    = Session_CreateClient(hero, &link);
+    result->connection = socket;
     return result;
+}
+
+static void Network__Wait(void) {
+#ifdef _WIN32
+    Sleep(WAIT_TIME);
+#else  // _WIN32
+    nanosleep(&(struct timespec){0, WAIT_TIME * 1000000}, NULL);
+#endif // _WIN32
+}
+
+// Lets the last messages arrive, but not at any price
+static void Network__SayGoodbye(Network *network) {
+    for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
+        Network__Wait();
+    }
+    if (network->connection == NULL || Session_GetState(network->session) != SESSION_STATE_OPEN) {
+        return;
+    }
+    // Closing at once would throw away what the other side has not read yet, so wait until it closes, too
+    Socket_FinishSending(network->connection);
+    for (int i = 0; i < GOODBYE_TIME / WAIT_TIME; i++) {
+        uint8_t rest[1024];
+        int     count;
+        while ((count = Socket_Receive(network->connection, rest, sizeof(rest))) > 0) {
+        }
+        if (count == SOCKET_BROKEN) {
+            return;
+        }
+        Network__Wait();
+    }
 }
 
 void Network_Destroy(Network **network) {
     if (*network == NULL) {
         return;
     }
+    Network__SayGoodbye(*network);
     Session_Destroy(&(*network)->session);
     Socket_Destroy(&(*network)->listener);
     Socket_Destroy(&(*network)->answers);

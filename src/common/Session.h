@@ -71,6 +71,9 @@ Session *Session_CreateClient(const SessionHero *hero, const Link *link);
 void     Session_AddLink(Session *session, const Link *link); // Somebody has connected to the host
 void     Session_Destroy(Session **session);                  // Also closes all links
 
+// Sends what is still waiting, as far as it is possible now. Returns true when nothing is left.
+bool Session_Flush(Session *session);
+
 // Sends and receives. The time is in milliseconds since the last call.
 void Session_Update(Session *session, uint64_t delta);
 

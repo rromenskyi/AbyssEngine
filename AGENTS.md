@@ -16,7 +16,7 @@ the way, not the goal. When choosing what to do next, prefer the work that bring
 Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
-- Several players in the local network see each other in the same world (`src/common/Session.c`, `docs/PROTOCOL.md`)
+- Several players in the local network fight the same monsters in the same world, each with own loot (`src/common/Session.c`, `docs/PROTOCOL.md`)
 - A first start that asks for the folder of the game and writes `abyss.ini` (`src/common/FirstStart.c`)
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
@@ -75,7 +75,7 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: players only see each other, monsters, loot, portals, allies and quests are not shared yet. The Tamoe Highland leads no further, there is
+Not implemented: players do not see the allies, the loot and the portals of others, and each has own quests and chests. The Tamoe Highland leads no further, there is
 no tower, and only three quests exist. Hirelings never use Inner Sight, show heavy
 armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
 everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life

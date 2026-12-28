@@ -25,7 +25,8 @@ typedef struct MonsterRecord {
     bool     raised; // Nothing to gain from it
     bool     called; // Out of a grave, so it was not there at the beginning
     bool     chilled;
-    bool     poisoned;
+    uint32_t poison;      // The damage it still does, times 256
+    uint16_t poison_time; // Milliseconds
 } MonsterRecord;
 
 void          MonsterRecord_Write(Message *message, const MonsterRecord *record);

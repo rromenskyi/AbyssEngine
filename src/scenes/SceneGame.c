@@ -42,6 +42,7 @@
 
 #define PI               3.14159265358979323846
 #define VIEW_WIDTH       800
+#define MAX_PENDING      512
 #define SHARE_DISTANCE   60  // How far away from the hero others may kill something for both of them
 #define CHANGES_INTERVAL 100 // Milliseconds between two reports about monsters
 #define VIEW_HEIGHT      600
@@ -2513,6 +2514,22 @@ static void Game__ReadMissiles(SceneGame *scene, Message *content) {
     }
 }
 
+// Blows that were not sent yet are for the own monsters now
+static void Game__TakeControl(SceneGame *scene) {
+    MonsterOrder orders[MAX_PENDING];
+    int          count = 0;
+    if (!Monsters_IsRemote(scene->monsters)) {
+        return;
+    }
+    while (count < MAX_PENDING && Monsters_TakeOrder(scene->monsters, &orders[count])) {
+        count++;
+    }
+    Monsters_SetRemote(scene->monsters, false);
+    for (int i = 0; i < count; i++) {
+        Monsters_Obey(scene->monsters, &orders[i], Game__OnKill, scene);
+    }
+}
+
 static void Game__UpdateEvents(SceneGame *scene, Session *session) {
     static SessionEvent event; // Large
     while (Session_TakeEvent(session, &event)) {
@@ -2523,6 +2540,9 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
             Game__ReadMonsters(scene, &event);
             break;
         case SESSION_EVENT_ORDERS:
+            if (here && Session_GetOwner(session, scene->area) == Session_GetOwnNumber(session)) {
+                Game__TakeControl(scene); // Everything before the orders was read
+            }
             while (here && !Message_IsComplete(&event.content)) {
                 const MonsterOrder order = MonsterOrder_Read(&event.content);
                 if (event.content.broken) {
@@ -2532,7 +2552,9 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
             }
             break;
         case SESSION_EVENT_HURT:
-            scene->hurt += Message_ReadU16(&event.content);
+            if (Message_ReadU8(&event.content) == (uint32_t)scene->area) { // Not from the place before
+                scene->hurt += Message_ReadU16(&event.content);
+            }
             break;
         case SESSION_EVENT_SHOTS:
             if (here) {
@@ -2560,15 +2582,22 @@ static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t del
         Session_Enter(session, scene->area);
         scene->entered = scene->area;
     }
-    const bool controls = Session_GetOwner(session, scene->area) == own;
     Game__UpdateEvents(scene, session);
-    Monsters_SetRemote(scene->monsters, !controls);
+    const int  owner    = Session_GetOwner(session, scene->area);
+    const bool controls = owner == own;
+    if (controls) {
+        Game__TakeControl(scene);
+    } else {
+        Monsters_SetRemote(scene->monsters, true);
+    }
     scene->changes_time += delta;
     if (controls && scene->changes_time >= CHANGES_INTERVAL) {
         scene->changes_time = 0;
         Game__SendMonsters(scene, session, scene->area);
     }
-    Game__SendDeeds(scene, session);
+    if (owner != SESSION_NOBODY) { // Otherwise they wait until somebody can take them
+        Game__SendDeeds(scene, session);
+    }
 }
 
 // The hero comes first, then the other players in the same area. Returns how many there are.
@@ -2597,6 +2626,7 @@ static int Game__UpdateMonsters(SceneGame *scene, uint64_t step, const Fighter *
     for (int i = 1; i < count; i++) {
         if (targets[i].damage > 0) {
             Message content = Session_StartEvent();
+            Message_WriteU8(&content, (uint32_t)scene->area);
             Message_WriteU16(&content, (uint32_t)SDL_min(targets[i].damage, UINT16_MAX));
             Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_HURT, numbers[i], &content);
         }
@@ -2742,6 +2772,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     if (controlled) {
         GamePanels_Update(scene->panels, delta);
         Game__UpdateDialog(scene, delta);
+    } else {
+        GamePanels_UpdateTime(scene->panels, delta);
     }
     Game__UpdateLook(scene);
     const bool         running = GamePanels_IsRunning(scene->panels);
@@ -2826,6 +2858,13 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
+    if (current_network != NULL && scene->entered != NO_AREA) {
+        Session *session = Network_GetSession(current_network);
+        if (Session_GetOwner(session, scene->entered) == Session_GetOwnNumber(session)) {
+            Game__SendMonsters(scene, session, scene->entered); // The last deeds for those who stay
+        }
+        Game__SendDeeds(scene, session);
+    }
     GamePanels_Destroy(&scene->panels);
     Dialog_Destroy(&scene->dialog);
     Walker_Stop(&scene->walker);
