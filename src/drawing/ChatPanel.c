@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
+#include "../managers/TouchManager.h"
 #include "Label.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,8 +106,10 @@ static void ChatPanel__SetWriting(ChatPanel *panel, bool writing) {
 
 bool ChatPanel_Update(ChatPanel *panel, uint64_t delta, char text[CHAT_TEXT_LENGTH + 1]) {
     const bool alt = InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT);
-    const bool enter_down  = !alt && (InputManager_IsKeyPressed(SDL_SCANCODE_RETURN) || // With Alt it is for the window
-                                     InputManager_IsKeyPressed(SDL_SCANCODE_KP_ENTER));
+    const bool window_key = alt && !TouchManager_IsActive(); // There is no window to change on tablets
+    const bool enter_down =
+        !window_key && (InputManager_IsKeyPressed(SDL_SCANCODE_RETURN) || // With Alt it is for the window
+                        InputManager_IsKeyPressed(SDL_SCANCODE_KP_ENTER));
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
     const bool enter_hit   = enter_down && !panel->enter_was_down;
     const bool escape_hit  = escape_down && !panel->escape_was_down;
@@ -126,7 +129,9 @@ bool ChatPanel_Update(ChatPanel *panel, uint64_t delta, char text[CHAT_TEXT_LENG
     panel->caret_time += delta;
     snprintf(line, sizeof(line), "> %s%s", text, panel->caret_time / CARET_TIME % 2 == 0 ? "_" : "");
     Label_SetText(panel->input, line);
-    if (enter_hit || escape_hit) {
+    // Tablets have a key that only hides the keyboard
+    const bool hidden = TouchManager_IsActive() && !InputManager_IsTextInputActive();
+    if (enter_hit || escape_hit || hidden) {
         ChatPanel__SetWriting(panel, false);
     }
     return enter_hit && text[0] != '\0';

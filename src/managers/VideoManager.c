@@ -105,6 +105,12 @@ void VideoManager_Update(uint64_t delta) {
     Mutex_Unlock(video_manager->mutex);
 }
 
+void VideoManager_SkipTime(uint64_t milliseconds) {
+    Mutex_Lock(video_manager->mutex);
+    video_manager->video_timestamp += (uint64_t)(milliseconds * 1000);
+    Mutex_Unlock(video_manager->mutex);
+}
+
 void VideoManager_Render(void) {
     Mutex_Lock(video_manager->mutex);
     if (!video_manager->frames_ready) {

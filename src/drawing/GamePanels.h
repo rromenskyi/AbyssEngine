@@ -24,8 +24,10 @@ void        GamePanels_UpdateTime(GamePanels *panels, uint64_t delta); // Only w
 void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draws the item in the hand
 
 bool GamePanels_IsMouseOver(const GamePanels *panels);
-bool GamePanels_IsOver(const GamePanels *panels, int x, int y); // The same for any place
-bool GamePanels_IsOverBelt(int x, int y);                       // The mouse is not over the map
+bool GamePanels_IsOver(const GamePanels *panels, int x, int y);     // The same for any place
+int  GamePanels_FindBelt(int x, int y);                             // The column of the belt, or -1
+bool GamePanels_IsOverWare(const GamePanels *panels, int x, int y); // A click would buy it
+bool GamePanels_IsHolding(const GamePanels *panels);
 void GamePanels_OpenStash(GamePanels *panels);
 void GamePanels_OpenShop(GamePanels *panels, Trader trader);
 void GamePanels_OpenGamble(GamePanels *panels, Trader trader); // Other wares every time

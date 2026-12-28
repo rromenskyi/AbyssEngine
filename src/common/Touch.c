@@ -30,6 +30,10 @@ struct Touch {
     bool        was_on[TOUCH_BUTTON_COUNT]; // Before the current touch
     TouchAction actions[MAX_ACTIONS];
     int         action_count;
+    bool        left_down; // What the game has seen
+    bool        right_down;
+    int         last_x;
+    int         last_y;
 };
 
 Touch *Touch_Create(void) {
@@ -113,7 +117,11 @@ void Touch_Move(Touch *touch, int64_t id, int x, int y) {
     if (finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
         abs(x - finger->start_x) + abs(y - finger->start_y) > PULL_LENGTH) {
         finger->pulled = true;
-        Touch__Click(touch, false, finger->start_x, finger->start_y);
+        if (finger->place == TOUCH_PLACE_SHOP || finger->place == TOUCH_PLACE_MENU) {
+            finger->done = true;
+        } else {
+            Touch__Click(touch, false, finger->start_x, finger->start_y);
+        }
     }
     Touch__Add(touch, TOUCH_ACTION_MOVE, x, y);
 }
@@ -140,10 +148,12 @@ void Touch_Release(Touch *touch, int64_t id, int x, int y) {
 }
 
 void Touch_Reset(Touch *touch) {
-    const int index = touch->pointer;
-    if (index != NO_FINGER && touch->fingers[index].place == TOUCH_PLACE_WORLD) {
-        const Finger *finger = &touch->fingers[index];
-        Touch__Add(touch, finger->right ? TOUCH_ACTION_RIGHT_UP : TOUCH_ACTION_LEFT_UP, finger->x, finger->y);
+    touch->action_count = 0; // What has not happened yet is not wanted any more
+    if (touch->left_down) {
+        Touch__Add(touch, TOUCH_ACTION_LEFT_UP, touch->last_x, touch->last_y);
+    }
+    if (touch->right_down) {
+        Touch__Add(touch, TOUCH_ACTION_RIGHT_UP, touch->last_x, touch->last_y);
     }
     memset(touch->fingers, 0, sizeof(touch->fingers));
     memset(touch->buttons, 0, sizeof(touch->buttons));
@@ -157,13 +167,17 @@ void Touch_Update(Touch *touch, uint64_t delta) {
             continue;
         }
         finger->time += delta;
-        if (i == touch->pointer && finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
-            finger->time >= HOLD_TIME) {
+        if (i == touch->pointer && finger->place != TOUCH_PLACE_WORLD && finger->place != TOUCH_PLACE_MENU &&
+            !finger->pulled && !finger->done && finger->time >= HOLD_TIME) {
             finger->done = true;
-            Touch__Click(touch, finger->place == TOUCH_PLACE_PANEL, finger->x, finger->y);
+            if (finger->place != TOUCH_PLACE_SHOP) {
+                Touch__Click(touch, finger->place == TOUCH_PLACE_PANEL, finger->x, finger->y);
+            }
         }
     }
 }
+
+bool Touch_IsBusy(const Touch *touch) { return touch->pointer != NO_FINGER; }
 
 bool Touch_IsOn(const Touch *touch, TouchButton button) { return touch->buttons[button]; }
 
@@ -171,7 +185,14 @@ bool Touch_TakeAction(Touch *touch, TouchAction *action) {
     if (touch->action_count == 0) {
         return false;
     }
-    *action = touch->actions[0];
+    *action       = touch->actions[0];
+    touch->last_x = action->x;
+    touch->last_y = action->y;
+    if (action->type == TOUCH_ACTION_LEFT_DOWN || action->type == TOUCH_ACTION_LEFT_UP) {
+        touch->left_down = action->type == TOUCH_ACTION_LEFT_DOWN;
+    } else if (action->type != TOUCH_ACTION_MOVE) {
+        touch->right_down = action->type == TOUCH_ACTION_RIGHT_DOWN;
+    }
     touch->action_count--;
     memmove(&touch->actions[0], &touch->actions[1], (size_t)touch->action_count * sizeof(TouchAction));
     return true;

@@ -594,9 +594,9 @@ static void GamePanels__Save(GamePanels *panels) {
     for (int i = 0; i < panels->unknown_count; i++) {
         hero->items[hero->item_count++] = panels->unknown_items[i];
     }
-    panels->changed = false;
     Skills_Store(&panels->skills, hero);
-    if (HeroSave_Save(hero) != HERO_SAVE_OK) {
+    panels->changed = HeroSave_Save(hero) != HERO_SAVE_OK; // Otherwise the next time tries it again
+    if (panels->changed) {
         LOG_ERROR("Could not save hero '%s'", hero->name);
         GamePanels__ShowMessage(panels, "The hero could not be saved");
     }
@@ -909,8 +909,17 @@ bool GamePanels_IsMouseOver(const GamePanels *panels) {
     return GamePanels_IsOver(panels, x, y);
 }
 
-bool GamePanels_IsOverBelt(int x, int y) {
-    return y >= BELT_Y && y < BELT_Y + BELT_SIZE && x >= BELT_X && x < BELT_X + (BELT_COLUMNS * BELT_PITCH);
+int GamePanels_FindBelt(int x, int y) {
+    const bool over = y >= BELT_Y && y < BELT_Y + BELT_SIZE && x >= BELT_X && x < BELT_X + (BELT_COLUMNS * BELT_PITCH);
+    return over ? (x - BELT_X) / BELT_PITCH : -1;
+}
+
+static int GamePanels__FindWare(const GamePanels *panels, int x, int y);
+
+bool GamePanels_IsHolding(const GamePanels *panels) { return Inventory_FindHeld(&panels->inventory) != NO_ITEM; }
+
+bool GamePanels_IsOverWare(const GamePanels *panels, int x, int y) {
+    return !GamePanels_IsHolding(panels) && GamePanels__FindWare(panels, x, y) != NO_WARE;
 }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {

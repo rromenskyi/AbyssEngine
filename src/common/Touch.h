@@ -10,7 +10,13 @@
 // right button, and pulling something carries it to where the finger ends. In the belt a short touch drinks.
 #define TOUCH_MAX_FINGERS 10
 
-typedef enum TouchPlace { TOUCH_PLACE_WORLD, TOUCH_PLACE_PANEL, TOUCH_PLACE_BELT } TouchPlace;
+typedef enum TouchPlace {
+    TOUCH_PLACE_WORLD,
+    TOUCH_PLACE_PANEL,
+    TOUCH_PLACE_BELT,
+    TOUCH_PLACE_SHOP, // Only a short touch buys, a long one just shows what it is
+    TOUCH_PLACE_MENU  // Everything is a click, except pulling
+} TouchPlace;
 
 // Buttons on the screen. They stay on after a short touch, or work as long as they are held.
 typedef enum TouchButton {
@@ -48,6 +54,7 @@ void Touch_Move(Touch *touch, int64_t finger, int x, int y);
 void Touch_Release(Touch *touch, int64_t finger, int x, int y);
 void Touch_Reset(Touch *touch); // Forgets the fingers and switches all buttons off
 void Touch_Update(Touch *touch, uint64_t delta);
+bool Touch_IsBusy(const Touch *touch); // Another finger is the mouse already
 bool Touch_IsOn(const Touch *touch, TouchButton button);
 
 // At most one press or release each time, so that the game sees all of them. Returns false if there is nothing to do.

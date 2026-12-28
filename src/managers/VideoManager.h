@@ -7,6 +7,7 @@
 void    VideoManager_InitializeSingleton(void);
 void    VideoManager_DestroySingleton(void);
 void    VideoManager_Update(uint64_t delta);
+void    VideoManager_SkipTime(uint64_t milliseconds); // The video stood still that long
 void    VideoManager_Render(void);
 bool    VideoManager_IsPlayingVideo(void);
 void    VideoManager_PlayVideo(const char *path);

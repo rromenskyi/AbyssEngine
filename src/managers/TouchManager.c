@@ -1,6 +1,7 @@
 #include "TouchManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "InputManager.h"
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #define BUTTON_WIDTH  56
 #define BUTTON_HEIGHT 44
 #define BUTTON_PITCH  52
+#define SCROLL_STEP   40 // How far a finger moves a list by one row
 
 typedef struct TouchManager {
     Touch          *touch;
@@ -19,6 +21,10 @@ typedef struct TouchManager {
     void           *context;
     bool            online;
     bool            chat;
+    int             drink; // The place in the belt that another finger has touched, or -1
+    int64_t         scroller;
+    int             scroll_y;
+    bool            sent[SDL_NUM_SCANCODES]; // Keys that are down because of fingers
     Label          *labels[TOUCH_BUTTON_COUNT];
 } TouchManager;
 
@@ -29,6 +35,7 @@ void TouchManager_InitializeSingleton(void) {
     touch_manager                                      = calloc(1, sizeof(TouchManager));
     FAIL_IF_NULL(touch_manager);
     touch_manager->touch = Touch_Create();
+    touch_manager->drink = -1;
     for (int i = 0; i < TOUCH_BUTTON_COUNT; i++) {
         touch_manager->labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
         Label_SetAlignment(touch_manager->labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_CENTER);
@@ -65,7 +72,7 @@ void TouchManager_SetQuery(TouchPlaceQuery query, void *context) {
 }
 
 static TouchPlace TouchManager__GetPlace(int x, int y) {
-    return touch_manager->query == NULL ? TOUCH_PLACE_PANEL : touch_manager->query(touch_manager->context, x, y);
+    return touch_manager->query == NULL ? TOUCH_PLACE_MENU : touch_manager->query(touch_manager->context, x, y);
 }
 
 static SDL_Rect TouchManager__GetArea(TouchButton button) {
@@ -88,23 +95,52 @@ static void TouchManager__Press(int64_t finger, int x, int y) {
             return;
         }
     }
-    Touch_Press(touch_manager->touch, finger, x, y, TouchManager__GetPlace(x, y));
+    const TouchPlace place = TouchManager__GetPlace(x, y);
+    if (place == TOUCH_PLACE_BELT && Touch_IsBusy(touch_manager->touch)) {
+        touch_manager->drink = GamePanels_FindBelt(x, y); // While walking
+        return;
+    }
+    if (!Touch_IsBusy(touch_manager->touch)) {
+        touch_manager->scroller = finger;
+        touch_manager->scroll_y = y;
+    }
+    Touch_Press(touch_manager->touch, finger, x, y, place);
+}
+
+// Lists follow the finger
+static void TouchManager__Scroll(int64_t finger, int y) {
+    if (touch_manager->query != NULL || finger != touch_manager->scroller) {
+        return;
+    }
+    const int steps          = (y - touch_manager->scroll_y) / SCROLL_STEP;
+    touch_manager->scroll_y += steps * SCROLL_STEP;
+    if (steps != 0) {
+        SDL_Event event = {.type = SDL_MOUSEWHEEL};
+        event.wheel.y   = steps;
+        InputManager_ProcessSdlEvent(&event);
+    }
 }
 
 bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event) {
     if (touch_manager == NULL) {
         return false;
     }
-    // SDL counts from 0 to 1 inside of the picture
-    const int     x      = (int)(sdl_event->tfinger.x * SCREEN_WIDTH);
-    const int     y      = (int)(sdl_event->tfinger.y * SCREEN_HEIGHT);
-    const int64_t finger = (int64_t)sdl_event->tfinger.fingerId;
+    int     x      = 0;
+    int     y      = 0;
+    int64_t finger = 0;
+    if (sdl_event->type == SDL_FINGERDOWN || sdl_event->type == SDL_FINGERMOTION || sdl_event->type == SDL_FINGERUP) {
+        // SDL counts from 0 to 1 inside of the picture
+        x      = SDL_clamp((int)(sdl_event->tfinger.x * SCREEN_WIDTH), 0, SCREEN_WIDTH - 1);
+        y      = SDL_clamp((int)(sdl_event->tfinger.y * SCREEN_HEIGHT), 0, SCREEN_HEIGHT - 1);
+        finger = (int64_t)sdl_event->tfinger.fingerId;
+    }
     switch (sdl_event->type) {
     case SDL_FINGERDOWN:
         TouchManager__Press(finger, x, y);
         return true;
     case SDL_FINGERMOTION:
         Touch_Move(touch_manager->touch, finger, x, y);
+        TouchManager__Scroll(finger, y);
         return true;
     case SDL_FINGERUP:
         Touch_Release(touch_manager->touch, finger, x, y);
@@ -121,10 +157,12 @@ bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event) {
     }
 }
 
+// Leaves the keys of a real keyboard alone
 static void TouchManager__SendKey(SDL_Scancode key, bool down) {
-    if (InputManager_IsKeyPressed(key) != down) {
+    if (touch_manager->sent[key] != down) {
         SDL_Event event           = {.type = down ? SDL_KEYDOWN : SDL_KEYUP};
         event.key.keysym.scancode = key;
+        touch_manager->sent[key]  = down;
         InputManager_ProcessSdlEvent(&event);
     }
 }
@@ -157,6 +195,10 @@ void TouchManager_Update(uint64_t delta) {
     TouchManager__SendKey(SDL_SCANCODE_LSHIFT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_STAND));
     TouchManager__SendKey(SDL_SCANCODE_LALT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_NAMES));
     TouchManager__SendKey(SDL_SCANCODE_V, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_TALK));
+    for (int i = 0; i < BELT_COLUMNS; i++) {
+        TouchManager__SendKey((SDL_Scancode)(SDL_SCANCODE_1 + i), touch_manager->drink == i);
+    }
+    touch_manager->drink = -1;
     if (touch_manager->chat != Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_CHAT)) { // Keyboards also have this key
         touch_manager->chat = !touch_manager->chat;
         TouchManager__SendKey(SDL_SCANCODE_RETURN, touch_manager->chat);

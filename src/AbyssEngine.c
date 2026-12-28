@@ -15,6 +15,9 @@
 #include "managers/InputManager.h"
 #include "managers/TouchManager.h"
 #include "managers/VideoManager.h"
+#ifdef ABYSS_IOS
+#include "ios/SceneDelegate.h"
+#endif
 #include "scenes/Scene.h"
 #include "scenes/SceneGame.h"
 #include "scenes/SceneIntroVideos.h"
@@ -128,6 +131,9 @@ int main(int argc, char **argv) {
         FATAL(SDL_GetError());
     }
 
+#ifdef ABYSS_IOS
+    SceneDelegate_SetWindow(sdl_window);
+#endif
     LOG_DEBUG("Creating renderer...");
     sdl_renderer = SDL_CreateRenderer(sdl_window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 
@@ -173,6 +179,9 @@ int main(int argc, char **argv) {
     SDL_Event sdl_event;
     running             = true;
     uint64_t last_ticks = SDL_GetTicks64();
+#ifdef ABYSS_IOS
+    bool suspended = false;
+#endif
 
     while (running) {
         while (SDL_PollEvent(&sdl_event)) {
@@ -198,6 +207,19 @@ int main(int argc, char **argv) {
             break;
         }
 
+#ifdef ABYSS_IOS
+        // In the background the game stands still. Only events may go on, they tell when it comes back.
+        if (!SceneDelegate_IsActive()) {
+            suspended = true;
+            SDL_Delay(10);
+            continue;
+        }
+        if (suspended) {
+            suspended = false;
+            VideoManager_SkipTime(SDL_GetTicks64() - last_ticks);
+            last_ticks = SDL_GetTicks64();
+        }
+#endif
         const uint64_t current_ticks = SDL_GetTicks64();
         const uint64_t tick_delta    = current_ticks - last_ticks;
 

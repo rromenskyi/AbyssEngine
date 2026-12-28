@@ -96,10 +96,43 @@ int main(void) {
 
     // Nothing stays pressed when the app is interrupted
     Touch_Press(touch, 1, 10, 10, TOUCH_PLACE_WORLD);
-    Touch_Reset(touch);
     expect(touch, TOUCH_ACTION_MOVE, 10, 10);
-    expect_click(touch, false, 10, 10);
+    expect(touch, TOUCH_ACTION_LEFT_DOWN, 10, 10);
+    assert(Touch_IsBusy(touch));
+    Touch_Reset(touch);
+    assert(!Touch_IsBusy(touch));
+    expect(touch, TOUCH_ACTION_LEFT_UP, 10, 10);
     Touch_Release(touch, 1, 10, 10);
+    expect_nothing(touch);
+
+    // And nothing that was still waiting happens afterwards
+    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);
+    Touch_Release(touch, 1, 500, 300);
+    Touch_Reset(touch);
+    expect_nothing(touch);
+
+    // Shops: neither looking at things nor slipping buys them
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
+    Touch_Update(touch, 1000);
+    Touch_Release(touch, 1, 100, 200);
+    expect(touch, TOUCH_ACTION_MOVE, 100, 200);
+    expect_nothing(touch);
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
+    Touch_Move(touch, 1, 160, 200);
+    Touch_Release(touch, 1, 160, 200);
+    expect(touch, TOUCH_ACTION_MOVE, 160, 200);
+    expect_nothing(touch);
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
+    Touch_Release(touch, 1, 100, 200);
+    expect(touch, TOUCH_ACTION_MOVE, 100, 200);
+    expect_click(touch, false, 100, 200);
+
+    // Menus: slow children also press buttons
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_MENU);
+    Touch_Update(touch, 3000);
+    Touch_Release(touch, 1, 100, 200);
+    expect(touch, TOUCH_ACTION_MOVE, 100, 200);
+    expect_click(touch, false, 100, 200);
     expect_nothing(touch);
     Touch_Destroy(&touch);
     assert(touch == NULL);

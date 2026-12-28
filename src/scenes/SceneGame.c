@@ -547,9 +547,15 @@ static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
     if (scene->panels == NULL || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu)) {
         return TOUCH_PLACE_PANEL;
     }
-    return !GamePanels_IsOver(scene->panels, x, y) ? TOUCH_PLACE_WORLD
-           : GamePanels_IsOverBelt(x, y)           ? TOUCH_PLACE_BELT
-                                                   : TOUCH_PLACE_PANEL;
+    if (!GamePanels_IsOver(scene->panels, x, y)) {
+        return TOUCH_PLACE_WORLD;
+    }
+    if (GamePanels_IsOverWare(scene->panels, x, y)) {
+        return TOUCH_PLACE_SHOP;
+    }
+    // Things in the hand are put into the belt
+    return GamePanels_FindBelt(x, y) >= 0 && !GamePanels_IsHolding(scene->panels) ? TOUCH_PLACE_BELT
+                                                                                  : TOUCH_PLACE_PANEL;
 }
 
 // Tablets end programs in the background without asking them, so this must not wait for the next picture
@@ -557,6 +563,7 @@ static int Game__OnSystemEvent(void *context, SDL_Event *event) {
     const SceneGame *scene = context;
     if (event->type == SDL_APP_WILLENTERBACKGROUND && scene->panels != NULL) {
         GamePanels_Save(scene->panels);
+        AudioManager_SetTalking(false);
     }
     return 0;
 }
@@ -605,7 +612,9 @@ void *Game_Create(void) {
     }
     if (result->hero == NULL) {
         GamePanels_Destroy(&result->panels);
-        Label_SetText(result->help_label, "The game could not be loaded. Esc: exit");
+        Label_SetText(result->help_label, TouchManager_IsActive()
+                                              ? "The game could not be loaded. Touch the screen: exit"
+                                              : "The game could not be loaded. Esc: exit");
         return result;
     }
 
@@ -3309,21 +3318,28 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         }
     }
     if (scene->dead && TouchManager_IsActive()) {
-        bool down;
-        InputManager_GetMouseButtons(&down, NULL, NULL);
+        bool left;
+        bool right;
+        InputManager_GetMouseButtons(&left, NULL, &right);
         scene->dead_time       += delta;
-        const bool touched      = down && !scene->revive_was_down;
-        scene->revive_was_down  = down;
+        const bool touched      = (left || right) && !scene->revive_was_down;
+        scene->revive_was_down  = left || right;
         if (touched && scene->dead_time >= REVIVE_DELAY && !GameMenu_IsOpen(scene->menu)) {
             Game__ReviveHero(scene);
             scene->mouse_was_down = true; // Not meant for the town
+            scene->right_was_down = true;
+            return;
         }
     }
     if (scene->panels != NULL && GamePanels_TakeGameMenu(scene->panels) && !scene->dead) {
         GameMenu_SetOpen(scene->menu, true);
     }
     if (scene->map == NULL || scene->panels == NULL) {
-        if (escape_hit) {
+        bool down;
+        InputManager_GetMouseButtons(&down, NULL, NULL);
+        const bool touched    = TouchManager_IsActive() && down && !scene->mouse_was_down;
+        scene->mouse_was_down = down;
+        if (escape_hit || touched) {
             Scene_Set(SCENE_REF(HeroList));
         }
         return;
