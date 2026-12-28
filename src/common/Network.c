@@ -87,7 +87,8 @@ static void Network__SayGoodbye(Network *network) {
     for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
         Network__Wait();
     }
-    if (network->connection == NULL || Session_GetState(network->session) != SESSION_STATE_OPEN) {
+    // Otherwise the session has closed the connection already
+    if (Session_GetState(network->session) != SESSION_STATE_OPEN || network->connection == NULL) {
         return;
     }
     // Closing at once would throw away what the other side has not read yet, so wait until it closes, too

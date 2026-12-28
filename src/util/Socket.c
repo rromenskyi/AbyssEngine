@@ -216,7 +216,11 @@ void Socket_FinishSending(Socket *socket) {
 }
 
 int Socket_Send(Socket *socket, const void *data, size_t size) {
-    if (size == 0 || Socket_GetState(socket) == SOCKET_STATE_CONNECTING) {
+    const SocketState state = Socket_GetState(socket);
+    if (state == SOCKET_STATE_BROKEN) {
+        return SOCKET_BROKEN;
+    }
+    if (size == 0 || state == SOCKET_STATE_CONNECTING) {
         return SOCKET_NOTHING;
     }
     const int count = (int)send(socket->handle, data, size > 65536 ? 65536 : (Length)size, SEND_FLAGS);
@@ -227,8 +231,9 @@ int Socket_Send(Socket *socket, const void *data, size_t size) {
 }
 
 int Socket_Receive(Socket *socket, void *data, size_t size) {
-    if (Socket_GetState(socket) == SOCKET_STATE_CONNECTING) {
-        return SOCKET_NOTHING;
+    const SocketState state = Socket_GetState(socket);
+    if (state != SOCKET_STATE_OPEN) {
+        return state == SOCKET_STATE_BROKEN ? SOCKET_BROKEN : SOCKET_NOTHING;
     }
     const int count = (int)recv(socket->handle, data, size > 65536 ? 65536 : (Length)size, 0);
     if (count < 0) {

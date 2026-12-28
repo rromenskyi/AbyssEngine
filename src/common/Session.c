@@ -325,7 +325,7 @@ static bool Session__Route(Session *session, SessionEventType type, int from, in
     }
     if (type == SESSION_EVENT_ORDERS) {
         const int owner = session->owners[target];
-        if (owner != SESSION_NOBODY && owner != from) {
+        if (owner != SESSION_NOBODY) { // Also back to the sender, who may have become the owner in the meantime
             Session__GiveEvent(session, owner, type, from, target, data, size);
         }
         return true;

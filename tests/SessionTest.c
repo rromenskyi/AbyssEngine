@@ -330,9 +330,38 @@ static void test_format(void) {
             sum = (sum ^ pipes[i]->data[k]) * 16777619U;
         }
     }
+    // The lists in events
+    const MonsterRecord record = {.index         = 513,
+                                  .x             = 70000,
+                                  .y             = 80000,
+                                  .state         = 1,
+                                  .mode          = 2,
+                                  .once          = true,
+                                  .plays         = 3,
+                                  .facing        = 4000,
+                                  .life          = 5000,
+                                  .curse         = 6,
+                                  .curse_percent = 700,
+                                  .aura          = 8,
+                                  .aura_percent  = 900,
+                                  .raised        = true,
+                                  .poison        = 100000,
+                                  .poison_time   = 1100};
+    const MonsterOrder  order  = {
+        MONSTER_ORDER_CURSE, 300, 1, 2, 3, 4, 500, 60000, 7, 8, 90000, 100000, 110000, 12, 130000};
+    Message content = Session_StartEvent();
+    MonsterRecord_Write(&content, &record);
+    MonsterOrder_Write(&content, &order);
+    assert(MonsterRecord_IsSame(&record, &(MonsterRecord){0}) == false);
+    const MonsterRecord read = MonsterRecord_Read(&content);
+    assert(MonsterRecord_IsSame(&record, &read) && MonsterOrder_Read(&content).convert_time == 130000);
+    assert(Message_IsComplete(&content));
+    for (size_t k = 0; k < content.size; k++) {
+        sum = (sum ^ content.data[k]) * 16777619U;
+    }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 2 && sum == 0x43795CA0U);
+    assert(SESSION_VERSION == 2 && sum == 0x8740A9D8U);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -388,7 +417,12 @@ static void test_areas(void) {
     assert(count_records(sessions[2], SESSION_EVENT_MONSTERS, 5, &state) == 301 && state == 6);
     assert(!Session_TakeEvent(sessions[0], &event) && !Session_TakeEvent(sessions[1], &event)); // Not there
 
-    // Blows go to the one in charge, wounds to their player
+    // Blows go to the one in charge, even if that is the sender by now, and wounds to their player
+    Message own = Session_StartEvent();
+    MonsterOrder_Write(&own, &(MonsterOrder){.index = 3});
+    Session_SendEvent(sessions[1], SESSION_EVENT_ORDERS, 5, &own);
+    run(sessions, 3, 100);
+    assert(Session_TakeEvent(sessions[1], &event) && event.type == SESSION_EVENT_ORDERS && event.from == 1);
     const MonsterOrder order = {.type = MONSTER_ORDER_BLOW, .index = 9, .damage = 12.5, .x = 3, .y = 4, .chill = 70000};
     Message            content = Session_StartEvent();
     MonsterOrder_Write(&content, &order);

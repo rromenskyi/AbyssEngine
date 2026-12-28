@@ -94,7 +94,7 @@ until the end of the message.
 |------|----------|----------------------|----------------------------------------------------------------|
 | 0    | MONSTERS | everybody in the area | list of *records*, only from the owner                        |
 | 1    | CATCH_UP | who has just come    | the same, only from the host. Deaths in it are old             |
-| 2    | ORDERS   | the owner            | list of *orders*                                               |
+| 2    | ORDERS   | the owner, even if that is the sender by now | list of *orders*                                               |
 | 3    | HURT     | a player             | u8 area where it happened, u16 damage. Ignored in another area |
 | 4    | SHOTS    | everybody in the area | list of position x, y, u16 direction, u16 damage, u16 number in the table of missiles (0 is the fire of shamans), only from the owner |
 | 5    | MISSILES | everybody in the area | list of u8 kind (`MissileKind`), position x, y, u16 direction, position range, u32 milliseconds. They only look like missiles |

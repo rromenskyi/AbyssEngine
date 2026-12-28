@@ -2441,15 +2441,19 @@ static void Game__SendShot(const SceneGame *scene, const MonsterShot *shot) {
     Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_SHOTS, scene->area, &content);
 }
 
-// Sends what the hero and the allies did since the last time
-static void Game__SendDeeds(const SceneGame *scene, Session *session) {
-    MonsterOrder  order;
-    MissileLaunch launch;
-    while (Monsters_TakeOrder(scene->monsters, &order)) {
+static void Game__SendOrders(const SceneGame *scene, Session *session, enum AreaId area) {
+    MonsterOrder order;
+    while (Monsters_TakeOrder(scene->areas[area].monsters, &order)) {
         Message content = Session_StartEvent();
         MonsterOrder_Write(&content, &order);
-        Session_SendEvent(session, SESSION_EVENT_ORDERS, scene->area, &content);
+        Session_SendEvent(session, SESSION_EVENT_ORDERS, area, &content);
     }
+}
+
+// Sends what the hero and the allies did since the last time
+static void Game__SendDeeds(const SceneGame *scene, Session *session) {
+    MissileLaunch launch;
+    Game__SendOrders(scene, session, scene->area);
     Message content = Session_StartEvent();
     while (Missiles_TakeLaunch(scene->missiles, &launch)) {
         Message_WriteU8(&content, launch.kind);
@@ -2514,19 +2518,43 @@ static void Game__ReadMissiles(SceneGame *scene, Message *content) {
     }
 }
 
+// The hero is not there any more
+static void Game__IgnoreKill(void *context, int monster) {
+    (void)context;
+    (void)monster;
+}
+
 // Blows that were not sent yet are for the own monsters now
-static void Game__TakeControl(SceneGame *scene) {
+static void Game__TakeControl(SceneGame *scene, enum AreaId area) {
     MonsterOrder orders[MAX_PENDING];
-    int          count = 0;
-    if (!Monsters_IsRemote(scene->monsters)) {
+    int          count    = 0;
+    Monsters    *monsters = scene->areas[area].monsters;
+    if (monsters == NULL || !Monsters_IsRemote(monsters)) {
         return;
     }
-    while (count < MAX_PENDING && Monsters_TakeOrder(scene->monsters, &orders[count])) {
+    while (count < MAX_PENDING && Monsters_TakeOrder(monsters, &orders[count])) {
         count++;
     }
-    Monsters_SetRemote(scene->monsters, false);
+    Monsters_SetRemote(monsters, false);
     for (int i = 0; i < count; i++) {
-        Monsters_Obey(scene->monsters, &orders[i], Game__OnKill, scene);
+        Monsters_Obey(monsters, &orders[i], area == scene->area ? Game__OnKill : Game__IgnoreKill, scene);
+    }
+}
+
+static void Game__ReadOrders(SceneGame *scene, const Session *session, SessionEvent *event) {
+    if (event->target >= AREA_COUNT || scene->areas[event->target].monsters == NULL ||
+        Session_GetOwner(session, event->target) != Session_GetOwnNumber(session)) {
+        return;
+    }
+    const enum AreaId area = (enum AreaId)event->target;
+    Game__TakeControl(scene, area); // Everything before the orders was read
+    while (!Message_IsComplete(&event->content)) {
+        const MonsterOrder order = MonsterOrder_Read(&event->content);
+        if (event->content.broken) {
+            return;
+        }
+        Monsters_Obey(scene->areas[area].monsters, &order, area == scene->area ? Game__OnKill : Game__IgnoreKill,
+                      scene);
     }
 }
 
@@ -2540,16 +2568,7 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
             Game__ReadMonsters(scene, &event);
             break;
         case SESSION_EVENT_ORDERS:
-            if (here && Session_GetOwner(session, scene->area) == Session_GetOwnNumber(session)) {
-                Game__TakeControl(scene); // Everything before the orders was read
-            }
-            while (here && !Message_IsComplete(&event.content)) {
-                const MonsterOrder order = MonsterOrder_Read(&event.content);
-                if (event.content.broken) {
-                    break;
-                }
-                Monsters_Obey(scene->monsters, &order, Game__OnKill, scene);
-            }
+            Game__ReadOrders(scene, session, &event);
             break;
         case SESSION_EVENT_HURT:
             if (Message_ReadU8(&event.content) == (uint32_t)scene->area) { // Not from the place before
@@ -2572,21 +2591,35 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
     }
 }
 
+// The hero is somewhere else now. Whoever stays behind has to know the last things that happened there.
+static void Game__LeaveArea(SceneGame *scene, Session *session, enum AreaId area) {
+    if (Session_GetOwner(session, area) == Session_GetOwnNumber(session)) {
+        Game__TakeControl(scene, area);
+        Game__SendMonsters(scene, session, area);
+    } else {
+        Game__SendOrders(scene, session, area); // They are lost if nobody controls the area
+    }
+}
+
 // Finds out who controls the monsters around the hero
 static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t delta) {
-    const int own = Session_GetOwnNumber(session);
+    Game__UpdateEvents(scene, session); // Before anything is sent that would be older
+    if (Session_GetState(session) != SESSION_STATE_OPEN) {
+        return; // The blows that wait are for the own monsters soon
+    }
     if (scene->entered != scene->area) {
-        if (scene->entered != NO_AREA && Session_GetOwner(session, scene->entered) == own) {
-            Game__SendMonsters(scene, session, scene->entered); // Somebody else goes on with them
+        if (scene->entered != NO_AREA) {
+            Game__LeaveArea(scene, session, scene->entered);
         }
+        Monsters_SetRemote(scene->monsters, true); // Others may have been there in the meantime
         Session_Enter(session, scene->area);
         scene->entered = scene->area;
+        Game__UpdateEvents(scene, session); // The host has its answer at once
     }
-    Game__UpdateEvents(scene, session);
     const int  owner    = Session_GetOwner(session, scene->area);
-    const bool controls = owner == own;
+    const bool controls = owner == Session_GetOwnNumber(session);
     if (controls) {
-        Game__TakeControl(scene);
+        Game__TakeControl(scene, scene->area);
     } else {
         Monsters_SetRemote(scene->monsters, true);
     }
@@ -2688,9 +2721,7 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
         Network_Destroy(&current_network); // The world stays the same
         Companions_Destroy(&scene->companions);
         for (int i = 0; i < AREA_COUNT; i++) {
-            if (scene->areas[i].monsters != NULL) {
-                Monsters_SetRemote(scene->areas[i].monsters, false);
-            }
+            Game__TakeControl(scene, (enum AreaId)i);
         }
         GamePanels_ShowMessage(scene->panels, "The connection is gone. You go on alone");
     }
@@ -2860,10 +2891,8 @@ void Game_Free(void **scene_ref) {
 
     if (current_network != NULL && scene->entered != NO_AREA) {
         Session *session = Network_GetSession(current_network);
-        if (Session_GetOwner(session, scene->entered) == Session_GetOwnNumber(session)) {
-            Game__SendMonsters(scene, session, scene->entered); // The last deeds for those who stay
-        }
-        Game__SendDeeds(scene, session);
+        Game__UpdateEvents(scene, session);
+        Game__LeaveArea(scene, session, scene->entered);
     }
     GamePanels_Destroy(&scene->panels);
     Dialog_Destroy(&scene->dialog);
