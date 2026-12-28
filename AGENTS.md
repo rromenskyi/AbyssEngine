@@ -110,7 +110,7 @@ shown on the hero, and only help the hero. Numbers that the tables do not have a
 `src/common/Skills.c`. The
 angles between missiles, the radius of rings, the speed at which mana comes back and what mana potions give are our own
 choice. What the automap has shown is forgotten when the game is left. The behavior of monsters, their numbers and the
-combat formulas in `src/common/Combat.c` are our own approximations. The message and menu buttons only say that they are
+combat formulas in `src/common/Combat.c` are our own approximations. The message button only says that it is
 not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them

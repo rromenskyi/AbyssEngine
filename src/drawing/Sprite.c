@@ -143,6 +143,10 @@ void Sprite_Draw(const Sprite *sprite, uint32_t frame_index, int x, int y) {
     SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
 }
 
+void Sprite_DrawFitted(const Sprite *sprite, uint32_t frame_index, const SDL_Rect *area) {
+    SDL_RenderCopy(sdl_renderer, sprite->frames[frame_index].texture, NULL, area);
+}
+
 void Sprite_DrawAnimated(Sprite *sprite, int x, int y) {
     if (sprite->ticks_per_frame == 0) {
         LOG_FATAL("Attempted to animate a Sprite with no ticks per frame!");

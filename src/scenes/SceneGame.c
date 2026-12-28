@@ -43,6 +43,7 @@
 #include <string.h>
 #include <time.h>
 
+#define REVIVE_DELAY     1500 // Milliseconds in which touches still belong to the fight
 #define PI               3.14159265358979323846
 #define VIEW_WIDTH       800
 #define MAX_PENDING      512
@@ -299,6 +300,8 @@ typedef struct SceneGame {
     bool         following; // The hero walks to the mouse until the button is released
     bool         mouse_was_down;
     bool         escape_was_down;
+    bool         revive_was_down; // For fingers, which have no Escape
+    uint64_t     dead_time;
     bool         run_was_down;
     bool         tab_was_down;
 } SceneGame;
@@ -549,6 +552,15 @@ static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
                                                    : TOUCH_PLACE_PANEL;
 }
 
+// Tablets end programs in the background without asking them, so this must not wait for the next picture
+static int Game__OnSystemEvent(void *context, SDL_Event *event) {
+    const SceneGame *scene = context;
+    if (event->type == SDL_APP_WILLENTERBACKGROUND && scene->panels != NULL) {
+        GamePanels_Save(scene->panels);
+    }
+    return 0;
+}
+
 void *Game_Create(void) {
     SceneGame *result = calloc(1, sizeof(SceneGame));
     FAIL_IF_NULL(result);
@@ -630,6 +642,7 @@ void *Game_Create(void) {
 
     Game__UpdateLevel(result);
     TouchManager_SetQuery(Game__GetTouchPlace, result);
+    SDL_AddEventWatch(Game__OnSystemEvent, result);
     TouchManager_SetOnline(current_network != NULL);
     return result;
 }
@@ -2555,8 +2568,10 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
     }
     GamePanels_TakeDamage(scene->panels, damage);
     if (GamePanels_IsDead(scene->panels)) {
-        scene->dead    = true;
-        scene->dashing = false;
+        scene->dead            = true;
+        scene->dead_time       = 0;
+        scene->revive_was_down = true;
+        scene->dashing         = false;
         GamePanels_EndShape(scene->panels);
         Game__UpdateLook(scene);
         scene->attacking = false;
@@ -2564,7 +2579,8 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
         scene->standing  = false;
         Game__ForgetGoals(scene);
         Game__PlayHero(scene, CHARACTER_MODE_DEATH);
-        Label_SetText(scene->help_label, "You have died. Esc: return to the town");
+        Label_SetText(scene->help_label, TouchManager_IsActive() ? "You have died. Touch the screen: return to the town"
+                                                                 : "You have died. Esc: return to the town");
     } else if (Combat_IsStaggering(damage, GamePanels_GetMaxLife(scene->panels))) {
         scene->attacking = false;
         Game__PlayHero(scene, CHARACTER_MODE_GET_HIT);
@@ -3292,6 +3308,20 @@ void Game_Update(void *scene_ref, uint64_t delta) {
             GameMenu_SetOpen(scene->menu, !GameMenu_IsOpen(scene->menu));
         }
     }
+    if (scene->dead && TouchManager_IsActive()) {
+        bool down;
+        InputManager_GetMouseButtons(&down, NULL, NULL);
+        scene->dead_time       += delta;
+        const bool touched      = down && !scene->revive_was_down;
+        scene->revive_was_down  = down;
+        if (touched && scene->dead_time >= REVIVE_DELAY && !GameMenu_IsOpen(scene->menu)) {
+            Game__ReviveHero(scene);
+            scene->mouse_was_down = true; // Not meant for the town
+        }
+    }
+    if (scene->panels != NULL && GamePanels_TakeGameMenu(scene->panels) && !scene->dead) {
+        GameMenu_SetOpen(scene->menu, true);
+    }
     if (scene->map == NULL || scene->panels == NULL) {
         if (escape_hit) {
             Scene_Set(SCENE_REF(HeroList));
@@ -3421,6 +3451,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
+    SDL_DelEventWatch(Game__OnSystemEvent, scene);
     TouchManager_SetQuery(NULL, NULL);
     if (current_network != NULL && scene->entered != NO_AREA) {
         Session *session = Network_GetSession(current_network);

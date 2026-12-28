@@ -17,6 +17,7 @@ typedef struct GamePanels GamePanels;
 
 // New heroes get their first items. Changes are written to the file of the hero.
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name);
+void        GamePanels_Save(GamePanels *panels);     // Happens by itself when panels are closed and at the end
 void        GamePanels_Destroy(GamePanels **panels); // Saves the items
 void        GamePanels_Update(GamePanels *panels, uint64_t delta);
 void        GamePanels_UpdateTime(GamePanels *panels, uint64_t delta); // Only what goes on by itself, without any input
@@ -47,6 +48,7 @@ HeroLook GamePanels_GetLook(const GamePanels *panels);
 void     GamePanels_SetInTown(GamePanels *panels, bool in_town); // Portals only lead to the town
 bool     GamePanels_TakePortal(GamePanels *panels);              // True once after the hero used a town portal
 bool     GamePanels_TakeMap(GamePanels *panels);                 // True once after the button of the automap
+bool     GamePanels_TakeGameMenu(GamePanels *panels);            // The same for the button of the game menu
 void     GamePanels_TakeDamage(GamePanels *panels, int damage);
 int      GamePanels_GetHeroLevel(const GamePanels *panels);
 bool     GamePanels_IsDead(const GamePanels *panels);

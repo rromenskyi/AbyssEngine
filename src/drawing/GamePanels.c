@@ -10,6 +10,7 @@
 #include "../common/Shop.h"
 #include "../common/SkillText.h"
 #include "../managers/InputManager.h"
+#include "../managers/TouchManager.h"
 #include "CharacterPanel.h"
 #include "Cursor.h"
 #include "Label.h"
@@ -50,6 +51,7 @@
 #define MINI_Y                  519
 #define MINI_WIDTH              152
 #define MINI_HEIGHT             26
+#define MINI_TOUCH_SCALE        2 // For fingers, still fits below the other panels
 #define MESSAGE_TIME            3000
 #define MESSAGE_STEP            100
 #define FRAME_ATTACK            2
@@ -161,7 +163,7 @@ static const ButtonInfo button_infos[BUTTON_COUNT] = {
     [BUTTON_MINI_MAP]        = {{390, 522, 20, 20}, "Automap (Tab)",    8,  false},
     [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20}, "Message Log",      10, true },
     [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20}, "Quest Log (Q)",    12, false},
-    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu",        14, true },
+    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20}, "Game Menu (Esc)",  14, false},
 };
 
 static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = "Armor",
@@ -210,6 +212,7 @@ struct GamePanels {
     bool             in_town;
     bool             portal_used;
     bool             map_used;
+    bool             game_menu_used;
     SDL_Rect         slots[EQUIPMENT_SLOT_COUNT];
     SDL_Point        backpack;
     SDL_Point        stash;
@@ -684,6 +687,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->border_sprite      = GamePanels__CreateSprite(PANEL_BORDER, palette_name);
     result->button_sprite      = GamePanels__CreateSprite(PANEL_BUTTONS, palette_name);
     result->run_sprite         = GamePanels__CreateSprite(PANEL_RUN_BUTTON, palette_name);
+    result->running            = TouchManager_IsActive(); // There is no key to hold or to press
     result->menu_sprite        = GamePanels__CreateSprite(PANEL_MENU_BUTTON, palette_name);
     result->mini_sprite        = GamePanels__CreateSprite(PANEL_MINI, palette_name);
     result->mini_button_sprite = GamePanels__CreateSprite(PANEL_MINI_BUTTONS, palette_name);
@@ -749,6 +753,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->mana = GamePanels__GetMaxMana(result);
     return result;
 }
+
+void GamePanels_Save(GamePanels *panels) { GamePanels__Save(panels); }
 
 void GamePanels_Destroy(GamePanels **panels) {
     if (*panels == NULL) {
@@ -848,7 +854,27 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     }
 }
 
+// Grows from the middle of its lower edge
+static SDL_Rect GamePanels__GetMiniArea(void) {
+    const int scale = TouchManager_IsActive() ? MINI_TOUCH_SCALE : 1;
+    return (SDL_Rect){MINI_X - (MINI_WIDTH * (scale - 1) / 2), MINI_Y - (MINI_HEIGHT * (scale - 1)), MINI_WIDTH * scale,
+                      MINI_HEIGHT * scale};
+}
+
 static SDL_Rect GamePanels__GetButtonArea(const GamePanels *panels, enum PanelButton button) {
+    if (button >= BUTTON_MINI_FIRST && button < BUTTON_COUNT) {
+        const SDL_Rect mini  = GamePanels__GetMiniArea();
+        const SDL_Rect area  = button_infos[button].bounds;
+        const int      scale = mini.w / MINI_WIDTH;
+        return (SDL_Rect){mini.x + ((area.x - MINI_X) * scale), mini.y + ((area.y - MINI_Y) * scale), area.w * scale,
+                          area.h * scale};
+    }
+    if (button == BUTTON_RUN && TouchManager_IsActive()) {
+        return (SDL_Rect){238, 552, 62, 48};
+    }
+    if (button == BUTTON_MENU && TouchManager_IsActive()) {
+        return (SDL_Rect){376, 548, 46, 52}; // More than its image, up to the belt
+    }
     if (button == BUTTON_CLOSE_CHARACTER) {
         return CharacterPanel_GetCloseArea(panels->character_panel);
     }
@@ -869,7 +895,7 @@ static enum PanelButton GamePanels__FindButton(const GamePanels *panels, int x, 
 static bool GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y);
 
 bool GamePanels_IsOver(const GamePanels *panels, int x, int y) {
-    const SDL_Rect mini = {MINI_X, MINI_Y, MINI_WIDTH, MINI_HEIGHT};
+    const SDL_Rect mini = GamePanels__GetMiniArea();
     return panels->choosing != BUTTON_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
            (panels->right != RIGHT_NONE && x >= INVENTORY_X) || (panels->left != LEFT_NONE && x < INVENTORY_X) ||
@@ -1513,6 +1539,12 @@ bool GamePanels_TakeMap(GamePanels *panels) {
     return result;
 }
 
+bool GamePanels_TakeGameMenu(GamePanels *panels) {
+    const bool result      = panels->game_menu_used;
+    panels->game_menu_used = false;
+    return result;
+}
+
 void GamePanels_TakeDamage(GamePanels *panels, int damage) {
     panels->mana = SDL_min(panels->mana + (damage * GamePanels_GetItemStat(panels, ITEM_STAT_DAMAGE_TO_MANA) / 100.0),
                            GamePanels__GetMaxMana(panels));
@@ -2131,6 +2163,9 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
     case BUTTON_MINI_MAP:
         panels->map_used = true;
         break;
+    case BUTTON_MINI_OPTIONS:
+        panels->game_menu_used = true;
+        break;
     case BUTTON_LEFT_SKILL:
     case BUTTON_RIGHT_SKILL:
         panels->choosing = button;
@@ -2476,10 +2511,11 @@ static void GamePanels__DrawControl(GamePanels *panels, enum PanelButton pressed
         }
     }
     if (panels->mini_open) {
-        GamePanels__DrawFrame(panels->mini_sprite, 0, MINI_X, MINI_Y);
+        const SDL_Rect mini = GamePanels__GetMiniArea();
+        Sprite_DrawFitted(panels->mini_sprite, 0, &mini);
         for (enum PanelButton i = BUTTON_MINI_FIRST; i < BUTTON_COUNT; i++) {
-            GamePanels__DrawFrame(panels->mini_button_sprite, button_infos[i].frame + (pressed == i),
-                                  button_infos[i].bounds.x, button_infos[i].bounds.y);
+            const SDL_Rect area = GamePanels__GetButtonArea(panels, i);
+            Sprite_DrawFitted(panels->mini_button_sprite, (uint32_t)(button_infos[i].frame + (pressed == i)), &area);
         }
     }
 }

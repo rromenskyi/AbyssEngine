@@ -16,6 +16,7 @@ uint32_t Sprite_GetFrameCount(const Sprite *sprite);
 void     Sprite_GetFrameSize(const Sprite *sprite, uint32_t frame_index, int *width, int *height);
 void     Sprite_Draw(const Sprite *sprite, uint32_t frame_index, int x, int y);
 void     Sprite_DrawMulti(const Sprite *sprite, uint32_t frame_index, int x, int y, int frames_x, int frames_y);
+void     Sprite_DrawFitted(const Sprite *sprite, uint32_t frame_index, const SDL_Rect *area); // Fills the area
 void     Sprite_DrawAnimated(Sprite *sprite, int x, int y);
 
 #endif // ABYSS_SPRITE_H
