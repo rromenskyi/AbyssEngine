@@ -12,10 +12,12 @@
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
 #include "../common/Treasure.h"
+#include "../common/Updater.h"
 #include "../common/Walker.h"
 #include "../common/WeaponSounds.h"
 #include "../common/Wilderness.h"
 #include "../drawing/Character.h"
+#include "../drawing/Companions.h"
 #include "../drawing/Dialog.h"
 #include "../drawing/GameMenu.h"
 #include "../drawing/GamePanels.h"
@@ -224,7 +226,9 @@ typedef struct SceneGame {
     double         dash_time; // Until the next blow on the way, in milliseconds
     Hit            dash_hit;
     int            pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
-    bool           in_pass; // The hero was there at the last update, so it was not entered just now
+    bool           in_pass;    // The hero was there at the last update, so it was not entered just now
+    Companions    *companions; // NULL if the hero is alone
+    int            player_count;
     GamePanels    *panels;
     Dialog        *dialog;
     unsigned       gossip[PERSON_COUNT]; // How often they were asked
@@ -267,19 +271,41 @@ typedef struct SceneGame {
 } SceneGame;
 
 static HeroSave current_hero;
+static Network *current_network;
+static uint32_t shared_seed; // Of the world of the host. It stays when the connection breaks
+static bool     has_shared_seed;
 
 DEFINE_SCENE_CALLBACKS(Game);
 
 void Game_SetHero(const HeroSave *hero) { current_hero = *hero; }
 
+void Game_SetNetwork(Network *network) {
+    Network_Destroy(&current_network);
+    current_network = network;
+    has_shared_seed = network != NULL;
+    shared_seed     = network == NULL ? 0 : Session_GetSeed(Network_GetSession(network));
+}
+
+SessionHero Game_GetSessionHero(void) {
+    static const Inventory nothing;
+    SessionHero            result = {.build      = (uint32_t)Updater_GetOwnBuild(),
+                                     .hero_class = (uint8_t)current_hero.hero_class,
+                                     .level      = (uint8_t)current_hero.level,
+                                     .look       = HeroLook_Create(&nothing)};
+    snprintf(result.name, sizeof(result.name), "%s", current_hero.name);
+    return result;
+}
+
 // The same hero always gets the same map
-static uint32_t Game__GetSeed(void) {
+uint32_t Game_GetHeroSeed(void) {
     uint32_t seed = 5381;
     for (const char *ch = current_hero.name; *ch != '\0'; ch++) {
         seed = (seed * 33) ^ (uint8_t)*ch;
     }
     return seed;
 }
+
+static uint32_t Game__GetSeed(void) { return has_shared_seed ? shared_seed : Game_GetHeroSeed(); }
 
 static void Game__SetHeroPosition(SceneGame *scene, PathPoint subtile) {
     Walker_Place(&scene->walker, subtile);
@@ -546,7 +572,10 @@ void *Game_Create(void) {
     GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
-    result->lights    = Lights_Create();
+    if (current_network != NULL) {
+        result->companions = Companions_Create(PALETTE_ACT_1);
+    }
+    result->lights = Lights_Create();
 
     result->sounds         = GameSound_LoadTable();
     result->portal_sound   = GameSound_Find(result->sounds, PORTAL_SOUND);
@@ -705,7 +734,7 @@ static bool Game__IsPortalHere(const SceneGame *scene, int end) {
 }
 
 static void Game__DrawMap(const SceneGame *scene) {
-    MapMark marks[PERSON_COUNT + 1 + MONSTERS_MAX_ALLIES];
+    MapMark marks[PERSON_COUNT + 1 + MONSTERS_MAX_ALLIES + SESSION_MAX_PLAYERS];
     int     count = 0;
     for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
         const char *name = Population_GetName(scene->population, i);
@@ -726,6 +755,9 @@ static void Game__DrawMap(const SceneGame *scene) {
             marks[count++] = (MapMark){x, y, NULL};
         }
     }
+    if (scene->companions != NULL) {
+        count += Companions_GetMarks(scene->companions, scene->area, &marks[count]);
+    }
     MapPanel_Draw(scene->map_panel, scene->map, GamePanels_GetViewCenter(scene->panels), VIEW_HEIGHT / 2, marks, count);
 }
 
@@ -744,6 +776,13 @@ static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
     Lights_Begin(scene->lights, CAVE_BRIGHTNESS);
     Game__AddLight(scene, scene->walker.x, scene->walker.y, camera_x, camera_y,
                    SDL_max(HERO_LIGHT + (light * LIGHT_UNIT), MIN_LIGHT), 1);
+    if (scene->companions != NULL) {
+        MapMark   marks[SESSION_MAX_PLAYERS];
+        const int count = Companions_GetMarks(scene->companions, scene->area, marks);
+        for (int i = 0; i < count; i++) {
+            Game__AddLight(scene, marks[i].x, marks[i].y, camera_x, camera_y, HERO_LIGHT, 1);
+        }
+    }
     for (int i = 0; i < (int)Population_GetCount(scene->population); i++) {
         if (Population_IsLight(scene->population, i)) {
             const PathPoint cell = Population_GetSubtile(scene->population, i);
@@ -781,8 +820,10 @@ void Game_Render(void *scene_ref) {
         const size_t alive  = people + Monsters_GetObjectCount(scene->monsters);
         const size_t items  = alive + Loot_GetCount(scene->loot);
         size_t       count  = items + Missiles_GetCount(scene->missiles);
-        if (count + PORTAL_END_COUNT + 1 > scene->object_capacity) {
-            scene->object_capacity = (count + PORTAL_END_COUNT + 1) * 2;
+        const size_t others =
+            scene->companions == NULL ? 0 : (size_t)Companions_GetCount(scene->companions, scene->area);
+        if (count + others + PORTAL_END_COUNT + 1 > scene->object_capacity) {
+            scene->object_capacity = (count + others + PORTAL_END_COUNT + 1) * 2;
             free(scene->objects);
             scene->objects = calloc(scene->object_capacity, sizeof(MapObject));
             FAIL_IF_NULL(scene->objects);
@@ -793,6 +834,10 @@ void Game_Render(void *scene_ref) {
         Monsters_GetMapObjects(scene->monsters, scene->objects + people);
         Loot_GetMapObjects(scene->loot, scene->objects + alive);
         Missiles_GetMapObjects(scene->missiles, scene->objects + items);
+        if (others > 0) {
+            Companions_GetMapObjects(scene->companions, scene->area, scene->objects + count);
+            count += others;
+        }
         for (int i = 0; i < PORTAL_END_COUNT; i++) {
             if (!Game__IsPortalHere(scene, i)) {
                 continue;
@@ -808,6 +853,9 @@ void Game_Render(void *scene_ref) {
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
         if (LevelMap_IsCave(scene->map)) {
             Game__DrawDarkness(scene, x, y);
+        }
+        if (others > 0) {
+            Companions_DrawNames(scene->companions, scene->area, x, y);
         }
         if (scene->hovered != NOBODY) {
             Label_Draw(scene->name_label, scene->name_x - x, scene->name_y - y - 5);
@@ -2344,8 +2392,61 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     }
 }
 
+// Equal messages do not mean equal rules
+static bool Game__HasOtherBuild(const Session *session) {
+    bool result = false;
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        const SessionPlayer *player  = Session_GetPlayer(session, i);
+        result                      |= player->present && player->hero.build != (uint32_t)Updater_GetOwnBuild();
+    }
+    return result;
+}
+
+// Tells the others about the hero and learns about them
+static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
+    if (current_network == NULL || scene->panels == NULL) {
+        return;
+    }
+    Session              *session = Network_GetSession(current_network);
+    const CharacterMotion motion  = Character_GetMotion(scene->hero);
+    const SessionPose     pose    = {.area   = (uint8_t)scene->area,
+                                     .x      = scene->walker.x,
+                                     .y      = scene->walker.y,
+                                     .mode   = (uint8_t)motion.mode,
+                                     .once   = motion.once,
+                                     .plays  = motion.plays,
+                                     .facing = motion.facing,
+                                     .life   = (uint8_t)GamePanels_GetLifePercent(scene->panels)};
+    SessionHero           hero    = Game_GetSessionHero();
+    char                  name[HERO_NAME_MAX_LENGTH + 1];
+    bool                  joined;
+    hero.level = (uint8_t)GamePanels_GetHeroLevel(scene->panels);
+    hero.shape = (uint8_t)scene->shape;
+    hero.look  = scene->look;
+    Session_SetHero(session, &hero);
+    Session_SetPose(session, &pose);
+    Network_Update(current_network, delta);
+    Companions_Update(scene->companions, session, delta);
+    while (Session_TakeNews(session, name, &joined)) {
+        char text[64];
+        snprintf(text, sizeof(text), "%s %s the game", name, joined ? "joined" : "left");
+        GamePanels_ShowMessage(scene->panels, text);
+    }
+    const int players = Session_CountPlayers(session);
+    if (players > scene->player_count && Game__HasOtherBuild(session)) {
+        GamePanels_ShowMessage(scene->panels, "Not everybody has the same build. Better update all computers");
+    }
+    scene->player_count = players;
+    if (Session_GetState(session) == SESSION_STATE_LOST) {
+        Network_Destroy(&current_network); // The world stays the same
+        Companions_Destroy(&scene->companions);
+        GamePanels_ShowMessage(scene->panels, "The connection is gone. You go on alone");
+    }
+}
+
 void Game_Update(void *scene_ref, uint64_t delta) {
     SceneGame *scene = (SceneGame *)scene_ref;
+    Game__UpdateNetwork(scene, delta);
 
     const bool escape_down = InputManager_IsKeyPressed(SDL_SCANCODE_ESCAPE);
     const bool escape_hit  = escape_down && !scene->escape_was_down;
@@ -2382,12 +2483,12 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         }
         return;
     }
-    // The game waits while the menu is open
+    // The game waits while the menu is open, except when others play, too
     if (GameMenu_IsOpen(scene->menu)) {
         switch (GameMenu_Update(scene->menu, delta)) {
         case GAME_MENU_EXIT:
             Scene_Set(SCENE_REF(HeroList)); // The hero is saved there
-            break;
+            return;
         case GAME_MENU_RETURN:
             GameMenu_SetOpen(scene->menu, false);
             break;
@@ -2397,8 +2498,11 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         bool right;
         InputManager_GetMouseButtons(&scene->mouse_was_down, NULL, &right);
         scene->right_was_down = right;
-        return;
+        if (current_network == NULL || !GameMenu_IsOpen(scene->menu)) {
+            return;
+        }
     }
+    const bool controlled = !GameMenu_IsOpen(scene->menu);
     HelpPanel_Update(scene->help);
     MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
 
@@ -2409,12 +2513,14 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     scene->run_was_down = run_down;
 
     // A click that closes a panel is not meant for the map behind it, so look at the map first
-    if (!scene->dead) {
+    if (!scene->dead && controlled) {
         Game__UpdateMouse(scene);
         Game__UpdateRightMouse(scene);
     }
-    GamePanels_Update(scene->panels, delta);
-    Game__UpdateDialog(scene, delta);
+    if (controlled) {
+        GamePanels_Update(scene->panels, delta);
+        Game__UpdateDialog(scene, delta);
+    }
     Game__UpdateLook(scene);
     const bool         running = GamePanels_IsRunning(scene->panels);
     const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
@@ -2521,6 +2627,8 @@ void Game_Free(void **scene_ref) {
     GameMenu_Destroy(&scene->menu);
     HelpPanel_Destroy(&scene->help);
     Lights_Destroy(&scene->lights);
+    Companions_Destroy(&scene->companions);
+    Game_SetNetwork(NULL);
 
     free(*scene_ref);
     *scene_ref = NULL;

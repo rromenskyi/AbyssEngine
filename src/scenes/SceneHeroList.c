@@ -58,7 +58,11 @@ typedef struct SceneHeroList {
     int       last_clicked;
 } SceneHeroList;
 
+static Scene *following_scene = SCENE_REF(Game);
+
 DEFINE_SCENE_CALLBACKS(HeroList);
+
+void HeroList_SetNext(Scene *scene) { following_scene = scene; }
 
 static Label *HeroList__CreateLabel(const char *font_path, label_align_t horizontal) {
     Label *label = Label_Create(font_path, PALETTE_UNITS);
@@ -289,7 +293,7 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
     if (play) {
         LOG_INFO("Hero chosen: %s", scene->heroes[scene->selected].name);
         Game_SetHero(&scene->heroes[scene->selected]);
-        Scene_Set(SCENE_REF(Game));
+        Scene_Set(following_scene);
         return;
     }
 

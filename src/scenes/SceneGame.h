@@ -2,6 +2,7 @@
 #define ABYSS_SCENE_GAME_H
 
 #include "../common/HeroSave.h"
+#include "../common/Network.h"
 #include "../drawing/MapPanel.h"
 #include "Scene.h"
 
@@ -9,6 +10,12 @@ DESCRIBE_SCENE_CALLBACKS(Game);
 
 // Sets the hero to play with, call this before switching to the scene
 void Game_SetHero(const HeroSave *hero);
+
+// Plays together with others, call this after setting the hero. The game destroys the network at its end. Without it
+// the hero is alone.
+void        Game_SetNetwork(Network *network);
+SessionHero Game_GetSessionHero(void); // How the hero is introduced to others
+uint32_t    Game_GetHeroSeed(void);    // Of the world of the hero
 
 void *Game_Create(void);
 void  Game_Render(void *scene_ref);

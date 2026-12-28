@@ -566,6 +566,10 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     panels->stats.stamina += GamePanels_GetItemStat(panels, ITEM_STAT_STAMINA);
 }
 
+int GamePanels_GetLifePercent(const GamePanels *panels) {
+    return SDL_clamp((int)(panels->life * 100 / SDL_max(GamePanels_GetMaxLife(panels), 1)), 0, 100);
+}
+
 int GamePanels_GetMaxLife(const GamePanels *panels) {
     return PERCENT(panels->stats.life, GamePanels_GetBonuses(panels).life);
 }

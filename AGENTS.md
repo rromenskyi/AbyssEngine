@@ -142,6 +142,7 @@ The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something l
 | `src/drawing`   | Sprites, labels, buttons, text boxes, cursor, game panels, characters, level maps, their population, monsters, missiles and loot, dialogs and the list of quests |
 | `src/managers`  | Input, audio and video singletons                             |
 | `src/scenes`    | Game screens and the scene manager                            |
+| `docs`          | The network protocol. It has to be kept up to date                 |
 | `external`      | Code of others: the font rasterizer `stb_truetype.h`, in the public domain |
 | `tests`         | Unit tests run by CTest                                       |
 | `content`       | Template `abyss.ini`                                          |
@@ -180,6 +181,8 @@ with `-DABYSS_BUILD_NUMBER=1` and define `ABYSS_UPDATE_URL` and `ABYSS_UPDATE_PR
 - Put resource paths in `src/common/ResourcePaths.h`, not inline.
 - Treat file contents as untrusted: check sizes, offsets and counts before using them.
 - Keep platform-specific code small and make sure all three supported platforms still have a branch.
+- Never send the bytes of a struct to another computer. Every change of a message or of the world generators raises
+  `SESSION_VERSION` and is described in `docs/PROTOCOL.md`.
 - Do not add compiler warnings or new dependencies without a good reason.
 
 ### Scenes

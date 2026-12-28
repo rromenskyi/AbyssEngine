@@ -257,7 +257,49 @@ static void test_version(void) {
     Session_Destroy(&host);
 }
 
+// If this fails, the messages have changed: raise SESSION_VERSION, describe the change in docs/PROTOCOL.md, and put the
+// new version and sum here
+static void test_format(void) {
+    SessionHero hero = create_hero("Dad");
+    hero.build       = 77;
+    Session *host    = Session_CreateHost(&hero, 4711);
+    End     *ends[2] = {NULL, NULL};
+    uint32_t sum     = 2166136261U;
+    Link     near_end;
+    Link     far_end;
+    create_links(&near_end, &far_end);
+    ends[0]                = near_end.context;
+    ends[1]                = far_end.context;
+    Pipe *to_host          = ends[0]->out;
+    Pipe *to_client        = ends[0]->in;
+    to_host->users         = 3; // Look at them after they were closed
+    to_client->users       = 3;
+    const SessionPose pose = {3, 100.5, 42.25, 2, true, 9, 40000, 80};
+    Session_SetPose(host, &pose); // Part of the welcome
+    Session_AddLink(host, &far_end);
+    Session *sessions[] = {host, Session_CreateClient(&hero, &near_end)};
+    for (int i = 0; i < 1000; i++) { // No time passes, so nothing is sent twice
+        Session_Update(sessions[0], 0);
+        Session_Update(sessions[1], 0);
+    }
+    assert(Session_GetPlayer(sessions[1], SESSION_HOST)->placed);
+    Session_Destroy(&sessions[1]);
+    Session_Destroy(&sessions[0]);
+    const Pipe *pipes[] = {to_host, to_client};
+    for (int i = 0; i < 2; i++) {
+        for (size_t k = 0; k < pipes[i]->written; k++) {
+            sum = (sum ^ pipes[i]->data[k]) * 16777619U;
+        }
+    }
+    printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
+    fflush(stdout);
+    assert(SESSION_VERSION == 1 && sum == 0xFD6702C9U);
+    pipe_leave(to_host);
+    pipe_leave(to_client);
+}
+
 int main(void) {
+    test_format();
     test_message();
     for (uint32_t i = 1; i <= 20; i++) {
         random_state = i;

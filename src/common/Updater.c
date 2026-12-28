@@ -65,6 +65,8 @@ UpdaterState Updater_GetState(void) { return (UpdaterState)SDL_AtomicGet(&update
 
 int Updater_GetBuild(void) { return updater.manifest.build; }
 
+int Updater_GetOwnBuild(void) { return ABYSS_BUILD_NUMBER; }
+
 const char *Updater_GetError(void) { return updater.error; }
 
 static int Updater__Fail(const char *error) {

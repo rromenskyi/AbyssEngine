@@ -47,6 +47,7 @@ bool     GamePanels_TakeMap(GamePanels *panels);                 // True once af
 void     GamePanels_TakeDamage(GamePanels *panels, int damage);
 int      GamePanels_GetHeroLevel(const GamePanels *panels);
 bool     GamePanels_IsDead(const GamePanels *panels);
+int      GamePanels_GetLifePercent(const GamePanels *panels);
 int      GamePanels_GetMaxLife(const GamePanels *panels);
 void     GamePanels_Revive(GamePanels *panels);
 void     GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);

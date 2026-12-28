@@ -54,6 +54,7 @@ struct Character {
     bool          once;     // Stop at the last frame
     bool          finished; // Got there
     bool          acted;    // The hit of the attack was taken
+    uint8_t       plays;    // How often something was played once
     SDL_Color     color;
 };
 
@@ -467,6 +468,7 @@ void Character_Play(Character *character, CharacterMode mode) {
     character->once     = true;
     character->finished = false;
     character->acted    = false;
+    character->plays++;
 }
 
 bool Character_IsFinished(const Character *character) { return character->once && character->finished; }
@@ -486,6 +488,25 @@ void Character_LookAt(Character *character, double move_x, double move_y) {
         // The viewer is where both map coordinates grow
         character->facing = atan2(move_y, move_x) - (PI / 4);
     }
+}
+
+CharacterMotion Character_GetMotion(const Character *character) {
+    const double part = character->facing / (2 * PI);
+    return (CharacterMotion){character->mode, character->once, character->plays,
+                             (uint16_t)((int)((part - floor(part)) * 65536) & 0xFFFF)};
+}
+
+void Character_SetMotion(Character *character, const CharacterMotion *motion) {
+    character->facing = motion->facing * 2 * PI / 65536;
+    if (character->facing > PI) {
+        character->facing -= 2 * PI;
+    }
+    if (!motion->once) {
+        Character_SetMode(character, motion->mode);
+    } else if (character->plays != motion->plays && Character_HasMode(character, motion->mode)) {
+        Character_Play(character, motion->mode);
+    }
+    character->plays = motion->plays;
 }
 
 void Character_Update(Character *character, uint64_t delta) {

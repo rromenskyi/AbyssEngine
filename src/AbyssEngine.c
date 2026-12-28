@@ -18,6 +18,7 @@
 #include "scenes/SceneIntroVideos.h"
 #include "scenes/SceneLicense.h"
 #include "scenes/SceneMainMenu.h"
+#include "scenes/SceneMultiplayer.h"
 #include "types/Palette.h"
 #include "util/Crypto.h"
 #include <libavutil/log.h>
@@ -32,12 +33,19 @@ int main(int argc, char **argv) {
 
     bool skip_intro = false;
     bool test_mode  = false;
+    bool together   = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--nointro") == 0) {
             skip_intro = true;
         } else if (strcmp(argv[i], "--testmode") == 0) {
             test_mode  = true;
             skip_intro = true;
+        } else if (strcmp(argv[i], "--host") == 0) {
+            together = true;
+            Multiplayer_SetRequest(NULL);
+        } else if (strcmp(argv[i], "--join") == 0 && i + 1 < argc) {
+            together = true;
+            Multiplayer_SetRequest(argv[++i]);
         } else {
             LOG_WARN("Unknown argument '%s'", argv[i]);
         }
@@ -120,7 +128,7 @@ int main(int argc, char **argv) {
         const HeroSave *hero = count > 0 ? &list[0] : &(HeroSave){.name = "Test", .hero_class = HERO_CLASS_SORCERESS};
         Game_SetHero(hero);
         free(list);
-        Scene_Set(SCENE_REF(Game));
+        Scene_Set(together ? SCENE_REF(Multiplayer) : SCENE_REF(Game));
     } else {
         License_SetNext(skip_intro ? SCENE_REF(MainMenu) : SCENE_REF(IntroVideos));
         Scene_Set(SCENE_REF(License));

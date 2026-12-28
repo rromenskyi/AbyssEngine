@@ -13,7 +13,8 @@ typedef enum UpdaterState {
 
 void         Updater_Start(const char *directory); // For its temporary file
 UpdaterState Updater_GetState(void);
-int          Updater_GetBuild(void); // The number of the new one
+int          Updater_GetBuild(void);    // The number of the new one
+int          Updater_GetOwnBuild(void); // Of the running program, zero if it was not published
 const char  *Updater_GetError(void);
 void         Updater_Install(void);
 void         Updater_Finish(char **arguments); // At the very end of the program, starts the new build if there is one

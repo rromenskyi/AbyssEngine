@@ -6,7 +6,9 @@
 #include "../drawing/Button.h"
 #include "../drawing/Cursor.h"
 #include "../managers/AudioManager.h"
+#include "SceneGame.h"
 #include "SceneHeroList.h"
+#include "SceneMultiplayer.h"
 #include "SceneSelectHero.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +23,7 @@ typedef struct SceneMainMenu {
     Label  *copyright_label;
     Label  *build_label;
     Button *single_player_button;
+    Button *multiplayer_button;
     Button *exit_button;
     Button *update_button; // NULL until there is something new
     Label  *update_label;
@@ -65,6 +68,7 @@ void *MainMenu_Create(void) {
     Label_SetAlignment(result->build_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
 
     result->single_player_button = Button_Create(BUTTON_STYLE_WIDE, "SINGLE PLAYER", 264, 290);
+    result->multiplayer_button   = Button_Create(BUTTON_STYLE_WIDE, "MULTIPLAYER", 264, 330);
     result->exit_button          = Button_Create(BUTTON_STYLE_WIDE, "EXIT DIABLO II", 264, 500);
 
     result->update_label = Label_Create(FONTS_FONTFORMAL10, PALETTE_SKY);
@@ -81,10 +85,11 @@ static void MainMenu__UpdateUpdater(SceneMainMenu *mainmenu) {
     if (mainmenu->update_button == NULL) {
         char text[32];
         snprintf(text, sizeof(text), "UPDATE TO BUILD %d", Updater_GetBuild());
-        mainmenu->update_button = Button_Create(BUTTON_STYLE_WIDE, text, 264, 340);
+        mainmenu->update_button = Button_Create(BUTTON_STYLE_WIDE, text, 264, 390);
     }
     // Nobody is in a game when the new build starts
     Button_SetEnabled(mainmenu->single_player_button, state != UPDATER_STATE_INSTALLING);
+    Button_SetEnabled(mainmenu->multiplayer_button, state != UPDATER_STATE_INSTALLING);
     Button_SetEnabled(mainmenu->update_button, state != UPDATER_STATE_INSTALLING);
     Label_SetText(mainmenu->update_label, state == UPDATER_STATE_INSTALLING
                                               ? "Downloading. The game will start again..."
@@ -111,10 +116,11 @@ void MainMenu_Render(void *scene_ref) {
     Label_Draw(mainmenu->build_label, 797, 1);
 
     Button_Draw(mainmenu->single_player_button);
+    Button_Draw(mainmenu->multiplayer_button);
     Button_Draw(mainmenu->exit_button);
     if (mainmenu->update_button != NULL) {
         Button_Draw(mainmenu->update_button);
-        Label_Draw(mainmenu->update_label, 400, 390);
+        Label_Draw(mainmenu->update_label, 400, 440);
     }
 }
 
@@ -123,7 +129,9 @@ void MainMenu_Update(void *scene_ref, uint64_t delta) {
     (void)(delta);
     MainMenu__UpdateUpdater(mainmenu);
 
-    if (Button_Update(mainmenu->single_player_button)) {
+    const bool alone = Button_Update(mainmenu->single_player_button);
+    if (alone || Button_Update(mainmenu->multiplayer_button)) {
+        HeroList_SetNext(alone ? SCENE_REF(Game) : SCENE_REF(Multiplayer));
         // Without any heroes there is nothing to choose from, so go straight to creating one
         size_t hero_count;
         free(HeroSave_List(&hero_count));
@@ -139,6 +147,7 @@ void MainMenu_Free(void **scene_ref) {
     SceneMainMenu *mainmenu = *((SceneMainMenu **)scene_ref);
 
     Button_Destroy(&mainmenu->single_player_button);
+    Button_Destroy(&mainmenu->multiplayer_button);
     Button_Destroy(&mainmenu->exit_button);
     if (mainmenu->update_button != NULL) {
         Button_Destroy(&mainmenu->update_button);

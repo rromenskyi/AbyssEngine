@@ -95,6 +95,7 @@ static void Session__SendAll(Session *session, const Message *message, int excep
 
 static void Session__WriteHero(Message *message, const SessionHero *hero) {
     Message_WriteText(message, hero->name);
+    Message_WriteU32(message, hero->build);
     Message_WriteU8(message, hero->hero_class);
     Message_WriteU8(message, hero->level);
     Message_WriteU8(message, hero->shape);
@@ -115,6 +116,7 @@ static bool Session__IsPlain(const char *text) {
 static bool Session__ReadHero(Message *message, SessionHero *hero) {
     memset(hero, 0, sizeof(*hero));
     Message_ReadText(message, hero->name, sizeof(hero->name));
+    hero->build      = Message_ReadU32(message);
     hero->hero_class = Message_ReadU8(message);
     hero->level      = Message_ReadU8(message);
     hero->shape      = Message_ReadU8(message);
@@ -131,8 +133,8 @@ static bool Session__ReadHero(Message *message, SessionHero *hero) {
 }
 
 static bool Session__IsSameHero(const SessionHero *a, const SessionHero *b) {
-    bool same = strcmp(a->name, b->name) == 0 && a->hero_class == b->hero_class && a->level == b->level &&
-                a->shape == b->shape && strcmp(a->look.weapon_class, b->look.weapon_class) == 0;
+    bool same = strcmp(a->name, b->name) == 0 && a->build == b->build && a->hero_class == b->hero_class &&
+                a->level == b->level && a->shape == b->shape && strcmp(a->look.weapon_class, b->look.weapon_class) == 0;
     for (int i = 0; i < BODY_PART_COUNT && same; i++) {
         same = strcmp(a->look.parts[i], b->look.parts[i]) == 0;
     }

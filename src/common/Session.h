@@ -8,7 +8,8 @@
 
 // A game that several players share. One of them is the host, all others are connected to the host only, who passes
 // everything on. It knows nothing about sockets and drawing.
-#define SESSION_VERSION     1 // Has to change with every message, only equal ones can play together
+// Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
+#define SESSION_VERSION     1
 #define SESSION_MAX_PLAYERS 8
 #define SESSION_HOST        0 // The number of the host
 
@@ -24,6 +25,7 @@ typedef struct Link {
 // What a hero looks like. Changes rarely.
 typedef struct SessionHero {
     char     name[HERO_NAME_MAX_LENGTH + 1];
+    uint32_t build; // Number of the program, zero for those that were not published
     uint8_t  hero_class;
     uint8_t  level;
     uint8_t  shape; // Of a druid
