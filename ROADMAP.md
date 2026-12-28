@@ -94,7 +94,7 @@ One act at a time, each with its town, areas, monsters, quests and boss.
 - [ ] Runewords, the recipes of the cube, charms and jewels
 - [ ] Options menu, key bindings, and the videos between the acts
 - [ ] Balance, and long play sessions without crashes
-- [ ] Ready-made builds for Windows, macOS and Linux
+- [x] Ready-made builds for Windows, macOS and Linux
 
 ## Alongside the milestones
 
