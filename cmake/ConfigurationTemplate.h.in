@@ -1,0 +1,7 @@
+// Made from content/abyss.ini
+#ifndef ABYSS_CONFIGURATION_TEMPLATE_H
+#define ABYSS_CONFIGURATION_TEMPLATE_H
+
+static const char configuration_template[] = "@ABYSS_INI@";
+
+#endif // ABYSS_CONFIGURATION_TEMPLATE_H

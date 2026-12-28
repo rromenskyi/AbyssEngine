@@ -16,6 +16,7 @@ the way, not the goal. When choosing what to do next, prefer the work that bring
 Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
+- A first start that asks for the folder of the game and writes `abyss.ini` (`src/common/FirstStart.c`)
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes

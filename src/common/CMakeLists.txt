@@ -7,7 +7,9 @@ target_sources(${PROJECT_NAME}
         Combat.c Combat.h
         Conversation.c Conversation.h
         FileManager.c FileManager.h
+        FirstStart.c FirstStart.h
         Flight.c Flight.h
+        GameFolder.c GameFolder.h
         GameText.c GameText.h
         Globals.c Globals.h
         HeroLook.c HeroLook.h

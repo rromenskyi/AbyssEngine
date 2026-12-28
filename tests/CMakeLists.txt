@@ -119,3 +119,8 @@ add_test(NAME weapon_sounds_test COMMAND $<TARGET_FILE:weapon_sounds_test>)
 add_executable(update_manifest_test ./UpdateManifestTest.c ../src/common/UpdateManifest.c ../src/util/Sha256.c)
 
 add_test(NAME update_manifest_test COMMAND $<TARGET_FILE:update_manifest_test>)
+
+add_executable(game_folder_test ./GameFolderTest.c ../src/common/GameFolder.c)
+target_compile_definitions(game_folder_test PRIVATE NO_LOGGING)
+
+add_test(NAME game_folder_test COMMAND $<TARGET_FILE:game_folder_test>)

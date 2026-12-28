@@ -1,5 +1,6 @@
 #include "common/AbyssConfiguration.h"
 #include "common/FileManager.h"
+#include "common/FirstStart.h"
 #include "common/GameText.h"
 #include "common/Globals.h"
 #include "common/HeroSave.h"
@@ -60,6 +61,10 @@ int main(int argc, char **argv) {
 #else
     snprintf(config_path, 4096, "%s/.config/abyss/abyss.ini", getenv("HOME"));
 #endif
+    if (!test_mode && !FirstStart_Run(config_path)) {
+        SDL_Quit();
+        return 0;
+    }
     AbyssConfiguration_LoadSingleton(config_path);
 
     // Heroes are stored next to the configuration file

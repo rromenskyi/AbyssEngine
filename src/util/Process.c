@@ -77,14 +77,51 @@ bool Process_Replace(const char *path, char **arguments) {
 
 #else // _WIN32
 
-bool Process_RunTool(const char *const *arguments) {
+static bool Process__Run(const char *const *arguments, const posix_spawn_file_actions_t *actions, int write_end) {
     pid_t process;
     int   status = 0;
     // The function only reads the arguments, its type is older than const
-    if (posix_spawnp(&process, arguments[0], NULL, NULL, (char *const *)arguments, environ) != 0) {
+    const bool started = posix_spawnp(&process, arguments[0], actions, NULL, (char *const *)arguments, environ) == 0;
+    if (write_end >= 0) { // Otherwise the reader would wait for more forever
+        close(write_end);
+    }
+    return started && waitpid(process, &status, 0) == process && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+bool Process_RunTool(const char *const *arguments) { return Process__Run(arguments, NULL, -1); }
+
+bool Process_ReadTool(const char *const *arguments, char *output, size_t size) {
+    int                        pipes[2];
+    posix_spawn_file_actions_t actions;
+    if (size == 0 || pipe(pipes) != 0) {
         return false;
     }
-    return waitpid(process, &status, 0) == process && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
+    posix_spawn_file_actions_addclose(&actions, pipes[0]);
+    posix_spawn_file_actions_addclose(&actions, pipes[1]);
+    // A line is much shorter than what a pipe holds, so it can be read after the end
+    const bool result = Process__Run(arguments, &actions, pipes[1]);
+    posix_spawn_file_actions_destroy(&actions);
+    const ssize_t length = read(pipes[0], output, size - 1);
+    close(pipes[0]);
+    output[length > 0 ? length : 0] = '\0';
+    output[strcspn(output, "\r\n")] = '\0';
+    return result && output[0] != '\0';
+}
+
+bool Process_IsInstalled(const char *name) {
+    const char *paths = getenv("PATH");
+    char        full[PATH_MAX];
+    while (paths != NULL && *paths != '\0') {
+        const size_t length = strcspn(paths, ":");
+        if ((size_t)snprintf(full, sizeof(full), "%.*s/%s", (int)length, paths, name) < sizeof(full) &&
+            access(full, X_OK) == 0) {
+            return true;
+        }
+        paths += length + (paths[length] == ':');
+    }
+    return false;
 }
 
 bool Process_GetOwnPath(char *path, size_t size) {

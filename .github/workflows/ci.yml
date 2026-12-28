@@ -112,7 +112,7 @@ jobs:
                     if [ "$RUNNER_OS" = macOS ]; then # "-" is nobody. Without any signature macOS calls the app damaged
                         codesign --force --sign - package/AbyssEngine/AbyssEngine.app
                     fi
-                    cp LICENSE README.md content/abyss.ini package/AbyssEngine/
+                    cp LICENSE README.md package/AbyssEngine/
                     {
                         echo "Abyss Engine contains these libraries. All of its source code, and what is needed to"
                         echo "build it with other versions of them, is at"

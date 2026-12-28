@@ -28,7 +28,10 @@ you are all set. If not, Blizzard still offers the classic games:
    be redeemed on the account.
 2. Log in to your [Battle.net account](https://account.battle.net/games) in a browser and find the classic games there.
    The keys and the installers are on the same page. The Battle.net app does not list these games.
-3. Install both, and point the engine to the folder with the MPQ files, see [below](#quick-start-on-macos).
+3. Install both, first the game and then the expansion. The installers are made for Windows. To play on macOS or Linux,
+   install them on a computer with Windows, and copy the whole folder `Diablo II` to the other one. It contains files
+   like `d2data.mpq` and `d2exp.mpq`.
+4. Start Abyss Engine. The first time, it asks for that folder.
 
 What is on sale differs between countries and may change. Please support the people who made this wonderful game.
 
@@ -49,10 +52,10 @@ Every change of the `main` branch is built for macOS (Arm64), Windows (x64) and 
 [releases page](https://github.com/rromenskyi/AbyssEngine/releases/latest).
 
 1. Unpack the archive, and move the program to a folder that you may change, for example `Applications` on macOS.
-2. Copy the `abyss.ini` beside it to the [right folder](#abyssini), and set `BasePath` to the folder with your MPQ files.
-3. Start the program. Nobody has signed it, so there is a warning the first time:
+2. Start the program. Nobody has signed it, so there is a warning the first time:
    - **macOS**: close the warning, open *System Settings > Privacy & Security*, and click *Open Anyway*.
    - **Windows**: click *More info* and *Run anyway*.
+3. Choose the folder `Diablo II` when the program asks for it. How to get one is [above](#absolutely-no-piracy).
 
 ### Updates
 
@@ -84,17 +87,7 @@ own copy of Diablo II with Lord of Destruction.
    cmake --build build-ninja
    ```
 
-3. Create the configuration file, only once:
-
-   ```bash
-   mkdir -p ~/Library/Application\ Support/abyss
-   cp -n content/abyss.ini ~/Library/Application\ Support/abyss/
-   open -e ~/Library/Application\ Support/abyss/abyss.ini
-   ```
-
-   Set `BasePath` to the folder with the MPQ files, for example `BasePath = /Users/you/Games/Diablo II/`.
-
-4. Start the game, without the intro videos:
+3. Start the game, without the intro videos. The first time, it asks for the folder with the MPQ files:
 
    ```bash
    open build-ninja/AbyssEngine.app --args --nointro
@@ -162,7 +155,7 @@ ctest --test-dir build-ninja --output-on-failure
 
 ### Running
 
-Create the [configuration](#configuration) first.
+The first time, the program asks for the folder of the game and writes its [configuration](#configuration).
 
 - **macOS**: `open build-ninja/AbyssEngine.app`
 - **Linux**: `./build-ninja/AbyssEngine`
@@ -202,15 +195,14 @@ while using pirated versions of the game.
 
 ### abyss.ini
 
-In order for Abyss Engine to run, it needs to load abyss.ini. A template of this file is located at
-`/content/abyss.ini` in the source repo, and should be placed in the local settings folder for abyss
-based on the platform:
+The program writes `abyss.ini` at the first start. To be asked for the folder of the game again, delete the file. Its place
+depends on the platform:
 
 - Windows: `%APPDATA%/abyss/abyss.ini`
 - Linux: `~/.config/abyss/abyss.ini`
 - MacOS: `~/Library/Application Support/abyss/abyss.ini`
 
-Please make sure that you have copied the template file into that location, and updated it to match your system.
+It can also be written by hand, from the template `content/abyss.ini`.
 
 Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
 

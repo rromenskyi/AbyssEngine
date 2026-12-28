@@ -29,7 +29,10 @@ struct MPQ *MPQ_Load(const char *mpq_path) {
 
     result->file = fopen(mpq_path, "rb");
     if (result->file == NULL) {
-        LOG_FATAL("Failed to load MPQ '%s'!", mpq_path);
+        LOG_FATAL(
+            "The file of the game '%s' cannot be opened. If you have moved the game, change BasePath in abyss.ini, or "
+            "delete abyss.ini to be asked for the folder again.",
+            mpq_path);
     }
 
     MPQHeader_Read(result->file, mpq_path, &result->header);

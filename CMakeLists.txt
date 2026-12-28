@@ -76,6 +76,16 @@ target_sources(${PROJECT_NAME} PRIVATE src/AbyssEngine.c)
 add_subdirectory(src)
 setup_source_groups(src)
 
+# The program writes this file at the first start
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/content/abyss.ini)
+file(READ content/abyss.ini ABYSS_INI)
+string(REPLACE "\\" "\\\\" ABYSS_INI "${ABYSS_INI}")
+string(REPLACE "\"" "\\\"" ABYSS_INI "${ABYSS_INI}")
+string(REPLACE "\r" "" ABYSS_INI "${ABYSS_INI}")
+string(REPLACE "\n" "\\n\"\n    \"" ABYSS_INI "${ABYSS_INI}")
+configure_file(cmake/ConfigurationTemplate.h.in generated/ConfigurationTemplate.h @ONLY)
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR}/generated)
+
 # Published builds have a number, and look for newer ones
 if (DEFINED ABYSS_VERSION_TEXT)
     target_compile_definitions(${PROJECT_NAME} PRIVATE ABYSS_VERSION_TEXT="${ABYSS_VERSION_TEXT}")
