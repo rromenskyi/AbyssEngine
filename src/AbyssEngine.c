@@ -4,6 +4,7 @@
 #include "common/Globals.h"
 #include "common/HeroSave.h"
 #include "common/Logging.h"
+#include "common/Updater.h"
 #include "drawing/Cursor.h"
 #include "drawing/Label.h"
 #include "drawing/Screen.h"
@@ -62,9 +63,14 @@ int main(int argc, char **argv) {
     AbyssConfiguration_LoadSingleton(config_path);
 
     // Heroes are stored next to the configuration file
-    char save_path[4096];
-    snprintf(save_path, sizeof(save_path), "%.*ssaves", (int)(strlen(config_path) - strlen("abyss.ini")), config_path);
+    const int directory_length = (int)(strlen(config_path) - strlen("abyss.ini"));
+    char      save_path[4096];
+    snprintf(save_path, sizeof(save_path), "%.*ssaves", directory_length, config_path);
     HeroSave_SetDirectory(save_path);
+    config_path[directory_length] = '\0';
+    if (!test_mode && AbyssConfiguration_GetCheckForUpdates()) {
+        Updater_Start(config_path);
+    }
 
     LOG_DEBUG("Initializing file manager...");
     FileManager_CreateSingleton();
@@ -188,5 +194,6 @@ int main(int argc, char **argv) {
     SDL_DestroyRenderer(sdl_renderer);
     SDL_DestroyWindow(sdl_window);
     SDL_Quit();
+    Updater_Finish(argv);
     return 0;
 }

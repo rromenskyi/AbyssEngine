@@ -7,5 +7,7 @@ target_sources(${PROJECT_NAME}
         Implode.c Implode.h
         Mutex.c Mutex.h
         PngImage.c PngImage.h
+        Process.c Process.h
+        Sha256.c Sha256.h
         WavDecompress.c WavDecompress.h
 )

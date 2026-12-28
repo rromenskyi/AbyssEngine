@@ -16,6 +16,7 @@ the way, not the goal. When choosing what to do next, prefer the work that bring
 Working:
 
 - MPQ reading, DC6 sprites, palettes, fonts, audio and video playback
+- Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes
 - Data tables, map tiles (DT1) and map layouts (DS1)
@@ -163,6 +164,10 @@ Pass `--nointro` to skip the intro videos, or `--testmode` to start in the town 
 
 Run test programs that draw without a window (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`) and with a time limit.
 Never block on a running game: start it in the background.
+
+Each push to `main` that changes more than Markdown files becomes a release after the tests pass on all three systems
+(`.github/workflows/ci.yml`), and running games offer it to their users. To try an update without publishing it, build
+with `-DABYSS_BUILD_NUMBER=1` and define `ABYSS_UPDATE_URL` and `ABYSS_UPDATE_PROTOCOL` for a local web server.
 
 ## Code conventions
 

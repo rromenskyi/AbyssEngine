@@ -13,6 +13,7 @@
 typedef struct AbyssConfiguration {
     char  *base_path;
     char  *locale;
+    bool   check_for_updates;
     char **mpqs;
     int    num_mpqs;
     struct {
@@ -152,6 +153,11 @@ void AbyssConfiguration_SetValue(const char *category, const char *key, const ch
             }
             SET_PARAM_STR(abyss_configuration.locale, value);
             LOG_DEBUG("Setting locale to '%s'", abyss_configuration.locale);
+        } else if (IS_STR_EQUAL(key, "checkforupdates")) {
+            if (!IS_STR_EQUAL(value, "true") && !IS_STR_EQUAL(value, "false")) {
+                LOG_FATAL("Invalid value '%s' for key '%s' in the configuration file!", value, key);
+            }
+            abyss_configuration.check_for_updates = IS_STR_EQUAL(value, "true");
         } else {
             LOG_FATAL("Invalid key '%s' in the configuration file!", key);
         }
@@ -343,6 +349,8 @@ void AbyssConfiguration_AddMpq(const char *mpq_file) {
 }
 const char *AbyssConfiguration_GetLocale(void) { return abyss_configuration.locale; }
 
+bool AbyssConfiguration_GetCheckForUpdates(void) { return abyss_configuration.check_for_updates; }
+
 size_t AbyssConfiguration_GetMpqCount(void) { return abyss_configuration.num_mpqs; }
 
 const char *AbyssConfiguration_GetMpqFileName(size_t index) { return abyss_configuration.mpqs[index]; }
@@ -393,4 +401,5 @@ void AbyssConfiguration__SetSaneDefaults(void) {
     abyss_configuration.audio.ui_volume     = 1.0f;
 
     SET_PARAM_STR(abyss_configuration.locale, "latin");
+    abyss_configuration.check_for_updates = true;
 }

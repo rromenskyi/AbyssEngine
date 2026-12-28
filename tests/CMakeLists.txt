@@ -1,3 +1,7 @@
+if (UNIX AND NOT APPLE)
+    link_libraries(m)
+endif ()
+
 add_executable(ring_buffer_test ./RingBufferTest.c ../src/common/RingBuffer.c ../src/util/Mutex.c)
 target_link_libraries(ring_buffer_test)
 target_compile_definitions(ring_buffer_test PRIVATE NO_LOGGING)
@@ -111,3 +115,7 @@ add_test(NAME skills_test COMMAND $<TARGET_FILE:skills_test>)
 add_executable(weapon_sounds_test ./WeaponSoundsTest.c ../src/common/WeaponSounds.c)
 
 add_test(NAME weapon_sounds_test COMMAND $<TARGET_FILE:weapon_sounds_test>)
+
+add_executable(update_manifest_test ./UpdateManifestTest.c ../src/common/UpdateManifest.c ../src/util/Sha256.c)
+
+add_test(NAME update_manifest_test COMMAND $<TARGET_FILE:update_manifest_test>)

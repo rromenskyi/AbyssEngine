@@ -43,6 +43,27 @@ endorsed by them.
 
 Other platforms may work, but are not officially supported.
 
+## Downloads
+
+Every change of the `main` branch is built for macOS (Arm64), Windows (x64) and Linux (x64). The newest build is on the
+[releases page](https://github.com/rromenskyi/AbyssEngine/releases/latest).
+
+1. Unpack the archive, and move the program to a folder that you may change, for example `Applications` on macOS.
+2. Copy the `abyss.ini` beside it to the [right folder](#abyssini), and set `BasePath` to the folder with your MPQ files.
+3. Start the program. Nobody has signed it, so there is a warning the first time:
+   - **macOS**: close the warning, open *System Settings > Privacy & Security*, and click *Open Anyway*.
+   - **Windows**: click *More info* and *Run anyway*.
+
+### Updates
+
+At every start a downloaded build asks GitHub for a newer one. If there is one, the main menu gets a button that
+downloads it, compares its checksum, replaces the program and starts it again. Nothing is installed without that click.
+Heroes and settings stay as they are. Set `CheckForUpdates = false` in the `[General]` section of `abyss.ini` to never
+ask. Programs that you built yourself never look for updates.
+
+The checksum comes from the same place as the program: it finds broken downloads, but the trust is in GitHub and the
+owner of the repository.
+
 ## Quick start on macOS
 
 You need [Homebrew](https://brew.sh), the Xcode command line tools (`xcode-select --install`) and the MPQ files of your

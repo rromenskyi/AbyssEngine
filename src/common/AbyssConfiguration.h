@@ -9,6 +9,7 @@ void        AbyssConfiguration_LoadSingleton(const char *file_path);
 void        AbyssConfiguration_DestroySingleton(void);
 void        AbyssConfiguration_AddMpq(const char *mpq_file);
 const char *AbyssConfiguration_GetLocale(void);
+bool        AbyssConfiguration_GetCheckForUpdates(void);
 size_t      AbyssConfiguration_GetMpqCount(void);
 const char *AbyssConfiguration_GetMpqFileName(size_t index);
 float       AbyssConfiguration_GetInitialScale(void);

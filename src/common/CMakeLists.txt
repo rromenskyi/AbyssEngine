@@ -29,6 +29,8 @@ target_sources(${PROJECT_NAME}
         Skills.c Skills.h
         TextLines.c TextLines.h
         Treasure.c Treasure.h
+        UpdateManifest.c UpdateManifest.h
+        Updater.c Updater.h
         Walker.c Walker.h
         WeaponSounds.c WeaponSounds.h
         Wilderness.c Wilderness.h
