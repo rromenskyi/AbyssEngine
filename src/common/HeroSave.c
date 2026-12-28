@@ -24,7 +24,6 @@
 #endif // NO_LOGGING
 
 #define HERO_FILE_EXTENSION ".hero"
-#define ITEM_VALUE_MAX      10000 // Of a property
 #define HERO_FILE_HEADER    "abyss-hero 1"
 #define MAX_DIRECTORY_LEN   4096
 #define HERO_GOLD_MAX       (HERO_LEVEL_MAX * HERO_GOLD_PER_LEVEL)
@@ -325,7 +324,7 @@ static bool HeroSave__ParseItemDetail(const char *key, const char *text, HeroSav
     if (strcmp(key, "charges") == 0) {
         return sscanf(text, "%d %d %d %d", &item->charge_skill, &item->charge_level, &item->charges,
                       &item->max_charges) == 4 &&
-               item->charge_level > 0 && item->charge_level <= HERO_SKILL_LEVEL_MAX * 2 && item->charges >= 0;
+               item->charge_level > 0 && item->charge_level <= ITEM_CHARGE_LEVEL_MAX && item->charges >= 0;
     }
     if (item->gem_count >= item->socket_count || strlen(text) > HERO_ITEM_CODE_MAX_LENGTH) {
         return false;

@@ -14,7 +14,8 @@ typedef struct ItemRecord {
 
 void ItemRecord_Write(Message *message, const ItemRecord *record);
 
-// Contents that cannot be right make the message broken. The code may still be unknown.
+// Contents that cannot be right, or that a hero could not be loaded with again, make the message broken. The code may
+// still be unknown.
 ItemRecord ItemRecord_Read(Message *message);
 
 #endif // ABYSS_ITEM_RECORD_H

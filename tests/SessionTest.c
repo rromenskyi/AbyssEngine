@@ -376,7 +376,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 2 && sum == 0x0831F732U);
+    assert(SESSION_VERSION == 3 && sum == 0x02141A8BU);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -482,12 +482,12 @@ static ItemRecord create_item(void) {
     snprintf(item->title, sizeof(item->title), "Sharp Sword");
     item->quantity       = 1;
     item->quality        = ITEM_QUALITY_RARE;
-    item->origin         = -1;
+    item->origin         = 12;
     item->socket_count   = 2;
     item->gem_count      = 1;
     item->property_count = 2;
     item->properties[0]  = (ItemProperty){ITEM_STAT_LIFE, -25, 0};
-    item->properties[1]  = (ItemProperty){ITEM_STAT_STRENGTH, 70000, 3};
+    item->properties[1]  = (ItemProperty){ITEM_STAT_STRENGTH, 7000, 3};
     snprintf(item->gems[0], sizeof(item->gems[0]), "r07");
     return result;
 }
@@ -497,7 +497,7 @@ static void test_item_records(void) {
     Message    content = Session_StartEvent();
     ItemRecord_Write(&content, &record);
     const ItemRecord same = ItemRecord_Read(&content);
-    assert(Message_IsComplete(&content) && strcmp(same.item.title, "Sharp Sword") == 0 && same.item.origin == -1);
+    assert(Message_IsComplete(&content) && strcmp(same.item.title, "Sharp Sword") == 0 && same.item.origin == 12);
     assert(same.item.properties[0].value == -25 && same.item.properties[1].param == 3);
     assert(strcmp(same.item.gems[0], "r07") == 0 && same.item.quality == ITEM_QUALITY_RARE);
     snprintf(record.item.title, sizeof(record.item.title), "a\nitem=xyz"); // Must not get into a save file
@@ -505,6 +505,32 @@ static void test_item_records(void) {
     ItemRecord_Write(&content, &record);
     ItemRecord_Read(&content);
     assert(content.broken);
+}
+
+static bool is_accepted(const ItemRecord *record) {
+    Message content = Session_StartEvent();
+    ItemRecord_Write(&content, record);
+    ItemRecord_Read(&content);
+    return !content.broken;
+}
+
+// A hero with such things could not be loaded again
+static void test_wrong_items(void) {
+    ItemRecord record = create_item();
+    assert(is_accepted(&record));
+    record.item.origin = -1;
+    assert(!is_accepted(&record));
+    record                          = create_item();
+    record.item.properties[0].value = ITEM_VALUE_MAX + 1;
+    assert(!is_accepted(&record));
+    record                          = create_item();
+    record.item.properties[1].param = -1;
+    assert(!is_accepted(&record));
+    record                   = create_item();
+    record.item.charge_skill = 5;
+    assert(!is_accepted(&record));
+    record.item.charge_level = ITEM_CHARGE_LEVEL_MAX;
+    assert(is_accepted(&record));
 }
 
 static void expect(Session *session, SessionEventType type, SessionEvent *event) {
@@ -595,6 +621,7 @@ int main(void) {
     test_format();
     test_areas();
     test_item_records();
+    test_wrong_items();
     test_things();
     test_message();
     for (uint32_t i = 1; i <= 20; i++) {

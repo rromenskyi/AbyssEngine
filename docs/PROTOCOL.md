@@ -1,4 +1,4 @@
-# Network protocol, version 2
+# Network protocol, version 3
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -17,7 +17,8 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | Version | Change |
 |---------|--------|
 | 1       | Players see each other: heroes, places, animations, life. Monsters, loot and quests are not shared yet |
-| 2       | Shared monsters, allies, portals, items, chests and quests: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
+| 2       | Shared monsters, allies and portals: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
+| 3       | Shared items, chests and quests: the events 9 to 16, damage to attackers in *ally* |
 
 ## Roles
 
@@ -59,6 +60,7 @@ What only one player can have is decided by the host, for all areas, and remembe
 - OPEN and OPENED do the same for chests, bodies and hiding places. The one named in OPENED lets the treasure fall.
 - Whoever enters an area gets everything that lies there and the chests that are open, before OWNER. Old ones make no
   noise and do not fall.
+- Whoever leaves the game waits a moment for an item that was asked for. If the connection breaks just then, it is lost.
 - At most 512 things lie in an area, then the oldest one disappears.
 
 ## Quests
@@ -143,6 +145,7 @@ GONE, OPEN and OPENED is the area.
 u8 1 if it is not identified, text title, u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in
 them, a text with the code of each gem, u16 skill with charges, u8 its level, u16 charges, u16 most charges, u8 number of
 properties, for each of them u16 stat (`ItemStat`), u32 value and u32 parameter (both with a sign).
+Items with values that a saved hero could not have are refused.
 
 **ally**: u16 number of its own, u16 row in the table of monsters, u8 variant of the images, position x, position y, u8
 animation, u8 flags (1 played once, 2 looks like its hero, 4 monsters ignore it, 8 dying, 16 wears something), u8

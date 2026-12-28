@@ -72,7 +72,7 @@ ItemRecord ItemRecord_Read(Message *message) {
     item->gem_count      = Message_ReadU8(message);
     bool valid = ItemRecord__IsCode(item->code) && ItemRecord__IsTitle(item->title) && quantity <= MAX_QUANTITY &&
                  quality < ITEM_QUALITY_COUNT && item->required_level <= HERO_LEVEL_MAX && wear <= MAX_WEAR &&
-                 item->socket_count <= ITEM_SOCKETS_MAX && item->gem_count <= item->socket_count;
+                 item->socket_count <= ITEM_SOCKETS_MAX && item->gem_count <= item->socket_count && item->origin >= 0;
     item->quantity = (int)quantity;
     item->quality  = valid ? (ItemQuality)quality : ITEM_QUALITY_NORMAL;
     item->wear     = (int)wear;
@@ -85,14 +85,17 @@ ItemRecord ItemRecord_Read(Message *message) {
     item->charges        = Message_ReadU16(message);
     item->max_charges    = Message_ReadU16(message);
     item->property_count = Message_ReadU8(message);
-    valid = valid && item->property_count <= ITEM_PROPERTIES_MAX && item->charge_level <= HERO_LEVEL_MAX &&
+    valid                = valid && item->property_count <= ITEM_PROPERTIES_MAX &&
+            (item->charge_skill == 0 || (item->charge_level > 0 && item->charge_level <= ITEM_CHARGE_LEVEL_MAX)) &&
             item->charges <= item->max_charges && item->max_charges <= MAX_CHARGES;
     for (int i = 0; valid && i < item->property_count; i++) {
         const uint16_t stat       = Message_ReadU16(message);
         item->properties[i].value = (int)Message_ReadU32(message);
         item->properties[i].param = (int)Message_ReadU32(message);
-        valid                     = stat < ITEM_STAT_COUNT;
-        item->properties[i].stat  = valid ? (ItemStat)stat : (ItemStat)0;
+        valid                     = stat < ITEM_STAT_COUNT && item->properties[i].value >= -ITEM_VALUE_MAX &&
+                item->properties[i].value <= ITEM_VALUE_MAX && item->properties[i].param >= 0 &&
+                item->properties[i].param <= ITEM_VALUE_MAX;
+        item->properties[i].stat = valid ? (ItemStat)stat : (ItemStat)0;
     }
     if (!valid || message->broken) {
         message->broken = true;

@@ -13,11 +13,13 @@
 #define ITEM_TITLE_MAX_LENGTH 79
 #define ITEM_SOCKETS_MAX      6
 #define ITEM_PROPERTIES_MAX   32
+#define ITEM_VALUE_MAX        10000 // Of a property
 #define HERO_SKILL_POINT_MAX  255
 #define HERO_ATTRIBUTE_MAX    1000
 #define HERO_LEVEL_POINTS     5  // For the attributes
 #define HERO_SKILL_COUNT      30 // Of each class
 #define HERO_SKILL_LEVEL_MAX  20
+#define ITEM_CHARGE_LEVEL_MAX (HERO_SKILL_LEVEL_MAX * 2)
 #define HERO_HOTKEY_COUNT     8
 #define HERO_GOLD_PER_LEVEL   10000 // What a hero can carry
 

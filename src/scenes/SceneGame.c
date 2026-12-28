@@ -43,6 +43,8 @@
 #define PI               3.14159265358979323846
 #define VIEW_WIDTH       800
 #define MAX_PENDING      512
+#define GOODBYE_STEP     10 // Milliseconds
+#define GOODBYE_STEPS    30
 #define SHARE_DISTANCE   60  // How far away from the hero others may kill something for both of them
 #define CHANGES_INTERVAL 100 // Milliseconds between two reports about monsters
 #define VIEW_HEIGHT      600
@@ -252,6 +254,7 @@ typedef struct SceneGame {
     int          hurt;         // By monsters that another player controls
     bool         had_allies;   // The others think so
     uint32_t     visits[SESSION_MAX_PLAYERS];
+    bool         asked; // The host for an item that lies on the ground
     GamePanels  *panels;
     Dialog      *dialog;
     unsigned     gossip[PERSON_COUNT]; // How often they were asked
@@ -1077,17 +1080,22 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
 }
 
 // Everything that falls goes through here. With others, the host tells everybody including this computer about it.
-static void Game__Drop(SceneGame *scene, const ItemKind *kind, const HeroItem *item, double x, double y) {
+static void Game__DropIn(SceneGame *scene, enum AreaId area, const ItemKind *kind, const HeroItem *item, double x,
+                         double y) {
     if (current_network == NULL) {
-        Loot_Drop(scene->loot, kind, item, x, y);
+        Loot_Drop(scene->areas[area].loot, kind, item, x, y);
         return;
     }
-    const PathPoint cell    = Loot_ReservePlace(scene->loot, x, y);
+    const PathPoint cell    = Loot_ReservePlace(scene->areas[area].loot, x, y);
     ItemRecord      record  = {.x = (uint16_t)SDL_max(cell.x, 0), .y = (uint16_t)SDL_max(cell.y, 0), .item = *item};
     Message         content = Session_StartEvent();
     snprintf(record.item.code, sizeof(record.item.code), "%s", kind->code);
     ItemRecord_Write(&content, &record);
-    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_DROP, scene->area, &content);
+    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_DROP, area, &content);
+}
+
+static void Game__Drop(SceneGame *scene, const ItemKind *kind, const HeroItem *item, double x, double y) {
+    Game__DropIn(scene, scene->area, kind, item, x, y);
 }
 
 // The reward for the rescue of Cain
@@ -1365,8 +1373,9 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
                GamePanels_GetCainQuest(scene->panels) == CAIN_QUEST_KEY) {
         int order[CAIRN_STONES];
         Conversation_GetCairnOrder(Game__GetSeed(), order);
-        scene->stones = stage;
-        Game__ActivateThing(scene, AREA_STONY, THING_USE_STONE, order[stage - 1]);
+        for (; scene->stones < stage; scene->stones++) {
+            Game__ActivateThing(scene, AREA_STONY, THING_USE_STONE, order[scene->stones]);
+        }
     }
 }
 
@@ -1437,7 +1446,7 @@ static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quant
 }
 
 // Drops what a treasure class gives. Returns the number of things.
-static int Game__DropTreasure(SceneGame *scene, const char *name, int level, double x, double y) {
+static int Game__DropTreasure(SceneGame *scene, enum AreaId area, const char *name, int level, double x, double y) {
     TreasureDrop drops[TREASURE_DROPS_MAX];
     const int    count   = Treasure_Roll(scene->treasures, name, &scene->random, drops);
     int          dropped = 0;
@@ -1452,35 +1461,40 @@ static int Game__DropTreasure(SceneGame *scene, const char *name, int level, dou
                                        (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
                                       : kind->stack_size;
         const HeroItem item     = Game__MakeItem(scene, kind, quantity, level);
-        Game__Drop(scene, kind, &item, x, y);
+        Game__DropIn(scene, area, kind, &item, x, y);
         dropped++;
     }
     return dropped;
 }
 
 // Drops the loot of a chest in front of the hero who has opened it
-static void Game__EmptyChest(SceneGame *scene, int index) {
-    const int           level = Population_GetLevel(scene->population);
+static void Game__EmptyChest(SceneGame *scene, enum AreaId id, int index) {
+    const Area         *area  = &scene->areas[id];
+    const PathPoint     chest = Population_GetSubtile(area->population, index);
+    const bool          here  = id == scene->area; // The hero may have gone on in the meantime
+    const double        x     = here ? scene->walker.x : chest.x + 0.5;
+    const double        y     = here ? scene->walker.y : chest.y + 0.5;
+    const int           level = Population_GetLevel(area->population);
     char                name[CHEST_CLASS_MAX_LENGTH + 1];
-    const ContainerKind container = Population_GetContainer(scene->population, index);
+    const ContainerKind container = Population_GetContainer(area->population, index);
     if (container != CONTAINER_CHEST) {
         // Bodies have what a warrior has, hiding places the things of somebody who casts spells. Our own choice.
         int dropped = 0;
-        snprintf(name, sizeof(name), "Act %d %s A", LevelMap_GetAct(scene->map),
+        snprintf(name, sizeof(name), "Act %d %s A", LevelMap_GetAct(area->map),
                  container == CONTAINER_BODY ? "H2H" : "Cast");
         for (int i = 0; i < HIDDEN_ROLLS; i++) {
-            dropped += Game__DropTreasure(scene, name, level, scene->walker.x, scene->walker.y);
+            dropped += Game__DropTreasure(scene, id, name, level, x, y);
         }
         if (dropped == 0) {
             GamePanels_ShowMessage(scene->panels, "There is nothing left");
         }
         return;
     }
-    if (!Chests_FindTreasure(scene->treasures, LevelMap_GetAct(scene->map), level, name)) {
+    if (!Chests_FindTreasure(scene->treasures, LevelMap_GetAct(area->map), level, name)) {
         LOG_WARN("There is no treasure for chests of level %d", level);
         return;
     }
-    if (Game__DropTreasure(scene, name, level, scene->walker.x, scene->walker.y) == 0) {
+    if (Game__DropTreasure(scene, id, name, level, x, y) == 0) {
         GamePanels_ShowMessage(scene->panels, "The chest is empty");
     }
 }
@@ -1488,7 +1502,7 @@ static void Game__EmptyChest(SceneGame *scene, int index) {
 static void Game__OpenChest(SceneGame *scene, int index) {
     if (current_network == NULL) {
         Population_OpenChest(scene->population, index);
-        Game__EmptyChest(scene, index);
+        Game__EmptyChest(scene, scene->area, index);
         return;
     }
     Message content = Session_StartEvent(); // The host knows who was the first
@@ -1666,6 +1680,7 @@ static void Game__TakeLoot(SceneGame *scene, int index) {
         Message content = Session_StartEvent();
         Message_WriteU32(&content, Loot_GetId(scene->loot, index));
         Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_TAKE, scene->area, &content);
+        scene->asked = true;
         return;
     }
     if (strcmp(kind->code, GOLD_CODE) == 0) {
@@ -1895,7 +1910,7 @@ static void Game__OnKill(void *context, int monster) {
     // One computer lets the treasure fall, and everybody who is close gets the experience
     const bool drops = !Monsters_IsRemote(scene->monsters) && !Monsters_WasRaised(scene->monsters, monster);
     if (drops) {
-        Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
+        Game__DropTreasure(scene, scene->area, Monsters_GetTreasure(scene->monsters, monster),
                            Monsters_GetLevel(scene->monsters, monster), x, y);
     }
     if (current_network != NULL && (scene->dead || hypot(x - scene->walker.x, y - scene->walker.y) > SHARE_DISTANCE)) {
@@ -2326,7 +2341,7 @@ static bool Game__SearchCorpse(SceneGame *scene, const SkillCast *cast) {
     }
     const int level = Monsters_GetLevel(scene->monsters, corpse);
     if (info->id == SKILL_FIND_ITEM) {
-        Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, corpse), level, x, y);
+        Game__DropTreasure(scene, scene->area, Monsters_GetTreasure(scene->monsters, corpse), level, x, y);
         return true;
     }
     char      code[4] = "rvs";
@@ -2822,10 +2837,12 @@ static void Game__RemoveItem(SceneGame *scene, Loot *loot, uint32_t id) {
     }
     Loot_Remove(loot, index);
     if (loot == scene->loot) {
-        scene->found   = NO_LOOT; // The numbers of the others change
-        scene->wanted -= scene->wanted > index;
+        scene->found       = NO_LOOT; // The numbers of the others change
+        scene->plate_count = 0;
         if (scene->wanted == index) {
             scene->wanted = NO_LOOT;
+        } else if (scene->wanted > index) {
+            scene->wanted--;
         }
     }
 }
@@ -2841,6 +2858,7 @@ static void Game__ReadThings(SceneGame *scene, const Session *session, SessionEv
     } else if (event->type == SESSION_EVENT_GONE) {
         Game__RemoveItem(scene, area->loot, Message_ReadU32(content));
     } else if (event->type == SESSION_EVENT_GIVEN) {
+        scene->asked            = false;
         const ItemRecord record = ItemRecord_Read(content);
         const ItemKind  *kind   = ItemTable_Find(GamePanels_GetItemTable(scene->panels), record.item.code);
         if (!content->broken && kind != NULL) {
@@ -2858,16 +2876,36 @@ static void Game__ReadThings(SceneGame *scene, const Session *session, SessionEv
             return; // Also if it is open already
         }
         Population_OpenChest(area->population, index);
-        if (!old && number == Session_GetOwnNumber(session) && area->population == scene->population) {
-            Game__EmptyChest(scene, index);
+        if (!old && number == Session_GetOwnNumber(session)) {
+            Game__EmptyChest(scene, (enum AreaId)event->target, index);
         }
     }
 }
 
-// The hero is not there any more
-static void Game__IgnoreKill(void *context, int monster) {
-    (void)context;
-    (void)monster;
+// Kills in an area that the hero has just left, which this computer still controls
+typedef struct DistantArea {
+    SceneGame  *scene;
+    enum AreaId area;
+} DistantArea;
+
+static void Game__OnDistantKill(void *context, int monster) {
+    const DistantArea *distant  = context;
+    const Monsters    *monsters = distant->scene->areas[distant->area].monsters;
+    double             x;
+    double             y;
+    if (!Monsters_WasRaised(monsters, monster)) {
+        Monsters_GetPosition(monsters, monster, &x, &y);
+        Game__DropTreasure(distant->scene, distant->area, Monsters_GetTreasure(monsters, monster),
+                           Monsters_GetLevel(monsters, monster), x, y);
+    }
+}
+
+static void Game__Obey(SceneGame *scene, enum AreaId area, const MonsterOrder *order) {
+    if (area == scene->area) {
+        Monsters_Obey(scene->areas[area].monsters, order, Game__OnKill, scene);
+    } else {
+        Monsters_Obey(scene->areas[area].monsters, order, Game__OnDistantKill, &(DistantArea){scene, area});
+    }
 }
 
 // Blows that were not sent yet are for the own monsters now
@@ -2883,7 +2921,7 @@ static void Game__TakeControl(SceneGame *scene, enum AreaId area) {
     }
     Monsters_SetRemote(monsters, false);
     for (int i = 0; i < count; i++) {
-        Monsters_Obey(monsters, &orders[i], area == scene->area ? Game__OnKill : Game__IgnoreKill, scene);
+        Game__Obey(scene, area, &orders[i]);
     }
 }
 
@@ -2902,8 +2940,7 @@ static void Game__ReadOrders(SceneGame *scene, Session *session, SessionEvent *e
         if (event->content.broken) {
             return;
         }
-        Monsters_Obey(scene->areas[area].monsters, &order, area == scene->area ? Game__OnKill : Game__IgnoreKill,
-                      scene);
+        Game__Obey(scene, area, &order);
     }
 }
 
@@ -2989,6 +3026,8 @@ static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t del
         }
         Monsters_SetRemote(scene->monsters, true); // Others may have been there in the meantime
         Loot_Clear(scene->loot);                   // The host knows what is still there
+        scene->plate_count = 0;
+        scene->found       = NO_LOOT;
         Game__ForgetGoals(scene);
         Session_Enter(session, scene->area);
         scene->entered = scene->area;
@@ -3107,6 +3146,9 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
             Game__TakeControl(scene, (enum AreaId)i);
             if (scene->areas[i].monsters != NULL) {
                 Monsters_DismissGuests(scene->areas[i].monsters, NOBODY);
+            }
+            if (scene->areas[i].loot != NULL && i != (int)scene->area) {
+                Loot_Clear(scene->areas[i].loot); // Somebody else may have taken it since
             }
         }
         for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
@@ -3282,6 +3324,11 @@ void Game_Free(void **scene_ref) {
         Session *session = Network_GetSession(current_network);
         Game__UpdateEvents(scene, session);
         Game__LeaveArea(scene, session, scene->entered);
+        for (int i = 0; i < GOODBYE_STEPS && scene->asked && Session_GetState(session) == SESSION_STATE_OPEN; i++) {
+            Network_Update(current_network, GOODBYE_STEP);
+            Game__UpdateEvents(scene, session); // It would be lost otherwise
+            SDL_Delay(GOODBYE_STEP);
+        }
     }
     GamePanels_Destroy(&scene->panels);
     Dialog_Destroy(&scene->dialog);
