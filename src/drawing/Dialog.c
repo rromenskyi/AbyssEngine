@@ -7,6 +7,7 @@
 #include "../common/TextLines.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
+#include "../managers/TouchManager.h"
 #include "Draw.h"
 #include "Label.h"
 #include <stdlib.h>
@@ -19,6 +20,9 @@
 #define TITLE_HEIGHT  30
 #define ROW_HEIGHT    20
 #define VISIBLE_LINES 9
+#define TOUCH_WIDTH   340 // The menu for fingers
+#define TOUCH_ROW     46
+#define TOUCH_TITLE   38
 #define TEXT_COLUMNS  50
 #define READING_TIME  60   // Milliseconds per character, if there is no sound
 #define CLOSING_TIME  2000 // The text stays for a moment after the last word
@@ -66,8 +70,8 @@ Dialog *Dialog_Create(void) {
     Label_SetAlignment(result->title, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
     Label_SetColor(result->title, 0xC8, 0xB0, 0x70, 0xFF);
     for (int i = 0; i < DIALOG_CHOICE_COUNT; i++) {
-        result->choice_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);
-        Label_SetAlignment(result->choice_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
+        result->choice_labels[i] = Label_Create(TouchManager_IsActive() ? FONTS_FONT24 : FONTS_FONT16, PALETTE_UNITS);
+        Label_SetAlignment(result->choice_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_CENTER);
         Label_SetText(result->choice_labels[i], GameText_Get(names[i].key, names[i].fallback));
     }
     for (int i = 0; i <= VISIBLE_LINES; i++) {
@@ -156,12 +160,17 @@ bool Dialog_GoBack(Dialog *dialog) {
     return true;
 }
 
+static int Dialog__GetRowHeight(void) { return TouchManager_IsActive() ? TOUCH_ROW : ROW_HEIGHT; }
+
+static int Dialog__GetTitleHeight(void) { return TouchManager_IsActive() ? TOUCH_TITLE : TITLE_HEIGHT; }
+
 static SDL_Rect Dialog__GetMenuBounds(const Dialog *dialog) {
-    int width = MENU_WIDTH;
+    int width = TouchManager_IsActive() ? TOUCH_WIDTH : MENU_WIDTH;
     for (int i = 0; i < dialog->choice_count; i++) {
         width = SDL_max(width, Label_GetWidth(dialog->choice_labels[dialog->choices[i]]) + (2 * MENU_MARGIN));
     }
-    return (SDL_Rect){CENTER_X - (width / 2), TOP, width, TITLE_HEIGHT + (dialog->choice_count * ROW_HEIGHT) + 5};
+    return (SDL_Rect){CENTER_X - (width / 2), TOP, width,
+                      Dialog__GetTitleHeight() + (dialog->choice_count * Dialog__GetRowHeight()) + 5};
 }
 
 static DialogChoice Dialog__FindChoice(const Dialog *dialog) {
@@ -169,7 +178,8 @@ static DialogChoice Dialog__FindChoice(const Dialog *dialog) {
     int            x;
     int            y;
     InputManager_GetMousePosition(&x, &y);
-    const int row = y < bounds.y + TITLE_HEIGHT ? -1 : (y - bounds.y - TITLE_HEIGHT) / ROW_HEIGHT;
+    const int first = bounds.y + Dialog__GetTitleHeight();
+    const int row   = y < first ? -1 : (y - first) / Dialog__GetRowHeight();
     if (x < bounds.x || x >= bounds.x + bounds.w || row < 0 || row >= dialog->choice_count) {
         return NO_DIALOG_CHOICE;
     }
@@ -262,6 +272,14 @@ void Dialog_Draw(const Dialog *dialog) {
         Label *label = dialog->choice_labels[dialog->choices[i]];
         Label_SetColor(label, hovered == dialog->choices[i] ? 0x70 : 0xFF, hovered == dialog->choices[i] ? 0x90 : 0xFF,
                        0xFF, 0xFF);
-        Label_Draw(label, CENTER_X, TOP + TITLE_HEIGHT + (i * ROW_HEIGHT));
+        const int row = Dialog__GetRowHeight();
+        const int y   = TOP + Dialog__GetTitleHeight() + (i * row);
+        if (TouchManager_IsActive()) {
+            const SDL_Rect line = {bounds.x, y, bounds.w, 1};
+            SDL_SetRenderDrawColor(sdl_renderer, 0x60, 0x50, 0x30, 0x80);
+            Draw_Fill(&line);
+            SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+        }
+        Label_Draw(label, CENTER_X, y + (row / 2));
     }
 }

@@ -163,11 +163,14 @@ int main(int argc, char **argv) {
         size_t    count = 0;
         HeroSave *list  = HeroSave_List(&count);
         if (count == 0) {
+            free(list);
             HeroSave_Create("Test", HERO_CLASS_SORCERESS);
+            list = HeroSave_List(&count);
         }
-        // The first hero of the list, the same one the hero list would pick
-        const HeroSave *hero = count > 0 ? &list[0] : &(HeroSave){.name = "Test", .hero_class = HERO_CLASS_SORCERESS};
-        Game_SetHero(hero);
+        if (count == 0) {
+            FATAL("There is no hero for the test");
+        }
+        Game_SetHero(&list[0]); // The same one the hero list would pick
         free(list);
         Scene_Set(together ? SCENE_REF(Multiplayer) : SCENE_REF(Game));
     } else {

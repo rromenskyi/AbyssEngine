@@ -276,7 +276,7 @@ bool Socket_GetOwnAddress(char address[SOCKET_ADDRESS_LENGTH]) {
     struct sockaddr_in target = Socket__GetAddress(0x0AFFFFFE, 9);
     struct sockaddr_in own    = {0};
     Length             length = sizeof(own);
-    const bool result = probe != NULL &&
+    const bool         result = probe != NULL &&
                         connect(probe->handle, (const struct sockaddr *)&target, sizeof(target)) == 0 &&
                         getsockname(probe->handle, (struct sockaddr *)&own, &length) == 0 && own.sin_addr.s_addr != 0 &&
                         inet_ntop(AF_INET, &own.sin_addr, address, SOCKET_ADDRESS_LENGTH) != NULL;

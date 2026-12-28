@@ -144,8 +144,8 @@ void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double
     const bool fresh = seen->map == NULL;
     const bool moved = tile_x != (int)floor(panel->hero_x / SUBTILES_PER_TILE) ||
                        tile_y != (int)floor(panel->hero_y / SUBTILES_PER_TILE);
-    panel->hero_x    = hero_x;
-    panel->hero_y    = hero_y;
+    panel->hero_x = hero_x;
+    panel->hero_y = hero_y;
     if (fresh) {
         MapPanel__LoadMap(panel, seen, map);
     } else if (!moved) {

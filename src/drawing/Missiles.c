@@ -738,7 +738,7 @@ void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Mo
         const bool   copy  = missiles->missiles[i].copy;
         const size_t first = missiles->count;
         const bool   stays = Missiles__UpdateOne(&missiles->missiles[i],
-                                                 slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta,
+                                               slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta,
                                                  &cover, monsters, on_kill, context);
         for (size_t k = first; k < missiles->count; k++) {
             missiles->missiles[k].copy = copy; // What comes out of a copy is no more than that

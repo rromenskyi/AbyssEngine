@@ -38,12 +38,12 @@ struct SkillPanel {
 };
 
 SkillPanel *SkillPanel_Create(int x, int y, HeroClass hero_class, const char *palette_name) {
-    static const char letters[HERO_CLASS_COUNT] = {[HERO_CLASS_AMAZON] = 'a',      [HERO_CLASS_ASSASSIN] = 'i',
-                                                   [HERO_CLASS_NECROMANCER] = 'n', [HERO_CLASS_BARBARIAN] = 'b',
-                                                   [HERO_CLASS_PALADIN] = 'p',     [HERO_CLASS_SORCERESS] = 's',
-                                                   [HERO_CLASS_DRUID] = 'd'};
-    char              path[64];
-    SkillPanel       *result = calloc(1, sizeof(SkillPanel));
+    static const char letters[HERO_CLASS_COUNT] = {
+        [HERO_CLASS_AMAZON] = 'a',    [HERO_CLASS_ASSASSIN] = 'i', [HERO_CLASS_NECROMANCER] = 'n',
+        [HERO_CLASS_BARBARIAN] = 'b', [HERO_CLASS_PALADIN] = 'p',  [HERO_CLASS_SORCERESS] = 's',
+        [HERO_CLASS_DRUID] = 'd'};
+    char        path[64];
+    SkillPanel *result = calloc(1, sizeof(SkillPanel));
     FAIL_IF_NULL(result);
     snprintf(path, sizeof(path), PANEL_SKILL_TREE, letters[hero_class]);
     result->x          = x;

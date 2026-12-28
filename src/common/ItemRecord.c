@@ -85,7 +85,7 @@ ItemRecord ItemRecord_Read(Message *message) {
     item->charges        = Message_ReadU16(message);
     item->max_charges    = Message_ReadU16(message);
     item->property_count = Message_ReadU8(message);
-    valid = valid && item->property_count <= ITEM_PROPERTIES_MAX &&
+    valid                = valid && item->property_count <= ITEM_PROPERTIES_MAX &&
             (item->charge_skill == 0 || (item->charge_level > 0 && item->charge_level <= ITEM_CHARGE_LEVEL_MAX)) &&
             item->charges <= item->max_charges && item->max_charges <= MAX_CHARGES;
     for (int i = 0; valid && i < item->property_count; i++) {
@@ -93,9 +93,9 @@ ItemRecord ItemRecord_Read(Message *message) {
         item->properties[i].value = (int)Message_ReadU32(message);
         item->properties[i].param = (int)Message_ReadU32(message);
         valid                     = stat < ITEM_STAT_COUNT && item->properties[i].value >= -ITEM_VALUE_MAX &&
-                                    item->properties[i].value <= ITEM_VALUE_MAX && item->properties[i].param >= 0 &&
-                                    item->properties[i].param <= ITEM_VALUE_MAX;
-        item->properties[i].stat  = valid ? (ItemStat)stat : (ItemStat)0;
+                item->properties[i].value <= ITEM_VALUE_MAX && item->properties[i].param >= 0 &&
+                item->properties[i].param <= ITEM_VALUE_MAX;
+        item->properties[i].stat = valid ? (ItemStat)stat : (ItemStat)0;
     }
     if (!valid || message->broken) {
         message->broken = true;

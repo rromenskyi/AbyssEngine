@@ -5,6 +5,7 @@
 
 #define HOLD_TIME   450 // Milliseconds until a touch is a long one
 #define PULL_LENGTH 14  // How far a finger has to move to carry something
+#define AIM_LENGTH  24  // The same to aim from a button
 #define MAX_ACTIONS 32
 #define NO_FINGER   (-1)
 
@@ -20,7 +21,6 @@ typedef struct Finger {
     uint64_t   time;
     bool       pulled; // Something was taken at the start
     bool       done;   // The long touch was used
-    bool       right;  // Holds the right button
 } Finger;
 
 struct Touch {
@@ -28,6 +28,7 @@ struct Touch {
     int         pointer; // The finger that is the mouse, or NO_FINGER
     bool        buttons[TOUCH_BUTTON_COUNT];
     bool        was_on[TOUCH_BUTTON_COUNT]; // Before the current touch
+    bool        pressed[TOUCH_BUTTON_COUNT];
     TouchAction actions[MAX_ACTIONS];
     int         action_count;
     bool        left_down; // What the game has seen
@@ -94,26 +95,32 @@ void Touch_Press(Touch *touch, int64_t id, int x, int y, TouchPlace place) {
     finger->start_y = finger->y = y;
     Touch__Add(touch, TOUCH_ACTION_MOVE, x, y);
     if (place == TOUCH_PLACE_WORLD) {
-        finger->right = touch->buttons[TOUCH_BUTTON_SKILL];
-        Touch__Add(touch, finger->right ? TOUCH_ACTION_RIGHT_DOWN : TOUCH_ACTION_LEFT_DOWN, x, y);
+        Touch__Add(touch, TOUCH_ACTION_LEFT_DOWN, x, y);
     }
 }
 
-void Touch_PressButton(Touch *touch, int64_t id, TouchButton button) {
-    if (Touch__AddFinger(touch, id, button) != NO_FINGER) {
-        touch->was_on[button]  = touch->buttons[button];
-        touch->buttons[button] = true;
+void Touch_PressButton(Touch *touch, int64_t id, int x, int y, TouchButton button) {
+    const int index = Touch__AddFinger(touch, id, button);
+    if (index != NO_FINGER) {
+        touch->fingers[index].start_x = touch->fingers[index].x = x;
+        touch->fingers[index].start_y = touch->fingers[index].y = y;
+        touch->pressed[button]                                  = true;
+        touch->was_on[button]                                   = touch->buttons[button];
+        touch->buttons[button]                                  = true;
     }
 }
 
 void Touch_Move(Touch *touch, int64_t id, int x, int y) {
     const int index = Touch__Find(touch, id);
-    if (index == NO_FINGER || index != touch->pointer) {
+    if (index == NO_FINGER) {
         return;
     }
     Finger *finger = &touch->fingers[index];
     finger->x      = x;
     finger->y      = y;
+    if (index != touch->pointer) {
+        return;
+    }
     if (finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
         abs(x - finger->start_x) + abs(y - finger->start_y) > PULL_LENGTH) {
         finger->pulled = true;
@@ -135,13 +142,13 @@ void Touch_Release(Touch *touch, int64_t id, int x, int y) {
     const Finger finger        = touch->fingers[index];
     touch->fingers[index].used = false;
     if (finger.button != TOUCH_BUTTON_COUNT) {
-        const bool stays              = finger.button < TOUCH_BUTTON_TALK;
+        const bool stays              = finger.button == TOUCH_BUTTON_NAMES;
         touch->buttons[finger.button] = stays && finger.time < HOLD_TIME && !touch->was_on[finger.button];
         return;
     }
     touch->pointer = NO_FINGER;
     if (finger.place == TOUCH_PLACE_WORLD) {
-        Touch__Add(touch, finger.right ? TOUCH_ACTION_RIGHT_UP : TOUCH_ACTION_LEFT_UP, x, y);
+        Touch__Add(touch, TOUCH_ACTION_LEFT_UP, x, y);
     } else if (!finger.done) {
         Touch__Click(touch, finger.place == TOUCH_PLACE_BELT && !finger.pulled, x, y);
     }
@@ -157,6 +164,7 @@ void Touch_Reset(Touch *touch) {
     }
     memset(touch->fingers, 0, sizeof(touch->fingers));
     memset(touch->buttons, 0, sizeof(touch->buttons));
+    memset(touch->pressed, 0, sizeof(touch->pressed));
     touch->pointer = NO_FINGER;
 }
 
@@ -180,6 +188,24 @@ void Touch_Update(Touch *touch, uint64_t delta) {
 bool Touch_IsBusy(const Touch *touch) { return touch->pointer != NO_FINGER; }
 
 bool Touch_IsOn(const Touch *touch, TouchButton button) { return touch->buttons[button]; }
+
+bool Touch_TakePress(Touch *touch, TouchButton button) {
+    const bool result      = touch->pressed[button];
+    touch->pressed[button] = false;
+    return result;
+}
+
+bool Touch_GetPull(const Touch *touch, TouchButton button, int *x, int *y) {
+    for (int i = 0; i < TOUCH_MAX_FINGERS; i++) {
+        const Finger *finger = &touch->fingers[i];
+        if (finger->used && finger->button == (int)button) {
+            *x = finger->x - finger->start_x;
+            *y = finger->y - finger->start_y;
+            return abs(*x) + abs(*y) > AIM_LENGTH;
+        }
+    }
+    return false;
+}
 
 bool Touch_TakeAction(Touch *touch, TouchAction *action) {
     if (touch->action_count == 0) {

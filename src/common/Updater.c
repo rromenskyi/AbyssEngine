@@ -109,7 +109,7 @@ static void Updater__RemoveStage(void) {
 #ifdef _WIN32
     char            list[UPDATE_PATH + 1] = {0}; // Ends with two zeros
     SHFILEOPSTRUCTA operation             = {
-        .wFunc = FO_DELETE, .pFrom = list, .fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT};
+                    .wFunc = FO_DELETE, .pFrom = list, .fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT};
     memcpy(list, updater.stage, strlen(updater.stage));
     SHFileOperationA(&operation);
 #else  // _WIN32

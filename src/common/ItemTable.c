@@ -136,8 +136,8 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     kind->max_sockets   = DataTable_GetInt(items, row, "gemsockets");
     kind->socket_effect = DataTable_GetInt(items, row, "gemapplytype");
     kind->socketable    = ItemMagic_IsOfType(types, type, "gem") || ItemMagic_IsOfType(types, type, "rune") ||
-                          ItemMagic_IsOfType(types, type, "jewl");
-    kind->hero_class    = ItemMagic_FindClass(DataTable_GetString(types, type_row, "Class"));
+                       ItemMagic_IsOfType(types, type, "jewl");
+    kind->hero_class = ItemMagic_FindClass(DataTable_GetString(types, type_row, "Class"));
     if (kind->max_sockets > DataTable_GetInt(types, type_row, "MaxSock1")) {
         kind->max_sockets = DataTable_GetInt(types, type_row, "MaxSock1");
     }

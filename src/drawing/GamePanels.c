@@ -52,6 +52,8 @@
 #define MINI_Y                  519
 #define MINI_WIDTH              152
 #define MINI_HEIGHT             26
+#define NO_SLOT                 (-1)
+#define TOUCH_SLOTS             3 // Buttons for skills
 #define MINI_TOUCH_SCALE        2 // For fingers, still fits below the other panels
 #define MESSAGE_TIME            3000
 #define MESSAGE_STEP            100
@@ -272,6 +274,7 @@ struct GamePanels {
     bool             skill_key_was_down;
     bool             hotkeys_were_down[HERO_HOTKEY_COUNT];
     Sprite          *class_icons;
+    int              slot;       // The button for fingers that gets the chosen skill, or NO_SLOT
     enum PanelButton choosing;   // The button of the skill that is being chosen, or BUTTON_NONE
     int              guard;      // Percent of defense during an attack
     int              identifier; // The scroll or book that waits for an item, or NO_ITEM
@@ -438,12 +441,12 @@ static int GamePanels__AddSkillLevels(const HeroItem *item, const SkillInfo *inf
     int result = 0;
     for (int i = 0; i < item->property_count; i++) {
         const ItemProperty *property = &item->properties[i];
-        const bool          fits  = property->stat == ITEM_STAT_ALL_SKILLS ||
-                                    (property->stat == ITEM_STAT_CLASS_SKILLS && property->param == info->hero_class) ||
-                                    (property->stat == ITEM_STAT_PAGE_SKILLS &&
-                                     property->param == (info->hero_class * SKILL_PAGES) + info->page) ||
-                                    (property->stat == ITEM_STAT_SKILL && property->param == info->id);
-        result                   += fits ? property->value : 0;
+        const bool          fits     = property->stat == ITEM_STAT_ALL_SKILLS ||
+                          (property->stat == ITEM_STAT_CLASS_SKILLS && property->param == info->hero_class) ||
+                          (property->stat == ITEM_STAT_PAGE_SKILLS &&
+                           property->param == (info->hero_class * SKILL_PAGES) + info->page) ||
+                          (property->stat == ITEM_STAT_SKILL && property->param == info->id);
+        result += fits ? property->value : 0;
     }
     return result;
 }
@@ -556,7 +559,7 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     int                   added[HERO_ATTRIBUTE_COUNT];
     for (int i = 0; i < HERO_ITEMS_MAX; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
-        panels->works[i] = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
+        panels->works[i]          = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
                            !item->saved.unidentified && !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
     }
     GamePanels__UpdateHirelingState(panels);
@@ -667,6 +670,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->palette_name     = palette_name;
     result->armed            = BUTTON_NONE;
     result->choosing         = BUTTON_NONE;
+    result->slot             = NO_SLOT;
     result->identifier       = NO_ITEM;
     result->right_was_down   = true;
     result->random           = (uint32_t)time(NULL);
@@ -1033,6 +1037,7 @@ bool GamePanels_IsTrading(const GamePanels *panels) { return panels->left == LEF
 bool GamePanels_Close(GamePanels *panels) {
     if (panels->choosing != BUTTON_NONE) {
         panels->choosing = BUTTON_NONE;
+        panels->slot     = NO_SLOT;
         return true;
     }
     if (!GamePanels_IsOpen(panels)) {
@@ -1263,17 +1268,17 @@ void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->r
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
 static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
-    const HeroStats *stats = &panels->stats;
-    Fighter   result   = {.level         = panels->hero.level,
-                          .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
-                          .defense       = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4};
-    const int strength = stats->attributes[HERO_ATTRIBUTE_STRENGTH];
-    const int dexterity   = stats->attributes[HERO_ATTRIBUTE_DEXTERITY];
-    AttributeDamage added = Combat_GetAttributeDamage(strength, 100, dexterity, 0);
-    result.min_damage     = 1 + added.min; // With bare hands
-    result.max_damage     = 2 + added.max;
-    bool armed            = false;
-    bool shield           = false;
+    const HeroStats *stats     = &panels->stats;
+    Fighter          result    = {.level = panels->hero.level,
+                                  .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
+                                  .defense = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4};
+    const int        strength  = stats->attributes[HERO_ATTRIBUTE_STRENGTH];
+    const int        dexterity = stats->attributes[HERO_ATTRIBUTE_DEXTERITY];
+    AttributeDamage  added     = Combat_GetAttributeDamage(strength, 100, dexterity, 0);
+    result.min_damage          = 1 + added.min; // With bare hands
+    result.max_damage          = 2 + added.max;
+    bool armed                 = false;
+    bool shield                = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
@@ -2178,7 +2183,12 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
         break;
     case BUTTON_LEFT_SKILL:
     case BUTTON_RIGHT_SKILL:
+        if (button == BUTTON_RIGHT_SKILL && TouchManager_IsActive()) {
+            GamePanels_ChooseSlot(panels, 0);
+            break;
+        }
         panels->choosing = button;
+        panels->slot     = NO_SLOT;
         break;
     case BUTTON_CLOSE_INVENTORY:
         GamePanels__ToggleRight(panels, RIGHT_INVENTORY);
@@ -2229,6 +2239,46 @@ static bool GamePanels__FindChoice(const GamePanels *panels, int x, int y, int *
     return false;
 }
 
+// Every skill has only one key
+static void GamePanels__SetHotkey(GamePanels *panels, int key, int index) {
+    int *hotkeys = panels->skills.hotkeys;
+    for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
+        hotkeys[i] = hotkeys[i] == index ? NO_SKILL : hotkeys[i];
+    }
+    hotkeys[key]    = index;
+    panels->changed = true;
+}
+
+int GamePanels_GetSlotSkill(const GamePanels *panels, int slot) {
+    const int index = panels->skills.hotkeys[slot];
+    return index != NO_SKILL && Skills_CanSelect(&panels->skills, index, true) ? index : NO_SKILL;
+}
+
+void GamePanels_ChooseSlot(GamePanels *panels, int slot) {
+    char text[64];
+    snprintf(text, sizeof(text), "Choose the skill for button %d", slot + 1);
+    GamePanels__ShowMessage(panels, text);
+    panels->choosing = BUTTON_RIGHT_SKILL;
+    panels->slot     = slot;
+}
+
+// New skills are ready at once if there is a button for them
+static void GamePanels__FillSlots(GamePanels *panels) {
+    for (int i = 0; i < Skills_GetTotal(&panels->skills); i++) {
+        bool used = false;
+        int  slot = NO_SLOT;
+        for (int k = 0; k < HERO_HOTKEY_COUNT; k++) {
+            used |= panels->skills.hotkeys[k] == i;
+        }
+        for (int k = TOUCH_SLOTS - 1; k >= 0; k--) {
+            slot = panels->skills.hotkeys[k] == NO_SKILL ? k : slot;
+        }
+        if (!used && slot != NO_SLOT && Skills_CanSelect(&panels->skills, i, true)) {
+            GamePanels__SetHotkey(panels, slot, i);
+        }
+    }
+}
+
 static void GamePanels__ChooseSkill(GamePanels *panels, int index, bool right) {
     if (right) {
         panels->skills.right = index;
@@ -2255,11 +2305,7 @@ static void GamePanels__UpdateHotkeys(GamePanels *panels, int x, int y) {
                 GamePanels__ChooseSkill(panels, skills->hotkeys[i], true);
             }
         } else if (GamePanels__FindChoice(panels, x, y, &index, &area) && index != NO_SKILL) {
-            for (int k = 0; k < HERO_HOTKEY_COUNT; k++) {
-                skills->hotkeys[k] = skills->hotkeys[k] == index ? NO_SKILL : skills->hotkeys[k];
-            }
-            skills->hotkeys[i] = index;
-            panels->changed    = true;
+            GamePanels__SetHotkey(panels, i, index);
         }
     }
 }
@@ -2285,6 +2331,9 @@ void GamePanels_UpdateTime(GamePanels *panels, uint64_t delta) {
     panels->message_time -= SDL_min(panels->message_time, SDL_min(delta, MESSAGE_STEP));
     GamePanels__UpdateStats(panels);
     Skills_Update(&panels->skills, (int)SDL_min(delta, 1000));
+    if (TouchManager_IsActive()) {
+        GamePanels__FillSlots(panels);
+    }
     GamePanels__UpdateLife(panels, (double)delta / 1000.0);
 }
 
@@ -2341,12 +2390,24 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
 
     const enum PanelButton button = GamePanels__FindButton(panels, x, y);
     if (mouse_down && !panels->mouse_was_down && panels->choosing != BUTTON_NONE) {
-        int      index;
-        SDL_Rect area;
-        if (GamePanels__FindChoice(panels, x, y, &index, &area)) {
-            GamePanels__ChooseSkill(panels, index, panels->choosing == BUTTON_RIGHT_SKILL);
+        int       index;
+        SDL_Rect  area;
+        const int slot = panels->slot;
+        panels->slot   = NO_SLOT;
+        if (!GamePanels__FindChoice(panels, x, y, &index, &area)) {
+            const bool next  = slot != NO_SLOT && slot + 1 < TOUCH_SLOTS && button == BUTTON_RIGHT_SKILL;
+            panels->choosing = BUTTON_NONE;
+            if (next) { // Touching the same place again goes on to the next button
+                GamePanels_ChooseSlot(panels, slot + 1);
+            }
+        } else {
+            if (slot == NO_SLOT) {
+                GamePanels__ChooseSkill(panels, index, panels->choosing == BUTTON_RIGHT_SKILL);
+            } else if (index != NO_SKILL) {
+                GamePanels__SetHotkey(panels, slot, index);
+            }
+            panels->choosing = BUTTON_NONE;
         }
-        panels->choosing = BUTTON_NONE;
     } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
         if (GamePanels__IsOverPortrait(panels, x, y)) {
@@ -2453,6 +2514,61 @@ static void GamePanels__DrawSkill(GamePanels *panels, int index, int x, int y) {
     Sprite_SetColorMod(icons, 0xFF, 0xFF, 0xFF);
 }
 
+// Icons of skills in the middle of a larger button
+static void GamePanels__DrawIcon(GamePanels *panels, int index, const SDL_Rect *area) {
+    GamePanels__DrawSkill(panels, index, area->x + ((area->w - SKILL_ICON_SIZE) / 2),
+                          area->y + ((area->h - SKILL_ICON_SIZE) / 2));
+}
+
+bool GamePanels_DrawSlot(GamePanels *panels, int slot, const SDL_Rect *area) {
+    const int index = GamePanels_GetSlotSkill(panels, slot);
+    if (index == NO_SKILL) {
+        return false;
+    }
+    GamePanels__DrawIcon(panels, index, area);
+    if (Skills_IsActive(&panels->skills, index)) {
+        SDL_SetRenderDrawColor(sdl_renderer, 0xFF, 0xE0, 0x60, 0xFF);
+        Draw_Outline(area);
+    }
+    return true;
+}
+
+void GamePanels_DrawAttack(GamePanels *panels, const SDL_Rect *area) {
+    GamePanels__DrawIcon(panels, panels->skills.left, area);
+}
+
+static int GamePanels__FindHealth(const GamePanels *panels) {
+    for (int i = 0; i < BELT_COLUMNS; i++) {
+        const int     index  = Inventory_FindAt(&panels->inventory, ITEM_PLACE_BELT, i, 0);
+        const Potion *potion = index == NO_ITEM ? NULL : GamePanels__FindPotion(panels->inventory.items[index].kind);
+        if (potion != NULL && (potion->life > 0 || potion->percent > 0)) {
+            return index;
+        }
+    }
+    return NO_ITEM;
+}
+
+void GamePanels_DrinkHealth(GamePanels *panels) {
+    const int index = GamePanels__FindHealth(panels);
+    if (index == NO_ITEM) {
+        GamePanels__ShowMessage(panels, "There are no healing potions in the belt");
+    } else {
+        panels->identifier = NO_ITEM; // Items may move now
+        GamePanels__UseItem(panels, index);
+    }
+}
+
+bool GamePanels_DrawHealth(GamePanels *panels, const SDL_Rect *area) {
+    const int index = GamePanels__FindHealth(panels);
+    if (index == NO_ITEM) {
+        return false;
+    }
+    GamePanels__DrawItem(panels, panels->inventory.items[index].kind, area->x + (area->w / 2), area->y + (area->h / 2));
+    return true;
+}
+
+void GamePanels_StartAura(GamePanels *panels, int index) { GamePanels__ChooseSkill(panels, index, true); }
+
 static void GamePanels__DrawChoices(GamePanels *panels) {
     int choices[SKILL_SLOT_COUNT + 1];
     if (panels->choosing == BUTTON_NONE) {
@@ -2465,7 +2581,7 @@ static void GamePanels__DrawChoices(GamePanels *panels) {
         for (int k = 0; choices[i] != NO_SKILL && k < HERO_HOTKEY_COUNT; k++) {
             if (panels->skills.hotkeys[k] == choices[i]) {
                 char text[8];
-                snprintf(text, sizeof(text), "F%d", k + 1);
+                snprintf(text, sizeof(text), TouchManager_IsActive() ? "%d" : "F%d", k + 1);
                 Label_SetText(panels->hint_labels[0], text);
                 Label_Draw(panels->hint_labels[0], area.x + 4, area.y + 2);
             }
@@ -2607,20 +2723,20 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
 static CharacterView GamePanels__GetView(const GamePanels *panels) {
     const HeroSave *hero   = &panels->hero;
     CharacterView   result = {
-        .name       = hero->name,
-        .hero_class = hero->hero_class,
-        .level      = hero->level,
-        .experience = hero->experience,
-        .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
-        .points     = hero->attribute_points,
-        .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
-                       GamePanels__GetDamage(panels, panels->skills.right)},
-        .defense    = GamePanels_GetFighter(panels).defense,
-        .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
-        .life       = (int)ceil(panels->life),
-        .max_life   = GamePanels_GetMaxLife(panels),
-        .mana       = (int)panels->mana,
-        .max_mana   = GamePanels__GetMaxMana(panels)
+          .name       = hero->name,
+          .hero_class = hero->hero_class,
+          .level      = hero->level,
+          .experience = hero->experience,
+          .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
+          .points     = hero->attribute_points,
+          .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
+                         GamePanels__GetDamage(panels, panels->skills.right)},
+          .defense    = GamePanels_GetFighter(panels).defense,
+          .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
+          .life       = (int)ceil(panels->life),
+          .max_life   = GamePanels_GetMaxLife(panels),
+          .mana       = (int)panels->mana,
+          .max_mana   = GamePanels__GetMaxMana(panels)
     };
     memcpy(result.attributes, panels->stats.attributes, sizeof(result.attributes));
     for (int i = 0; i < 4; i++) {
@@ -2878,9 +2994,9 @@ static void GamePanels__AddRequirements(GamePanels *panels, int *count, const In
     const bool      hers                       = saved->place == ITEM_PLACE_HIRELING;
     const int       have[HERO_ATTRIBUTE_COUNT] = {
         [HERO_ATTRIBUTE_STRENGTH]  = hers ? Hirelings_GetStrength(panels->hireling_table, &panels->hero.hireling)
-                                          : panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH],
+                                                : panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH],
         [HERO_ATTRIBUTE_DEXTERITY] = hers ? Hirelings_GetDexterity(panels->hireling_table, &panels->hero.hireling)
-                                          : panels->stats.attributes[HERO_ATTRIBUTE_DEXTERITY]};
+                                                : panels->stats.attributes[HERO_ATTRIBUTE_DEXTERITY]};
     const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
     const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
     char            text[64];
@@ -3060,7 +3176,7 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     SDL_Rect               choice;
     if (panels->choosing != BUTTON_NONE) {
         if (GamePanels__FindChoice(panels, x, y, &skill, &choice)) {
-            GamePanels__DrawSkillHint(panels, &choice, skill, "F1 to F8: set the key");
+            GamePanels__DrawSkillHint(panels, &choice, skill, TouchManager_IsActive() ? "" : "F1 to F8: set the key");
         }
     } else if (button == BUTTON_LEFT_SKILL || button == BUTTON_RIGHT_SKILL) {
         GamePanels__DrawSkillHint(panels, &button_infos[button].bounds,

@@ -58,8 +58,8 @@ static const char *const raven_quest_names[RAVEN_QUEST_COUNT] = {
     [RAVEN_QUEST_KILLED] = "killed",   [RAVEN_QUEST_REWARDED] = "rewarded",
 };
 
-static const char *const hireling_kind_names[HIRELING_KIND_COUNT] = {[HIRELING_KIND_FIRE] = "fire",
-                                                                     [HIRELING_KIND_COLD] = "cold"};
+static const char *const hireling_kind_names[HIRELING_KIND_COUNT] = {
+    [HIRELING_KIND_FIRE] = "fire", [HIRELING_KIND_COLD] = "cold"};
 
 static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
     [CAIN_QUEST_UNKNOWN] = "unknown",   [CAIN_QUEST_GIVEN] = "given",   [CAIN_QUEST_SCROLL] = "scroll",

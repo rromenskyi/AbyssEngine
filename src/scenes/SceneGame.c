@@ -61,6 +61,9 @@
 #define WARP_LIMIT       10  // The way may end a bit earlier
 #define MIN_REGION       500 // Smaller places without a way out are not entered
 #define SHOT_RANGE       25
+#define AIM_RANGE        20 // In which buttons find somebody to fight
+#define AIM_AHEAD        8  // Without anybody, in front of the hero
+#define AIM_SCALE        4  // How much further than the finger the hero aims
 #define THROW_RANGE      14 // Our own choice
 #define SWING_REACH      1.5
 #define LOOT_RANGE       2
@@ -301,6 +304,13 @@ typedef struct SceneGame {
     bool         following; // The hero walks to the mouse until the button is released
     bool         mouse_was_down;
     bool         escape_was_down;
+    TouchButton  button; // The one of the fight that is used, or TOUCH_BUTTON_COUNT
+    bool         resume; // The finger that was walking before is still there
+    double       aim_x;  // Where the button fights, instead of the mouse
+    double       aim_y;
+    int          aim_foe;
+    double       face_x; // Where the hero went last
+    double       face_y;
     bool         revive_was_down; // For fingers, which have no Escape
     uint64_t     dead_time;
     bool         run_was_down;
@@ -545,8 +555,8 @@ static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
 
 static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
     const SceneGame *scene = context;
-    if (scene->panels == NULL || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu)) {
-        return TOUCH_PLACE_PANEL;
+    if (scene->panels == NULL || scene->dead || Dialog_IsOpen(scene->dialog) || GameMenu_IsOpen(scene->menu)) {
+        return TOUCH_PLACE_MENU;
     }
     if (!GamePanels_IsOver(scene->panels, x, y)) {
         return TOUCH_PLACE_WORLD;
@@ -557,6 +567,24 @@ static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
     // Things in the hand are put into the belt
     return GamePanels_FindBelt(x, y) >= 0 && !GamePanels_IsHolding(scene->panels) ? TOUCH_PLACE_BELT
                                                                                   : TOUCH_PLACE_PANEL;
+}
+
+// The pictures of the buttons for fingers
+static bool Game__DrawTouchIcon(void *context, TouchButton button, const SDL_Rect *area) {
+    const SceneGame *scene = context;
+    switch (button) {
+    case TOUCH_BUTTON_ATTACK:
+        GamePanels_DrawAttack(scene->panels, area);
+        return true;
+    case TOUCH_BUTTON_SKILL_1:
+    case TOUCH_BUTTON_SKILL_2:
+    case TOUCH_BUTTON_SKILL_3:
+        return GamePanels_DrawSlot(scene->panels, (int)button - TOUCH_BUTTON_SKILL_1, area);
+    case TOUCH_BUTTON_POTION:
+        return GamePanels_DrawHealth(scene->panels, area);
+    default:
+        return false;
+    }
 }
 
 // Tablets end programs in the background without asking them, so this must not wait for the next picture
@@ -574,6 +602,9 @@ void *Game_Create(void) {
     FAIL_IF_NULL(result);
     result->escape_was_down = true;
     result->run_was_down    = true;
+    result->button          = TOUCH_BUTTON_COUNT;
+    result->aim_foe         = NOBODY;
+    result->face_y          = 1;
     result->mouse_was_down  = true;
     result->tab_was_down    = true;
     result->hovered         = NOBODY;
@@ -635,7 +666,9 @@ void *Game_Create(void) {
     Conversation_GetCairnOrder(Game__GetSeed(), order);
     GamePanels_SetCairnOrder(result->panels, order);
     Game__PlaceQuestThings(result, AREA_ACT_1);
-    GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
+    if (!TouchManager_IsActive()) {
+        GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
+    }
 
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     if (current_network != NULL) {
@@ -651,7 +684,7 @@ void *Game_Create(void) {
     result->waypoint_sound = GameSound_Find(result->sounds, WAYPOINT_SOUND);
 
     Game__UpdateLevel(result);
-    TouchManager_SetQuery(Game__GetTouchPlace, result);
+    TouchManager_SetQuery(Game__GetTouchPlace, Game__DrawTouchIcon, result);
     SDL_AddEventWatch(Game__OnSystemEvent, result);
     TouchManager_SetOnline(current_network != NULL);
     return result;
@@ -968,6 +1001,11 @@ void Game_Render(void *scene_ref) {
 
 // Returns the position on the ground below the mouse, in subtiles
 static void Game__GetMouseSubtile(const SceneGame *scene, double *x, double *y) {
+    if (scene->button != TOUCH_BUTTON_COUNT) {
+        *x = scene->aim_x;
+        *y = scene->aim_y;
+        return;
+    }
     int mouse_x;
     int mouse_y;
     int camera_x;
@@ -1020,6 +1058,11 @@ static void Game__UpdateHovered(SceneGame *scene) {
     scene->found        = NO_LOOT;
     scene->found_portal = NO_PORTAL;
     scene->found_warp   = NO_WARP;
+    if (scene->button != TOUCH_BUTTON_COUNT) {
+        scene->foe     = scene->aim_foe;
+        scene->hovered = NOBODY;
+        return;
+    }
     if (Dialog_IsOpen(scene->dialog) || GamePanels_IsMouseOver(scene->panels)) {
         scene->hovered = NOBODY;
         return;
@@ -1102,10 +1145,10 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         choices |= 1U << DIALOG_CHOICE_RAVEN;
     }
     if (person == PERSON_KASHYA) {
-        const HeroHireling *hireling  = GamePanels_GetHireling(scene->panels);
-        const bool          known     = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
-                                        GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
-        choices                      |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
+        const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
+        const bool          known    = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
+                           GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
+        choices |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
         if (hireling->name != 0 && hireling->dead) {
             char text[64];
             snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
@@ -1504,7 +1547,7 @@ static int Game__DropTreasure(SceneGame *scene, enum AreaId area, const char *na
         }
         const int      quantity = strcmp(kind->code, GOLD_CODE) == 0
                                       ? Treasure_RollGold(level, drops[i].multiplier, &scene->random) *
-                                            (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
+                                       (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
                                       : kind->stack_size;
         const HeroItem item     = Game__MakeItem(scene, kind, quantity, level);
         Game__DropIn(scene, area, kind, &item, x, y);
@@ -2083,6 +2126,121 @@ static void Game__UpdateRightMouse(SceneGame *scene) {
     }
 }
 
+// Buttons do not point at anything. They fight the closest monster, or go where the finger was pulled to.
+static void Game__AimButton(SceneGame *scene) {
+    const Skills *skills = GamePanels_GetSkills(scene->panels);
+    const Circle  sight  = {scene->walker.x, scene->walker.y, AIM_RANGE};
+    int           pull_x;
+    int           pull_y;
+    scene->aim_foe = NOBODY;
+    if (TouchManager_GetPull(scene->button, &pull_x, &pull_y)) {
+        double world_x;
+        double world_y;
+        LevelMap_SubtileToWorld(scene->walker.x, scene->walker.y, &world_x, &world_y);
+        LevelMap_WorldToSubtile((int)world_x + (pull_x * AIM_SCALE), (int)world_y + (pull_y * AIM_SCALE), &scene->aim_x,
+                                &scene->aim_y);
+        return;
+    }
+    const SkillKind kind = scene->skill == NO_SKILL ? SKILL_KIND_STRIKE : skills->infos[scene->skill].kind;
+    const int       corpse =
+        kind == SKILL_KIND_CORPSE || kind == SKILL_KIND_SUMMON ? Monsters_FindCorpse(scene->monsters, sight) : NOBODY;
+    if (corpse != NOBODY) {
+        Monsters_GetPosition(scene->monsters, corpse, &scene->aim_x, &scene->aim_y);
+        return;
+    }
+    scene->aim_foe = Monsters_FindNear(scene->monsters, sight.x, sight.y, sight.radius);
+    if (scene->aim_foe != NOBODY) {
+        Monsters_GetPosition(scene->monsters, scene->aim_foe, &scene->aim_x, &scene->aim_y);
+    } else {
+        scene->aim_x = scene->walker.x + (scene->face_x * AIM_AHEAD);
+        scene->aim_y = scene->walker.y + (scene->face_y * AIM_AHEAD);
+    }
+}
+
+static void Game__StartButton(SceneGame *scene, TouchButton button) {
+    int skill = GamePanels_GetChosenSkill(scene->panels, false);
+    if (button != TOUCH_BUTTON_ATTACK) {
+        const int slot = (int)button - TOUCH_BUTTON_SKILL_1;
+        skill          = GamePanels_GetSlotSkill(scene->panels, slot);
+        if (skill == NO_SKILL) {
+            GamePanels_ChooseSlot(scene->panels, slot);
+            return;
+        }
+        if (GamePanels_GetSkills(scene->panels)->infos[skill].kind == SKILL_KIND_AURA) {
+            GamePanels_StartAura(scene->panels, skill);
+            return;
+        }
+    }
+    scene->resume |= scene->following;
+    scene->button  = button;
+    scene->skill   = skill;
+    Walker_Stop(&scene->walker);
+    Game__ForgetGoals(scene);
+    Game__AimButton(scene);
+    scene->foe         = scene->aim_foe;
+    scene->following   = false;
+    scene->standing    = false;
+    scene->target      = (PathPoint){-1, -1};
+    scene->victim_cell = (PathPoint){-1, -1};
+    scene->casting     = true;
+    scene->victim      = button == TOUCH_BUTTON_ATTACK || Game__IsBlow(scene) ? scene->aim_foe : NOBODY;
+    scene->swing       = scene->victim == NOBODY;
+}
+
+// Returns whether a button fights now. The mouse has to wait then.
+static bool Game__UpdateButtons(SceneGame *scene) {
+    if (!TouchManager_IsActive()) {
+        return false;
+    }
+    if (TouchManager_TakePress(TOUCH_BUTTON_POTION)) {
+        GamePanels_DrinkHealth(scene->panels);
+    }
+    bool started = false;
+    for (TouchButton i = TOUCH_BUTTON_ATTACK; i <= TOUCH_BUTTON_SKILL_3; i++) {
+        if (TouchManager_TakePress(i) && !Dialog_IsOpen(scene->dialog) && !scene->dashing) {
+            Game__StartButton(scene, i);
+            started = scene->button == i;
+        }
+    }
+    if (scene->button == TOUCH_BUTTON_COUNT) {
+        return false;
+    }
+    bool down;
+    bool right;
+    InputManager_GetMouseButtons(&down, NULL, &right);
+    scene->mouse_was_down  = down;
+    scene->right_was_down  = right;
+    scene->resume         &= down;
+    if (started) {
+        return true;
+    }
+    if (TouchManager_IsHeld(scene->button)) {
+        if (!scene->busy) {
+            Game__AimButton(scene);
+            const bool blow = scene->button == TOUCH_BUTTON_ATTACK || Game__IsBlow(scene);
+            if (blow && scene->victim == NOBODY && !scene->swing) {
+                scene->victim      = scene->aim_foe;
+                scene->victim_cell = (PathPoint){-1, -1};
+            }
+            // Without anybody to fight one blow is enough, arrows are not free
+            int x;
+            int y;
+            scene->casting = !blow || scene->victim != NOBODY || TouchManager_GetPull(scene->button, &x, &y);
+        }
+    } else {
+        scene->casting = false;
+        // A short touch still finishes what it has started. Those who go on walking do not turn around for it.
+        if (!scene->busy && !scene->swing && !scene->dashing &&
+            (scene->victim == NOBODY || scene->resume || scene->walker.path == NULL)) {
+            scene->button     = TOUCH_BUTTON_COUNT;
+            scene->victim     = NOBODY;
+            scene->following |= scene->resume;
+            scene->resume     = false;
+        }
+    }
+    return scene->button != TOUCH_BUTTON_COUNT;
+}
+
 static void Game__PlayHero(SceneGame *scene, CharacterMode mode) {
     Walker_Stop(&scene->walker);
     scene->target      = (PathPoint){-1, -1};
@@ -2560,8 +2718,8 @@ static void Game__UpdateFight(SceneGame *scene) {
     const bool throws = scene->skill == NO_SKILL && shot == SHOT_THROW;
     const bool close  = throws && distance <= HIT_RANGE && !GamePanels_GetThrow(scene->panels, &thrown)->grenade;
     const bool shoot  = !close && distance <= (throws ? THROW_RANGE : SHOT_RANGE) &&
-                        scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
-                        !Game__IsBlow(scene);
+                       scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
+                       !Game__IsBlow(scene);
     if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
         Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {
@@ -2580,6 +2738,8 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
     if (GamePanels_IsDead(scene->panels)) {
         scene->dead            = true;
         scene->dead_time       = 0;
+        scene->button          = TOUCH_BUTTON_COUNT;
+        scene->resume          = false;
         scene->revive_was_down = true;
         scene->dashing         = false;
         GamePanels_EndShape(scene->panels);
@@ -2800,7 +2960,7 @@ static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
     }
     const Portal *old   = &scene->portals[player];
     const bool    moved = !portal.open || portal.areas[PORTAL_OUTSIDE] != old->areas[PORTAL_OUTSIDE] ||
-                          memcmp(portal.cells, old->cells, sizeof(portal.cells)) != 0;
+                       memcmp(portal.cells, old->cells, sizeof(portal.cells)) != 0;
     if (moved && scene->wanted_portal != NO_PORTAL && scene->wanted_portal / PORTAL_END_COUNT == player) {
         scene->wanted_portal = NO_PORTAL; // It does not lead there any more
     }
@@ -3376,8 +3536,10 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 
     // A click that closes a panel is not meant for the map behind it, so look at the map first
     if (!scene->dead && controlled) {
-        Game__UpdateMouse(scene);
-        Game__UpdateRightMouse(scene);
+        if (!Game__UpdateButtons(scene)) {
+            Game__UpdateMouse(scene);
+            Game__UpdateRightMouse(scene);
+        }
     }
     if (controlled) {
         GamePanels_Update(scene->panels, delta);
@@ -3397,6 +3559,11 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         const double speed = (running ? RUN_SPEED : WALK_SPEED) * (100 + bonuses.walk_speed) / 100.0;
         Walker_Move(&scene->walker, speed * (double)step / 1000.0, &move_x, &move_y);
         Character_LookAt(scene->hero, move_x, move_y);
+        const double way = hypot(move_x, move_y);
+        if (way > 0) {
+            scene->face_x = move_x / way;
+            scene->face_y = move_y / way;
+        }
     }
     if (!scene->dead) {
         Game__UpdateLevel(scene);
@@ -3469,7 +3636,7 @@ void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
     SDL_RemoveEventWatch(Game__OnSystemEvent, scene);
-    TouchManager_SetQuery(NULL, NULL);
+    TouchManager_SetQuery(NULL, NULL, NULL);
     if (current_network != NULL && scene->entered != NO_AREA) {
         Session *session = Network_GetSession(current_network);
         Game__UpdateEvents(scene, session);

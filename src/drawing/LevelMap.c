@@ -492,11 +492,11 @@ static void LevelMap__PlaceOpenGround(LevelMap *map, const TileSource *source, c
         for (int x = 0; x < piece->width; x++) {
             const int      index  = ((top + y) * map->width) + left + x;
             const uint32_t random = LevelMap__Hash(seed + (uint32_t)index + 1);
-            const int  road = Wilderness_GetRoadTile(Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y),
-                                                     Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y),
-                                                     Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y + 1),
-                                                     Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y + 1));
-            const bool stone = road == 0 && random % 40 == 0;
+            const int      road   = Wilderness_GetRoadTile(Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y),
+                                                           Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y),
+                                                           Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y + 1),
+                                                           Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y + 1));
+            const bool     stone  = road == 0 && random % 40 == 0;
             if (!stone || LevelMap__SetFloor(map, source, index, 12, 8 + (int)(random / 40 % 13), random) == NULL) {
                 map->missing += LevelMap__SetFloor(map, source, index, 0, road, random) == NULL;
             }

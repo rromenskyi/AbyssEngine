@@ -62,7 +62,7 @@ static const HeroInfo hero_infos[HERO_COUNT] = {
                                 "so", {"She has mastered the elemental magicks:", "fire, lightning, and ice."},
                                 626, 352,
                                 {580, 240, 65, 160}},
-    [HERO_CLASS_DRUID] = {"druid",
+    [HERO_CLASS_DRUID]       = {"druid",
                                 "dz", {"Commanding the forces of nature, he summons", "wild beasts and raging storms to his side."},
                                 720, 370,
                                 {680, 220, 70, 195}},
@@ -283,9 +283,9 @@ void SelectHero_Update(void *scene_ref, uint64_t delta) {
     Button_SetEnabled(scene->ok_button, can_start);
 
     // Alt+Enter toggles fullscreen
-    const bool enter_hit  = SelectHero__KeyHit(SDL_SCANCODE_RETURN, &scene->enter_was_down) &&
-                            !InputManager_IsKeyPressed(SDL_SCANCODE_LALT) &&
-                            !InputManager_IsKeyPressed(SDL_SCANCODE_RALT);
+    const bool enter_hit = SelectHero__KeyHit(SDL_SCANCODE_RETURN, &scene->enter_was_down) &&
+                           !InputManager_IsKeyPressed(SDL_SCANCODE_LALT) &&
+                           !InputManager_IsKeyPressed(SDL_SCANCODE_RALT);
     const bool escape_hit = SelectHero__KeyHit(SDL_SCANCODE_ESCAPE, &scene->escape_was_down);
 
     if (Button_Update(scene->ok_button) || (enter_hit && can_start)) {

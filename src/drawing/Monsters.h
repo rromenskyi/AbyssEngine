@@ -127,6 +127,7 @@ void   Monsters_Touch(Monsters *monsters, Circle circle, Curse aura, int percent
 double Monsters_TakeHealing(Monsters *monsters); // What Life Tap gave since the last time
 
 // Uses up the closest dead monster in the circle. Returns NOBODY if there is none.
+int Monsters_FindCorpse(const Monsters *monsters, Circle circle); // The same without taking it
 int Monsters_TakeCorpse(Monsters *monsters, Circle circle);
 int Monsters_GetMaxLife(const Monsters *monsters, int index);
 

@@ -9,19 +9,26 @@
 
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
-#define BUTTON_X      738
-#define BUTTON_Y      200
-#define BUTTON_WIDTH  56
-#define BUTTON_HEIGHT 44
-#define BUTTON_PITCH  52
 #define SCROLL_STEP   40 // How far a finger moves a list by one row
+
+// The right thumb fights, the left one has the rest. All of them are above the globes.
+static const SDL_Rect button_areas[TOUCH_BUTTON_COUNT] = {
+    [TOUCH_BUTTON_ATTACK] = {704, 404, 88, 88},
+      [TOUCH_BUTTON_SKILL_1] = {636, 436, 60, 60},
+    [TOUCH_BUTTON_SKILL_2] = {644, 368, 60, 60},
+      [TOUCH_BUTTON_SKILL_3] = {712, 336, 60, 60},
+    [TOUCH_BUTTON_POTION] = {732, 262, 60, 60},
+      [TOUCH_BUTTON_NAMES] = {8,   444, 60, 48},
+    [TOUCH_BUTTON_TALK] = {8,   388, 60, 48},
+      [TOUCH_BUTTON_CHAT] = {8,   332, 60, 48},
+};
 
 typedef struct TouchManager {
     Touch          *touch;
     TouchPlaceQuery query;
+    TouchIconDrawer draw_icon;
     void           *context;
     bool            online;
-    bool            chat;
     int             drink; // The place in the belt that another finger has touched, or -1
     int64_t         scroller;
     int             scroll_y;
@@ -32,7 +39,7 @@ typedef struct TouchManager {
 static TouchManager *touch_manager = NULL;
 
 void TouchManager_InitializeSingleton(void) {
-    static const char *const names[TOUCH_BUTTON_COUNT] = {"Skill", "Stand", "Names", "Talk", "Chat"};
+    static const char *const names[TOUCH_BUTTON_COUNT] = {"Attack", "1", "2", "3", "Drink", "Names", "Talk", "Chat"};
     touch_manager                                      = calloc(1, sizeof(TouchManager));
     FAIL_IF_NULL(touch_manager);
     touch_manager->touch = Touch_Create();
@@ -64,10 +71,11 @@ void TouchManager_SetOnline(bool online) {
     }
 }
 
-void TouchManager_SetQuery(TouchPlaceQuery query, void *context) {
+void TouchManager_SetQuery(TouchPlaceQuery query, TouchIconDrawer draw_icon, void *context) {
     if (touch_manager != NULL) {
-        touch_manager->query   = query;
-        touch_manager->context = context;
+        touch_manager->query     = query;
+        touch_manager->draw_icon = draw_icon;
+        touch_manager->context   = context;
         Touch_Reset(touch_manager->touch);
     }
 }
@@ -76,13 +84,9 @@ static TouchPlace TouchManager__GetPlace(int x, int y) {
     return touch_manager->query == NULL ? TOUCH_PLACE_MENU : touch_manager->query(touch_manager->context, x, y);
 }
 
-static SDL_Rect TouchManager__GetArea(TouchButton button) {
-    return (SDL_Rect){BUTTON_X, BUTTON_Y + ((int)button * BUTTON_PITCH), BUTTON_WIDTH, BUTTON_HEIGHT};
-}
-
 // They make room for panels
 static bool TouchManager__IsVisible(TouchButton button) {
-    const SDL_Rect area = TouchManager__GetArea(button);
+    const SDL_Rect area = button_areas[button];
     return (button < TOUCH_BUTTON_TALK || touch_manager->online) &&
            TouchManager__GetPlace(area.x + (area.w / 2), area.y + (area.h / 2)) == TOUCH_PLACE_WORLD;
 }
@@ -90,9 +94,8 @@ static bool TouchManager__IsVisible(TouchButton button) {
 static void TouchManager__Press(int64_t finger, int x, int y) {
     const SDL_Point point = {x, y};
     for (int i = 0; i < TOUCH_BUTTON_COUNT; i++) {
-        const SDL_Rect area = TouchManager__GetArea((TouchButton)i);
-        if (SDL_PointInRect(&point, &area) && TouchManager__IsVisible((TouchButton)i)) {
-            Touch_PressButton(touch_manager->touch, finger, (TouchButton)i);
+        if (SDL_PointInRect(&point, &button_areas[i]) && TouchManager__IsVisible((TouchButton)i)) {
+            Touch_PressButton(touch_manager->touch, finger, x, y, (TouchButton)i);
             return;
         }
     }
@@ -202,17 +205,25 @@ void TouchManager_Update(uint64_t delta) {
             break; // The scene has to see it before the next one
         }
     }
-    TouchManager__SendKey(SDL_SCANCODE_LSHIFT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_STAND));
     TouchManager__SendKey(SDL_SCANCODE_LALT, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_NAMES));
     TouchManager__SendKey(SDL_SCANCODE_V, Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_TALK));
     for (int i = 0; i < BELT_COLUMNS; i++) {
         TouchManager__SendKey((SDL_Scancode)(SDL_SCANCODE_1 + i), touch_manager->drink == i);
     }
     touch_manager->drink = -1;
-    if (touch_manager->chat != Touch_IsOn(touch_manager->touch, TOUCH_BUTTON_CHAT)) { // Keyboards also have this key
-        touch_manager->chat = !touch_manager->chat;
-        TouchManager__SendKey(SDL_SCANCODE_RETURN, touch_manager->chat);
-    }
+    TouchManager__SendKey(SDL_SCANCODE_RETURN, Touch_TakePress(touch_manager->touch, TOUCH_BUTTON_CHAT));
+}
+
+bool TouchManager_IsHeld(TouchButton button) {
+    return touch_manager != NULL && Touch_IsOn(touch_manager->touch, button);
+}
+
+bool TouchManager_TakePress(TouchButton button) {
+    return touch_manager != NULL && Touch_TakePress(touch_manager->touch, button);
+}
+
+bool TouchManager_GetPull(TouchButton button, int *x, int *y) {
+    return touch_manager != NULL && Touch_GetPull(touch_manager->touch, button, x, y);
 }
 
 void TouchManager_Draw(void) {
@@ -224,13 +235,15 @@ void TouchManager_Draw(void) {
         if (!TouchManager__IsVisible((TouchButton)i)) {
             continue;
         }
-        const SDL_Rect area = TouchManager__GetArea((TouchButton)i);
+        const SDL_Rect area = button_areas[i];
         const bool     on   = Touch_IsOn(touch_manager->touch, (TouchButton)i);
         SDL_SetRenderDrawColor(sdl_renderer, on ? 0x90 : 0x10, on ? 0x20 : 0x10, 0x10, on ? 0xD0 : 0x90);
         Draw_Fill(&area);
         SDL_SetRenderDrawColor(sdl_renderer, 0xC7, 0xB3, 0x77, 0xC0);
         Draw_Outline(&area);
-        Label_Draw(touch_manager->labels[i], area.x + (area.w / 2), area.y + (area.h / 2));
+        if (!touch_manager->draw_icon(touch_manager->context, (TouchButton)i, &area)) {
+            Label_Draw(touch_manager->labels[i], area.x + (area.w / 2), area.y + (area.h / 2));
+        }
     }
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }

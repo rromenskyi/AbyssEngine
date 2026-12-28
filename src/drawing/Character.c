@@ -422,7 +422,7 @@ static const Frame *Character__GetFrames(Character *character) {
         const uint32_t available  = DCC_GetDirectionCount(data->data, data->size);
         const bool     fewer      = direction >= available && available > 0 && count % available == 0;
         const uint32_t image_turn = fewer ? turn / (count / available) : turn;
-        images[part] = DCC_DecodeDirection(data->data, data->size,
+        images[part]              = DCC_DecodeDirection(data->data, data->size,
                                            fewer ? Character__GetImageDirection(image_turn, available) : direction);
         if (images[part] == NULL) {
             LOG_ERROR("Invalid animation of body part '%s'", part_tokens[part]);

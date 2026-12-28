@@ -602,7 +602,7 @@ int Monsters_AddBloodRaven(Monsters *monsters, PathPoint home) {
     const int      row    = DataTable_FindRowByText(table, "Class", RAVEN_CLASS);
     MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
     const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
-                            Monsters__ReadKind(kind, table, row, monsters->palette_name);
+                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
     DataTable_Destroy(&table);
     if (!loaded) {
         LOG_ERROR("Blood Raven cannot be created");
@@ -1599,7 +1599,7 @@ static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGri
     if (ally->think_time == 0) {
         ally->think_time     = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
         const PathGrid cover = LevelMap_GetCover(monsters->map);
-        const bool stays = target != NULL && summon->archer &&
+        const bool     stays = target != NULL && summon->archer &&
                            Walker_IsWayFree(&ally->walker, &cover,
                                             (PathPoint){(int)floor(target->walker.x), (int)floor(target->walker.y)});
         if (stays) {
@@ -2413,7 +2413,7 @@ double Monsters_TakeHealing(Monsters *monsters) {
     return result;
 }
 
-int Monsters_TakeCorpse(Monsters *monsters, Circle circle) {
+int Monsters_FindCorpse(const Monsters *monsters, Circle circle) {
     int result = NOBODY;
     for (int i = 0; i < (int)monsters->count; i++) {
         const Monster *monster  = &monsters->monsters[i];
@@ -2423,6 +2423,11 @@ int Monsters_TakeCorpse(Monsters *monsters, Circle circle) {
             circle.radius = distance;
         }
     }
+    return result;
+}
+
+int Monsters_TakeCorpse(Monsters *monsters, Circle circle) {
+    const int result = Monsters_FindCorpse(monsters, circle);
     if (result != NOBODY) {
         monsters->monsters[result].used = true;
         if (monsters->remote) {

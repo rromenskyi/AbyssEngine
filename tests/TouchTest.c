@@ -40,29 +40,43 @@ int main(void) {
     expect(touch, TOUCH_ACTION_MOVE, 200, 150);
     expect_nothing(touch);
 
-    // Another finger switches to the skill, which is for the next touch
-    Touch_PressButton(touch, 6, TOUCH_BUTTON_SKILL);
-    Touch_Release(touch, 6, 0, 0);
-    assert(Touch_IsOn(touch, TOUCH_BUTTON_SKILL));
+    // Another finger uses a skill at the same time, and aims by moving away from the button
+    int x;
+    int y;
+    Touch_PressButton(touch, 6, 700, 400, TOUCH_BUTTON_SKILL_1);
+    assert(Touch_IsOn(touch, TOUCH_BUTTON_SKILL_1) && !Touch_GetPull(touch, TOUCH_BUTTON_SKILL_1, &x, &y));
+    assert(Touch_TakePress(touch, TOUCH_BUTTON_SKILL_1) && !Touch_TakePress(touch, TOUCH_BUTTON_SKILL_1));
+    Touch_Move(touch, 6, 710, 405);
+    assert(!Touch_GetPull(touch, TOUCH_BUTTON_SKILL_1, &x, &y));
+    Touch_Move(touch, 6, 650, 370);
+    assert(Touch_GetPull(touch, TOUCH_BUTTON_SKILL_1, &x, &y) && x == -50 && y == -30);
+    assert(!Touch_GetPull(touch, TOUCH_BUTTON_ATTACK, &x, &y));
+    Touch_Release(touch, 6, 650, 370);
+    assert(!Touch_IsOn(touch, TOUCH_BUTTON_SKILL_1));
+    expect_nothing(touch); // All of this has nothing to do with the mouse
     Touch_Release(touch, 5, 200, 150);
     expect(touch, TOUCH_ACTION_MOVE, 200, 150);
     expect(touch, TOUCH_ACTION_LEFT_UP, 200, 150);
-    Touch_Press(touch, 5, 10, 20, TOUCH_PLACE_WORLD);
-    Touch_Release(touch, 5, 10, 20);
-    expect(touch, TOUCH_ACTION_MOVE, 10, 20);
-    expect(touch, TOUCH_ACTION_RIGHT_DOWN, 10, 20);
-    expect(touch, TOUCH_ACTION_MOVE, 10, 20);
-    expect(touch, TOUCH_ACTION_RIGHT_UP, 10, 20);
-    Touch_PressButton(touch, 6, TOUCH_BUTTON_SKILL);
-    Touch_Release(touch, 6, 0, 0);
-    assert(!Touch_IsOn(touch, TOUCH_BUTTON_SKILL));
 
-    // A button that is held for a while is off afterwards
-    Touch_PressButton(touch, 7, TOUCH_BUTTON_STAND);
-    Touch_Update(touch, 1000);
-    assert(Touch_IsOn(touch, TOUCH_BUTTON_STAND));
+    // Short touches are never lost, but an interruption takes them back
+    Touch_PressButton(touch, 6, 0, 0, TOUCH_BUTTON_ATTACK);
+    Touch_Release(touch, 6, 0, 0);
+    assert(!Touch_IsOn(touch, TOUCH_BUTTON_ATTACK) && Touch_TakePress(touch, TOUCH_BUTTON_ATTACK));
+    Touch_PressButton(touch, 6, 0, 0, TOUCH_BUTTON_ATTACK);
+    Touch_Reset(touch);
+    assert(!Touch_TakePress(touch, TOUCH_BUTTON_ATTACK));
+
+    // The names stay after a short touch until the next one, but not after a long one
+    Touch_PressButton(touch, 7, 0, 0, TOUCH_BUTTON_NAMES);
     Touch_Release(touch, 7, 0, 0);
-    assert(!Touch_IsOn(touch, TOUCH_BUTTON_STAND));
+    assert(Touch_IsOn(touch, TOUCH_BUTTON_NAMES));
+    Touch_PressButton(touch, 7, 0, 0, TOUCH_BUTTON_NAMES);
+    Touch_Release(touch, 7, 0, 0);
+    assert(!Touch_IsOn(touch, TOUCH_BUTTON_NAMES));
+    Touch_PressButton(touch, 7, 0, 0, TOUCH_BUTTON_NAMES);
+    Touch_Update(touch, 1000);
+    Touch_Release(touch, 7, 0, 0);
+    assert(!Touch_IsOn(touch, TOUCH_BUTTON_NAMES));
 
     // Panels: click, use, carry
     Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);

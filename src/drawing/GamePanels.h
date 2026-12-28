@@ -28,6 +28,15 @@ bool GamePanels_IsOver(const GamePanels *panels, int x, int y);     // The same 
 int  GamePanels_FindBelt(int x, int y);                             // The column of the belt, or -1
 bool GamePanels_IsOverWare(const GamePanels *panels, int x, int y); // A click would buy it
 bool GamePanels_IsHolding(const GamePanels *panels);
+
+// The buttons for fingers. Each has the skill of a function key.
+int  GamePanels_GetSlotSkill(const GamePanels *panels, int slot); // The index, or NO_SKILL if it is free
+void GamePanels_ChooseSlot(GamePanels *panels, int slot);         // Lets the player choose its skill
+void GamePanels_StartAura(GamePanels *panels, int index);
+void GamePanels_DrinkHealth(GamePanels *panels); // The first potion in the belt that helps
+bool GamePanels_DrawSlot(GamePanels *panels, int slot, const SDL_Rect *area);
+bool GamePanels_DrawHealth(GamePanels *panels, const SDL_Rect *area); // Returns false if there is no potion
+void GamePanels_DrawAttack(GamePanels *panels, const SDL_Rect *area);
 void GamePanels_OpenStash(GamePanels *panels);
 void GamePanels_OpenShop(GamePanels *panels, Trader trader);
 void GamePanels_OpenGamble(GamePanels *panels, Trader trader); // Other wares every time
