@@ -2,6 +2,7 @@
 #define ABYSS_SESSION_H
 
 #include "HeroLook.h"
+#include "ItemRecord.h"
 #include "MonsterRecord.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -51,6 +52,7 @@ typedef struct SessionPose {
 
 typedef struct SessionPlayer {
     bool        present;
+    uint32_t    visit; // Another one for everybody who gets this number after somebody else
     SessionHero hero;
     bool        placed; // Has a pose
     SessionPose pose;
@@ -102,6 +104,14 @@ typedef enum SessionEventType {
     SESSION_EVENT_ALLIES,   // To the area: all who fight for the sender
     SESSION_EVENT_WOUND,    // To a player: what a monster did to one of those
     SESSION_EVENT_PORTAL,   // To everybody: the town portal of the sender
+    SESSION_EVENT_PROGRESS, // To everybody: what was achieved in a quest
+    SESSION_EVENT_DROP,     // To the host: item records without an id, something falls to the ground in the area
+    SESSION_EVENT_ITEMS,    // To the area, from the host: u8 1 if they lie there for a while, then item records
+    SESSION_EVENT_TAKE,     // To the host: u32 id, somebody wants the item
+    SESSION_EVENT_GIVEN,    // To that player, from the host: the item record
+    SESSION_EVENT_GONE,     // To the area, from the host: u32 id, somebody else has it
+    SESSION_EVENT_OPEN,     // To the host: u16 index of a chest, somebody wants to open it
+    SESSION_EVENT_OPENED,   // To the area, from the host: u8 1 if it is old, u8 number of the player, u16 index
     SESSION_EVENT_COUNT
 } SessionEventType;
 

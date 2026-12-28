@@ -15,6 +15,14 @@ void  Loot_Destroy(Loot **loot);
 
 // Lets something fall to a free place around a position, given in subtiles. The quantity of gold is its amount.
 void Loot_Drop(Loot *loot, const ItemKind *kind, const HeroItem *item, double x, double y);
+// For several players. The host gives an id to everything. Whoever drops something chooses the place, which stays free
+// for a moment until the host has answered.
+PathPoint Loot_ReservePlace(Loot *loot, double x, double y);
+void      Loot_Add(Loot *loot, const ItemKind *kind, const HeroItem *item, PathPoint cell, uint32_t id, bool old);
+void      Loot_Clear(Loot *loot);
+int       Loot_FindId(const Loot *loot, uint32_t id); // Returns an index or NO_LOOT
+uint32_t  Loot_GetId(const Loot *loot, int index);
+
 void Loot_SetQuantity(Loot *loot, int index, int quantity);
 void Loot_Remove(Loot *loot, int index);
 void Loot_Update(Loot *loot, uint64_t delta);

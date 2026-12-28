@@ -9,11 +9,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FRAME_TIME  40                // Milliseconds
-#define LAND_TIME   (12 * FRAME_TIME) // Most images reach the ground at this frame, the others at most four away
-#define DROP_RADIUS 6                 // Subtiles
-#define GOLD_FRAMES 17                // Of each size of a pile, the image has several
-#define MIN_TARGET  14                // Half the size of the area that can be clicked, small items are hard to hit
+#define FRAME_TIME       40                // Milliseconds
+#define LAND_TIME        (12 * FRAME_TIME) // Most images reach the ground at this frame, the others at most four away
+#define DROP_RADIUS      6                 // Subtiles
+#define GOLD_FRAMES      17                // Of each size of a pile, the image has several
+#define MAX_RESERVATIONS 32
+#define RESERVE_TIME     3000
+#define OLD_AGE          60000 // Fell down long ago
+#define MIN_TARGET       14    // Half the size of the area that can be clicked, small items are hard to hit
 
 #define FALLING_SOUND 0
 #define SOUND_COUNT   43
@@ -74,7 +77,14 @@ typedef struct GroundItem {
     HeroItem        item; // Its quantity and magic
     PathPoint       cell;
     uint32_t        age; // Milliseconds since it was dropped
+    uint32_t        id;  // Zero if nobody else knows about it
 } GroundItem;
+
+// Something will be there soon
+typedef struct Reservation {
+    PathPoint cell;
+    uint32_t  time; // Milliseconds until it is forgotten
+} Reservation;
 
 struct Loot {
     const LevelMap *map;
@@ -85,6 +95,8 @@ struct Loot {
     GroundImage    *images;
     size_t          image_count;
     GameSound       sounds[SOUND_COUNT];
+    Reservation     reservations[MAX_RESERVATIONS];
+    int             next_reservation;
 };
 
 static void Loot__LoadSounds(Loot *loot) {
@@ -157,6 +169,12 @@ static bool Loot__IsTaken(const Loot *loot, PathPoint cell) {
             return true;
         }
     }
+    for (int i = 0; i < MAX_RESERVATIONS; i++) {
+        const Reservation *reservation = &loot->reservations[i];
+        if (reservation->time > 0 && abs(reservation->cell.x - cell.x) < 2 && abs(reservation->cell.y - cell.y) < 2) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -180,21 +198,54 @@ static PathPoint Loot__FindPlace(const Loot *loot, PathPoint center) {
     return result;
 }
 
-void Loot_Drop(Loot *loot, const ItemKind *kind, const HeroItem *dropped, double x, double y) {
+void Loot_Add(Loot *loot, const ItemKind *kind, const HeroItem *dropped, PathPoint cell, uint32_t id, bool old) {
     if (loot->count == loot->capacity) {
         loot->capacity    = loot->capacity == 0 ? 32 : loot->capacity * 2;
         GroundItem *items = realloc(loot->items, loot->capacity * sizeof(GroundItem));
         FAIL_IF_NULL(items);
         loot->items = items;
     }
-    const PathPoint  center    = {(int)floor(x), (int)floor(y)};
     const GroundItem item      = {.kind   = kind,
                                   .sprite = Loot__GetImage(loot, kind->ground_image),
                                   .item   = *dropped,
-                                  .cell   = Loot__FindPlace(loot, center)};
+                                  .cell   = cell,
+                                  .age    = old ? OLD_AGE : 0,
+                                  .id     = id};
     loot->items[loot->count++] = item;
-    Loot__PlaySound(loot, FALLING_SOUND);
+    for (int i = 0; i < MAX_RESERVATIONS; i++) {
+        Reservation *reservation = &loot->reservations[i];
+        if (reservation->cell.x == cell.x && reservation->cell.y == cell.y) {
+            reservation->time = 0;
+        }
+    }
+    if (!old) {
+        Loot__PlaySound(loot, FALLING_SOUND);
+    }
 }
+
+void Loot_Drop(Loot *loot, const ItemKind *kind, const HeroItem *item, double x, double y) {
+    Loot_Add(loot, kind, item, Loot__FindPlace(loot, (PathPoint){(int)floor(x), (int)floor(y)}), 0, false);
+}
+
+PathPoint Loot_ReservePlace(Loot *loot, double x, double y) {
+    const PathPoint cell                       = Loot__FindPlace(loot, (PathPoint){(int)floor(x), (int)floor(y)});
+    loot->reservations[loot->next_reservation] = (Reservation){cell, RESERVE_TIME};
+    loot->next_reservation                     = (loot->next_reservation + 1) % MAX_RESERVATIONS;
+    return cell;
+}
+
+void Loot_Clear(Loot *loot) { loot->count = 0; }
+
+int Loot_FindId(const Loot *loot, uint32_t id) {
+    for (size_t i = 0; i < loot->count; i++) {
+        if (loot->items[i].id == id) {
+            return (int)i;
+        }
+    }
+    return NO_LOOT;
+}
+
+uint32_t Loot_GetId(const Loot *loot, int index) { return loot->items[index].id; }
 
 void Loot_SetQuantity(Loot *loot, int index, int quantity) { loot->items[index].item.quantity = quantity; }
 
@@ -219,11 +270,14 @@ static uint32_t Loot__GetFrame(const GroundItem *item) {
 }
 
 void Loot_Update(Loot *loot, uint64_t delta) {
+    for (int i = 0; i < MAX_RESERVATIONS; i++) {
+        loot->reservations[i].time -= SDL_min(loot->reservations[i].time, (uint32_t)delta);
+    }
     for (size_t i = 0; i < loot->count; i++) {
         GroundItem *item    = &loot->items[i];
         const bool  falling = item->age < LAND_TIME;
         // Stop counting long after the end of the animation
-        item->age = SDL_min(item->age + (uint32_t)delta, 60000U);
+        item->age = SDL_min(item->age + (uint32_t)delta, (uint32_t)OLD_AGE);
         if (falling && item->age >= LAND_TIME && item->kind->sound != FALLING_SOUND) {
             Loot__PlaySound(loot, item->kind->sound);
         }

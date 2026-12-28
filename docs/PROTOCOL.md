@@ -17,7 +17,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | Version | Change |
 |---------|--------|
 | 1       | Players see each other: heroes, places, animations, life. Monsters, loot and quests are not shared yet |
-| 2       | Shared monsters, allies and portals: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
+| 2       | Shared monsters, allies, portals, items, chests and quests: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
 
 ## Roles
 
@@ -39,7 +39,7 @@ All others there show what the owner tells, and send the owner what their hero a
   monsters there (CATCH_UP), then OWNER. Until OWNER arrives, nobody is known to control the area.
 - The owner sends the records of all monsters that have changed 10 times per second, and all of them after taking over.
 - The one who attacks rolls the dice and sends the certain damage. Only the owner decides that a monster is dead.
-- Everybody within 60 subtiles of a monster that dies gets its experience and finds own loot, which others do not see.
+- Everybody within 60 subtiles of a monster that dies gets its experience. The owner lets the treasure fall, once.
 - Whoever is attacked decides about the own life. The owner sends the damage, or the arrow and lets it fly there.
 - Whoever takes over begins the attacks of the monsters again, and carries out own blows that were not sent yet.
 - Whoever leaves the game sends the last changes first, and closes the connection when the host has read them.
@@ -47,6 +47,25 @@ All others there show what the owner tells, and send the owner what their hero a
 - Allies like skeletons and hirelings are controlled by their player, who sends the list of them 10 times per second.
   Whoever is not in the list is gone. Monsters attack the allies of all players, and their player gets the damage as a
   WOUND.
+
+## Items and chests
+
+What only one player can have is decided by the host, for all areas, and remembered until the end of the game.
+
+- Whoever drops something sends DROP with the place. The host gives it an id and tells everybody in the area with ITEMS,
+  also the one who dropped it, so nothing appears before that.
+- Whoever wants something sends TAKE. The first one gets the item with GIVEN, and everybody sees it disappear with GONE.
+  Those who were too late only get GONE. What does not fit into the inventory is dropped again.
+- OPEN and OPENED do the same for chests, bodies and hiding places. The one named in OPENED lets the treasure fall.
+- Whoever enters an area gets everything that lies there and the chests that are open, before OWNER. Old ones make no
+  noise and do not fall.
+- At most 512 things lie in an area, then the oldest one disappears.
+
+## Quests
+
+The quests belong to the heroes and are saved with them, but the company advances together: PROGRESS tells everybody what
+was achieved, wherever they are, and whoever was not that far goes on from there. Rewards are given to each hero by the
+people in the town. Those who join later only have what they achieved before.
 
 ## Portals
 
@@ -108,10 +127,26 @@ until the end of the message.
 | 6    | ALLIES   | everybody in the area | list of *allies*, all that the sender has there               |
 | 7    | WOUND    | a player             | u8 area, u16 number of the ally, u16 damage                    |
 | 8    | PORTAL   | everybody            | u8 1 if it is open, u8 area outside, then the ends in the town and outside: u16 x, u16 y in subtiles |
+| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone), u8 stage: of `CainQuest`, or how many stones |
+| 10   | DROP     | the host             | list of *items* with id 0                                      |
+| 11   | ITEMS    | everybody in the area | u8 1 if they lie there for a while, list of *items*           |
+| 12   | TAKE     | the host             | u32 id                                                         |
+| 13   | GIVEN    | the one who asked    | *item*                                                         |
+| 14   | GONE     | everybody in the area | u32 id                                                        |
+| 15   | OPEN     | the host             | u16 index of the chest in the population of the area           |
+| 16   | OPENED   | everybody in the area | u8 1 if it is open for a while, u8 number of the player, u16 index |
+
+The host closes the connection of clients that send kinds 1, 11, 13, 14 or 16. The target of DROP, ITEMS, TAKE, GIVEN,
+GONE, OPEN and OPENED is the area.
+
+**item**: u32 id, u16 x and u16 y in subtiles, text code in the item tables, u32 quantity, u8 quality (`ItemQuality`),
+u8 1 if it is not identified, text title, u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in
+them, a text with the code of each gem, u16 skill with charges, u8 its level, u16 charges, u16 most charges, u8 number of
+properties, for each of them u16 stat (`ItemStat`), u32 value and u32 parameter (both with a sign).
 
 **ally**: u16 number of its own, u16 row in the table of monsters, u8 variant of the images, position x, position y, u8
 animation, u8 flags (1 played once, 2 looks like its hero, 4 monsters ignore it, 8 dying, 16 wears something), u8
-counter of animations that were played once, u16 direction, u8 life in percent, u8 level, u32 defense. With flag 16 the
+counter of animations that were played once, u16 direction, u8 life in percent, u8 level, u32 defense, u16 damage to attackers, u16 the same in percent. With flag 16 the
 16 texts of its look follow, as in *hero*.
 
 **record**: u16 number of the monster, position x, position y, u8 state (`MonsterState` in `src/drawing/Monsters.c`), u8

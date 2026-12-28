@@ -99,6 +99,18 @@ it, add its archive at the end of the list `[MPQs]` in `abyss.ini`. The path sta
 
 After changing the code, repeat `cmake --build build-ninja` and start the game again.
 
+## Playing together
+
+Up to 8 players can play in the same home network. Everybody needs the same version of the program and own game files.
+
+1. One player chooses *Multiplayer* in the main menu, then a hero, then *New game*.
+2. The others choose *Multiplayer* and a hero, and click the game in the list. If it does not appear, type the address
+   that the first player sees on that page.
+3. Windows and macOS may ask whether the program may use the local network. Allow it for private networks.
+
+The monsters, the items on the ground, the chests, the town portals and the progress in quests are shared. If the first
+player leaves, the others go on alone. Do not open the port to the internet, there are no passwords.
+
 ## Controls
 
 | Input                | Action                                                        |

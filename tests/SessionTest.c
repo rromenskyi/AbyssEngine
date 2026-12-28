@@ -376,7 +376,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 2 && sum == 0x268551A2U);
+    assert(SESSION_VERSION == 2 && sum == 0x0831F732U);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -475,9 +475,127 @@ static void test_areas(void) {
     Session_Destroy(&sessions[0]);
 }
 
+static ItemRecord create_item(void) {
+    ItemRecord result = {.x = 70, .y = 80};
+    HeroItem  *item   = &result.item;
+    snprintf(item->code, sizeof(item->code), "lsd");
+    snprintf(item->title, sizeof(item->title), "Sharp Sword");
+    item->quantity       = 1;
+    item->quality        = ITEM_QUALITY_RARE;
+    item->origin         = -1;
+    item->socket_count   = 2;
+    item->gem_count      = 1;
+    item->property_count = 2;
+    item->properties[0]  = (ItemProperty){ITEM_STAT_LIFE, -25, 0};
+    item->properties[1]  = (ItemProperty){ITEM_STAT_STRENGTH, 70000, 3};
+    snprintf(item->gems[0], sizeof(item->gems[0]), "r07");
+    return result;
+}
+
+static void test_item_records(void) {
+    ItemRecord record  = create_item();
+    Message    content = Session_StartEvent();
+    ItemRecord_Write(&content, &record);
+    const ItemRecord same = ItemRecord_Read(&content);
+    assert(Message_IsComplete(&content) && strcmp(same.item.title, "Sharp Sword") == 0 && same.item.origin == -1);
+    assert(same.item.properties[0].value == -25 && same.item.properties[1].param == 3);
+    assert(strcmp(same.item.gems[0], "r07") == 0 && same.item.quality == ITEM_QUALITY_RARE);
+    snprintf(record.item.title, sizeof(record.item.title), "a\nitem=xyz"); // Must not get into a save file
+    content = Session_StartEvent();
+    ItemRecord_Write(&content, &record);
+    ItemRecord_Read(&content);
+    assert(content.broken);
+}
+
+static void expect(Session *session, SessionEventType type, SessionEvent *event) {
+    assert(Session_TakeEvent(session, event) && event->type == type);
+}
+
+// Everything exists only once, whoever is faster
+static void test_things(void) {
+    const SessionHero dad         = create_hero("Dad");
+    Session          *sessions[3] = {Session_CreateHost(&dad, 1)};
+    SessionEvent      event;
+    sessions[1] = join(sessions[0], "Ann");
+    sessions[2] = join(sessions[0], "Bob");
+    run(sessions, 3, 300);
+    Session_Enter(sessions[0], 2);
+    Session_Enter(sessions[1], 2);
+    run(sessions, 3, 100);
+
+    const ItemRecord record  = create_item();
+    Message          content = Session_StartEvent();
+    ItemRecord_Write(&content, &record);
+    ItemRecord_Write(&content, &record);
+    Session_SendEvent(sessions[1], SESSION_EVENT_DROP, 2, &content);
+    run(sessions, 3, 300);
+    uint32_t ids[2] = {0, 0};
+    for (int i = 0; i < 2; i++) {
+        for (int k = 0; k < 2; k++) {
+            expect(sessions[k], SESSION_EVENT_ITEMS, &event);
+            assert(Message_ReadU8(&event.content) == 0);
+            const ItemRecord seen = ItemRecord_Read(&event.content);
+            assert(seen.x == 70 && Message_IsComplete(&event.content) && (k == 0 || ids[i] == seen.id));
+            ids[i] = seen.id;
+        }
+    }
+    assert(ids[0] != ids[1]);
+
+    // Both want the first one
+    content = Session_StartEvent();
+    Message_WriteU32(&content, ids[0]);
+    Session_SendEvent(sessions[1], SESSION_EVENT_TAKE, 2, &content);
+    Session_SendEvent(sessions[0], SESSION_EVENT_TAKE, 2, &content);
+    run(sessions, 3, 200);
+    expect(sessions[0], SESSION_EVENT_GONE, &event);
+    expect(sessions[0], SESSION_EVENT_GIVEN, &event);
+    assert(ItemRecord_Read(&event.content).id == ids[0]);
+    expect(sessions[1], SESSION_EVENT_GONE, &event);
+    expect(sessions[1], SESSION_EVENT_GONE, &event);
+    assert(!Session_TakeEvent(sessions[0], &event)); // The answer to Ann is only for Ann
+
+    // Both open the same chest
+    content = Session_StartEvent();
+    Message_WriteU16(&content, 17);
+    Session_SendEvent(sessions[1], SESSION_EVENT_OPEN, 2, &content);
+    run(sessions, 3, 100);
+    Session_SendEvent(sessions[0], SESSION_EVENT_OPEN, 2, &content);
+    run(sessions, 3, 100);
+    for (int i = 0; i < 2; i++) {
+        expect(sessions[i], SESSION_EVENT_OPENED, &event);
+        assert(Message_ReadU8(&event.content) == 0);
+        assert(Message_ReadU8(&event.content) == Session_GetOwnNumber(sessions[1]));
+        assert(Message_ReadU16(&event.content) == 17 && !Session_TakeEvent(sessions[i], &event));
+    }
+
+    // Whoever comes later sees what is left
+    Session_Enter(sessions[2], 2);
+    run(sessions, 3, 200);
+    expect(sessions[2], SESSION_EVENT_ITEMS, &event);
+    assert(Message_ReadU8(&event.content) == 1 && ItemRecord_Read(&event.content).id == ids[1]);
+    assert(Message_IsComplete(&event.content));
+    expect(sessions[2], SESSION_EVENT_OPENED, &event);
+    assert(Message_ReadU8(&event.content) == 1 && !Session_TakeEvent(sessions[2], &event));
+
+    // Progress reaches everybody, wherever they are
+    Session_Enter(sessions[2], 9);
+    content = Session_StartEvent();
+    Message_WriteU8(&content, 1);
+    Session_SendEvent(sessions[1], SESSION_EVENT_PROGRESS, 0, &content);
+    run(sessions, 3, 100);
+    expect(sessions[0], SESSION_EVENT_PROGRESS, &event);
+    expect(sessions[2], SESSION_EVENT_PROGRESS, &event);
+    assert(event.from == Session_GetOwnNumber(sessions[1]) && !Session_TakeEvent(sessions[1], &event));
+    for (int i = 2; i >= 0; i--) {
+        Session_Destroy(&sessions[i]);
+    }
+}
+
 int main(void) {
     test_format();
     test_areas();
+    test_item_records();
+    test_things();
     test_message();
     for (uint32_t i = 1; i <= 20; i++) {
         random_state = i;

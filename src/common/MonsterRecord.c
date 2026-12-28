@@ -80,30 +80,34 @@ void AllyRecord_Write(Message *message, const AllyRecord *record) {
     Message_WriteU8(message, record->life);
     Message_WriteU8(message, record->level);
     Message_WriteU32(message, record->defense);
+    Message_WriteU16(message, record->thorns);
+    Message_WriteU16(message, record->thorns_percent);
     for (int i = 0; i < BODY_PART_COUNT && record->dressed; i++) {
         Message_WriteText(message, record->look.parts[i]);
     }
 }
 
 AllyRecord AllyRecord_Read(Message *message) {
-    AllyRecord result   = {0};
-    result.number       = Message_ReadU16(message);
-    result.row          = Message_ReadU16(message);
-    result.variant      = Message_ReadU8(message);
-    result.x            = Message_ReadPosition(message);
-    result.y            = Message_ReadPosition(message);
-    result.mode         = Message_ReadU8(message);
-    const uint8_t flags = Message_ReadU8(message);
-    result.plays        = Message_ReadU8(message);
-    result.facing       = Message_ReadU16(message);
-    result.life         = Message_ReadU8(message);
-    result.level        = Message_ReadU8(message);
-    result.defense      = Message_ReadU32(message) & 0xFFFFFF;
-    result.once         = (flags & ALLY_ONCE) != 0;
-    result.shadow       = (flags & ALLY_SHADOW) != 0;
-    result.ignored      = (flags & ALLY_IGNORED) != 0;
-    result.dying        = (flags & ALLY_DYING) != 0;
-    result.dressed      = (flags & ALLY_DRESSED) != 0;
+    AllyRecord result     = {0};
+    result.number         = Message_ReadU16(message);
+    result.row            = Message_ReadU16(message);
+    result.variant        = Message_ReadU8(message);
+    result.x              = Message_ReadPosition(message);
+    result.y              = Message_ReadPosition(message);
+    result.mode           = Message_ReadU8(message);
+    const uint8_t flags   = Message_ReadU8(message);
+    result.plays          = Message_ReadU8(message);
+    result.facing         = Message_ReadU16(message);
+    result.life           = Message_ReadU8(message);
+    result.level          = Message_ReadU8(message);
+    result.defense        = Message_ReadU32(message) & 0xFFFFFF;
+    result.thorns         = Message_ReadU16(message);
+    result.thorns_percent = Message_ReadU16(message);
+    result.once           = (flags & ALLY_ONCE) != 0;
+    result.shadow         = (flags & ALLY_SHADOW) != 0;
+    result.ignored        = (flags & ALLY_IGNORED) != 0;
+    result.dying          = (flags & ALLY_DYING) != 0;
+    result.dressed        = (flags & ALLY_DRESSED) != 0;
     for (int i = 0; i < BODY_PART_COUNT && result.dressed; i++) {
         Message_ReadText(message, result.look.parts[i], sizeof(result.look.parts[i]));
         for (const char *ch = result.look.parts[i]; *ch != '\0'; ch++) { // They become parts of file names

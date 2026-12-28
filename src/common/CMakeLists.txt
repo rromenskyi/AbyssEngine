@@ -19,6 +19,7 @@ target_sources(${PROJECT_NAME}
         Inventory.c Inventory.h
         ItemMagic.c ItemMagic.h
         ItemProperties.c ItemProperties.h
+        ItemRecord.c ItemRecord.h
         ItemTable.c ItemTable.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h

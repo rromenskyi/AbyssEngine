@@ -230,8 +230,9 @@ typedef struct SceneGame {
     int          found_warp;    // The way to another area below the mouse, or NO_WARP
     int          wanted_warp;   // The hero is walking to, or NO_WARP
     int          raven;         // Blood Raven in the Burial Grounds, or NOBODY
-    bool         escorted;      // The hireling is on the map
-    bool         promoted;      // The hireling has a new level
+    bool         raven_dead;
+    bool         escorted; // The hireling is on the map
+    bool         promoted; // The hireling has a new level
     HeroHireling offers[OFFER_COUNT];
     int          offer_level; // Of the hero when they were made, or zero
     int          stones;      // How many of the Cairn Stones were touched in the right order
@@ -250,6 +251,7 @@ typedef struct SceneGame {
     uint64_t     changes_time; // Since the monsters were sent
     int          hurt;         // By monsters that another player controls
     bool         had_allies;   // The others think so
+    uint32_t     visits[SESSION_MAX_PLAYERS];
     GamePanels  *panels;
     Dialog      *dialog;
     unsigned     gossip[PERSON_COUNT]; // How often they were asked
@@ -1074,6 +1076,20 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     Dialog_Open(scene->dialog, Conversation_GetName(person), choices);
 }
 
+// Everything that falls goes through here. With others, the host tells everybody including this computer about it.
+static void Game__Drop(SceneGame *scene, const ItemKind *kind, const HeroItem *item, double x, double y) {
+    if (current_network == NULL) {
+        Loot_Drop(scene->loot, kind, item, x, y);
+        return;
+    }
+    const PathPoint cell    = Loot_ReservePlace(scene->loot, x, y);
+    ItemRecord      record  = {.x = (uint16_t)SDL_max(cell.x, 0), .y = (uint16_t)SDL_max(cell.y, 0), .item = *item};
+    Message         content = Session_StartEvent();
+    snprintf(record.item.code, sizeof(record.item.code), "%s", kind->code);
+    ItemRecord_Write(&content, &record);
+    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_DROP, scene->area, &content);
+}
+
 // The reward for the rescue of Cain
 static void Game__GiveRing(SceneGame *scene) {
     const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), RING_CODE);
@@ -1084,7 +1100,7 @@ static void Game__GiveRing(SceneGame *scene) {
     ItemMagic_Enchant(GamePanels_GetMagic(scene->panels), kind, RING_LEVEL, ITEM_QUALITY_RARE, &scene->random, &ring);
     ring.unidentified = false;
     if (!GamePanels_PickUp(scene->panels, kind, &ring)) {
-        Loot_Drop(scene->loot, kind, &ring, scene->walker.x, scene->walker.y);
+        Game__Drop(scene, kind, &ring, scene->walker.x, scene->walker.y);
     }
 }
 
@@ -1159,6 +1175,21 @@ static void Game__UpdateHireling(SceneGame *scene) {
     GamePanels_SetHirelingLife(scene->panels, Monsters_GetAllyLife(scene->monsters, HIRELING_SKILL));
 }
 
+// Which quest it was, for the other players
+enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE };
+
+// The whole company did it, wherever they are
+static void Game__TellProgress(const SceneGame *scene, enum Progress progress, int stage) {
+    Message content = Session_StartEvent();
+    (void)scene;
+    if (current_network == NULL) {
+        return;
+    }
+    Message_WriteU8(&content, progress);
+    Message_WriteU8(&content, (uint32_t)stage);
+    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_PROGRESS, 0, &content);
+}
+
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (scene->dead || GamePanels_IsOpen(scene->panels)) {
         Dialog_Close(scene->dialog);
@@ -1216,6 +1247,9 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
             return;
         }
         GamePanels_SetCainQuest(scene->panels, Conversation_AdvanceCain(person, cain));
+        if (cain == CAIN_QUEST_SCROLL && person == PERSON_AKARA) {
+            Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_KEY); // She only needs to read it once
+        }
         if (cain == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
             Game__GiveRing(scene);
         }
@@ -1261,6 +1295,81 @@ static void Game__Comment(const SceneGame *scene, const char *event) {
     Dialog_PlayVoice(scene->dialog, sound);
 }
 
+static void Game__FinishDen(SceneGame *scene) {
+    if (GamePanels_GetDenQuest(scene->panels) < DEN_QUEST_CLEARED) {
+        GamePanels_SetDenQuest(scene->panels, DEN_QUEST_CLEARED);
+        GamePanels_ShowMessage(scene->panels, "The Den of Evil is cleared. Return to Akara for a reward");
+        Game__Comment(scene, "COMPLETE_DEN");
+    }
+}
+
+static void Game__FinishRaven(SceneGame *scene) {
+    if (GamePanels_GetRavenQuest(scene->panels) < RAVEN_QUEST_KILLED) {
+        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_KILLED);
+        GamePanels_ShowMessage(scene->panels, "Blood Raven is dead. Return to Kashya for a reward");
+        Game__Comment(scene, "COMPLETE_BURIAL");
+    }
+}
+
+// Lets things of the quest look as if they were used, in an area that is loaded
+static void Game__ActivateThing(const SceneGame *scene, enum AreaId area, ThingUse use, int wanted) {
+    Population *population = scene->areas[area].population;
+    for (int i = 0; population != NULL && i < (int)Population_GetCount(population); i++) {
+        int number;
+        if (Population_GetUse(population, i, &number) == use && (wanted < 0 || number == wanted)) {
+            Population_Activate(population, i);
+        }
+    }
+}
+
+// Goes on with the search for Cain. The stages in between do not matter for those who come later.
+static void Game__AdvanceCain(SceneGame *scene, CainQuest stage) {
+    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    if (quest >= stage) {
+        return;
+    }
+    GamePanels_SetCainQuest(scene->panels, stage);
+    if (stage == CAIN_QUEST_SCROLL) {
+        GamePanels_ShowMessage(scene->panels, "The Scroll of Inifuss was found. Akara may be able to read it");
+        Game__ActivateThing(scene, AREA_WOOD, THING_USE_TREE, -1);
+    } else if (stage == CAIN_QUEST_KEY) {
+        GamePanels_ShowMessage(scene->panels, "Akara could read the scroll. Go to the Cairn Stones");
+    }
+    if (quest < CAIN_QUEST_OPENED && stage >= CAIN_QUEST_OPENED && scene->areas[AREA_STONY].map != NULL) {
+        scene->stones = 0;
+        Dialog_PlayVoice(scene->dialog, "ESOUND_CAIRN_SUCCESS");
+        Game__PlaceQuestThings(scene, AREA_STONY);
+    }
+    if (stage == CAIN_QUEST_RESCUED) {
+        Game__ActivateThing(scene, AREA_TRISTRAM, THING_USE_GIBBET, -1);
+        Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_GIBBET_DROP");
+        Game__Comment(scene, "RESCUE_CAIN");
+        GamePanels_ShowMessage(scene->panels, "Cain is free. He waits for you in the Rogue Encampment");
+        Game__PlaceQuestThings(scene, AREA_ACT_1);
+    }
+}
+
+static void Game__ReadProgress(SceneGame *scene, Message *content) {
+    const int progress = Message_ReadU8(content);
+    const int stage    = Message_ReadU8(content);
+    if (content->broken) {
+        return;
+    }
+    if (progress == PROGRESS_DEN) {
+        Game__FinishDen(scene);
+    } else if (progress == PROGRESS_RAVEN) {
+        Game__FinishRaven(scene);
+    } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
+        Game__AdvanceCain(scene, (CainQuest)stage);
+    } else if (progress == PROGRESS_STONE && stage > 0 && stage < CAIRN_STONES &&
+               GamePanels_GetCainQuest(scene->panels) == CAIN_QUEST_KEY) {
+        int order[CAIRN_STONES];
+        Conversation_GetCairnOrder(Game__GetSeed(), order);
+        scene->stones = stage;
+        Game__ActivateThing(scene, AREA_STONY, THING_USE_STONE, order[stage - 1]);
+    }
+}
+
 static void Game__UpdateQuest(SceneGame *scene) {
     if (scene->areas[AREA_DEN].monsters != NULL) {
         GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[AREA_DEN].monsters));
@@ -1275,18 +1384,24 @@ static void Game__UpdateQuest(SceneGame *scene) {
         Game__Comment(scene, "FIND_BURIAL");
     }
     // She may also be killed by heroes who did not talk to Kashya before, and by allies or poison
-    if (scene->raven != NOBODY && raven < RAVEN_QUEST_KILLED &&
+    if (scene->raven != NOBODY && !scene->raven_dead &&
         !Monsters_IsAlive(scene->areas[AREA_GRAVEYARD].monsters, scene->raven)) {
-        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_KILLED);
-        GamePanels_ShowMessage(scene->panels, "Blood Raven is dead. Return to Kashya for a reward");
-        Game__Comment(scene, "COMPLETE_BURIAL");
+        scene->raven_dead = true;
+        Game__FinishRaven(scene);
+        Game__TellProgress(scene, PROGRESS_RAVEN, 0);
     }
 }
 
 // The cave may also be cleared by heroes who did not talk to Akara before
 static void Game__CountDenKill(SceneGame *scene) {
     const int left = Monsters_CountAlive(scene->monsters);
-    if (scene->area != AREA_DEN || GamePanels_GetDenQuest(scene->panels) >= DEN_QUEST_CLEARED || left > FEW_LEFT) {
+    if (scene->area != AREA_DEN || left > FEW_LEFT) {
+        return;
+    }
+    if (left == 0) {
+        Game__TellProgress(scene, PROGRESS_DEN, 0); // Also if only the others needed that
+    }
+    if (GamePanels_GetDenQuest(scene->panels) >= DEN_QUEST_CLEARED) {
         return;
     }
     char text[128];
@@ -1295,9 +1410,7 @@ static void Game__CountDenKill(SceneGame *scene) {
         GamePanels_ShowMessage(scene->panels, text);
         return;
     }
-    GamePanels_SetDenQuest(scene->panels, DEN_QUEST_CLEARED);
-    GamePanels_ShowMessage(scene->panels, "The Den of Evil is cleared. Return to Akara for a reward");
-    Game__Comment(scene, "COMPLETE_DEN");
+    Game__FinishDen(scene);
 }
 
 static void Game__Visit(SceneGame *scene, int index) {
@@ -1339,17 +1452,16 @@ static int Game__DropTreasure(SceneGame *scene, const char *name, int level, dou
                                        (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
                                       : kind->stack_size;
         const HeroItem item     = Game__MakeItem(scene, kind, quantity, level);
-        Loot_Drop(scene->loot, kind, &item, x, y);
+        Game__Drop(scene, kind, &item, x, y);
         dropped++;
     }
     return dropped;
 }
 
-// Opens a chest and drops its loot in front of the hero
-static void Game__OpenChest(SceneGame *scene, int index) {
-    const int level = Population_GetLevel(scene->population);
-    char      name[CHEST_CLASS_MAX_LENGTH + 1];
-    Population_OpenChest(scene->population, index);
+// Drops the loot of a chest in front of the hero who has opened it
+static void Game__EmptyChest(SceneGame *scene, int index) {
+    const int           level = Population_GetLevel(scene->population);
+    char                name[CHEST_CLASS_MAX_LENGTH + 1];
     const ContainerKind container = Population_GetContainer(scene->population, index);
     if (container != CONTAINER_CHEST) {
         // Bodies have what a warrior has, hiding places the things of somebody who casts spells. Our own choice.
@@ -1371,6 +1483,17 @@ static void Game__OpenChest(SceneGame *scene, int index) {
     if (Game__DropTreasure(scene, name, level, scene->walker.x, scene->walker.y) == 0) {
         GamePanels_ShowMessage(scene->panels, "The chest is empty");
     }
+}
+
+static void Game__OpenChest(SceneGame *scene, int index) {
+    if (current_network == NULL) {
+        Population_OpenChest(scene->population, index);
+        Game__EmptyChest(scene, index);
+        return;
+    }
+    Message content = Session_StartEvent(); // The host knows who was the first
+    Message_WriteU16(&content, (uint32_t)index);
+    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_OPEN, scene->area, &content);
 }
 
 // Opens the stash or a chest or starts to talk as soon as the hero is close to it
@@ -1400,12 +1523,11 @@ static void Game__TouchStone(SceneGame *scene, int index, int stone) {
     snprintf(sound, sizeof(sound), "ESOUND_CAIRN_STONE_%d", scene->stones);
     Dialog_PlayVoice(scene->dialog, sound);
     if (scene->stones < CAIRN_STONES) {
+        Game__TellProgress(scene, PROGRESS_STONE, scene->stones);
         return;
     }
-    scene->stones = 0;
-    Dialog_PlayVoice(scene->dialog, "ESOUND_CAIRN_SUCCESS");
-    GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_OPENED);
-    Game__PlaceQuestThings(scene, AREA_STONY);
+    Game__AdvanceCain(scene, CAIN_QUEST_OPENED);
+    Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_OPENED);
 }
 
 // Returns true if the hero left the area
@@ -1416,8 +1538,8 @@ static bool Game__UseThing(SceneGame *scene, int index) {
     switch (use) {
     case THING_USE_TREE:
         if (quest <= CAIN_QUEST_GIVEN) {
-            GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_SCROLL);
-            Population_Activate(scene->population, index);
+            Game__AdvanceCain(scene, CAIN_QUEST_SCROLL);
+            Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_SCROLL);
             GamePanels_ShowMessage(scene->panels, "You found the Scroll of Inifuss. Akara may be able to read it");
         } else {
             GamePanels_ShowMessage(scene->panels, "There is nothing left");
@@ -1428,12 +1550,8 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         return false;
     case THING_USE_GIBBET:
         if (quest < CAIN_QUEST_RESCUED) {
-            GamePanels_SetCainQuest(scene->panels, CAIN_QUEST_RESCUED);
-            Population_Activate(scene->population, index);
-            Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_GIBBET_DROP");
-            Game__Comment(scene, "RESCUE_CAIN");
-            GamePanels_ShowMessage(scene->panels, "Cain is free. He waits for you in the Rogue Encampment");
-            Game__PlaceQuestThings(scene, AREA_ACT_1);
+            Game__AdvanceCain(scene, CAIN_QUEST_RESCUED);
+            Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_RESCUED);
         }
         return false;
     case THING_USE_PORTAL: {
@@ -1510,15 +1628,11 @@ static void Game__GoToLoot(SceneGame *scene, int index) {
 }
 
 // The hero lifts it up, finds out that there is no room and lets it fall again
-static void Game__DropAgain(SceneGame *scene, int index) {
-    const char     *hero = HeroClass_GetName(current_hero.hero_class);
-    const ItemKind *kind = Loot_GetKind(scene->loot, index);
-    const HeroItem  item = *Loot_GetItem(scene->loot, index);
-    const PathPoint cell = Loot_GetCell(scene->loot, index);
-    const bool      last = Combat_Random(&scene->random, 2) != 0; // Which of the two lines
-    char            sound[64];
-    Loot_Remove(scene->loot, index);
-    Loot_Drop(scene->loot, kind, &item, cell.x + 0.5, cell.y + 0.5);
+static void Game__DropAgain(SceneGame *scene, const ItemKind *kind, const HeroItem *item, PathPoint cell) {
+    const char *hero = HeroClass_GetName(current_hero.hero_class);
+    const bool  last = Combat_Random(&scene->random, 2) != 0; // Which of the two lines
+    char        sound[64];
+    Game__Drop(scene, kind, item, cell.x + 0.5, cell.y + 0.5);
     if (current_hero.hero_class == HERO_CLASS_ASSASSIN) {
         snprintf(sound, sizeof(sound), "ESOUND_ASSASSIN_CANT_CARRY%s", last ? "2" : "");
     } else {
@@ -1531,10 +1645,29 @@ static void Game__DropAgain(SceneGame *scene, int index) {
     GamePanels_ShowMessage(scene->panels, last ? "I'm overburdened" : "I can't carry any more");
 }
 
+// Puts something that was on the ground to the things of the hero. What does not fit falls down again.
+static void Game__Receive(SceneGame *scene, const ItemKind *kind, const HeroItem *found, PathPoint cell) {
+    HeroItem item = *found;
+    if (strcmp(kind->code, GOLD_CODE) == 0) {
+        item.quantity -= GamePanels_AddGold(scene->panels, item.quantity);
+        if (item.quantity > 0) {
+            Game__Drop(scene, kind, &item, cell.x + 0.5, cell.y + 0.5);
+        }
+    } else if (!GamePanels_TakeLoot(scene->panels, kind, &item)) {
+        Game__DropAgain(scene, kind, &item, cell);
+    }
+}
+
 static void Game__TakeLoot(SceneGame *scene, int index) {
     const ItemKind *kind     = Loot_GetKind(scene->loot, index);
     const HeroItem  item     = *Loot_GetItem(scene->loot, index);
     const int       quantity = item.quantity;
+    if (current_network != NULL) {
+        Message content = Session_StartEvent();
+        Message_WriteU32(&content, Loot_GetId(scene->loot, index));
+        Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_TAKE, scene->area, &content);
+        return;
+    }
     if (strcmp(kind->code, GOLD_CODE) == 0) {
         const int left = quantity - GamePanels_AddGold(scene->panels, quantity);
         if (left > 0) {
@@ -1542,7 +1675,9 @@ static void Game__TakeLoot(SceneGame *scene, int index) {
             return;
         }
     } else if (!GamePanels_TakeLoot(scene->panels, kind, &item)) {
-        Game__DropAgain(scene, index);
+        const PathPoint cell = Loot_GetCell(scene->loot, index);
+        Loot_Remove(scene->loot, index);
+        Game__DropAgain(scene, kind, &item, cell);
         scene->found = NO_LOOT;
         return;
     }
@@ -1757,7 +1892,12 @@ static void Game__OnKill(void *context, int monster) {
     double     x;
     double     y;
     Monsters_GetPosition(scene->monsters, monster, &x, &y);
-    // Everybody who is close gets the experience and finds something, but nobody else
+    // One computer lets the treasure fall, and everybody who is close gets the experience
+    const bool drops = !Monsters_IsRemote(scene->monsters) && !Monsters_WasRaised(scene->monsters, monster);
+    if (drops) {
+        Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
+                           Monsters_GetLevel(scene->monsters, monster), x, y);
+    }
     if (current_network != NULL && (scene->dead || hypot(x - scene->walker.x, y - scene->walker.y) > SHARE_DISTANCE)) {
         Game__CountDenKill(scene);
         return;
@@ -1766,8 +1906,6 @@ static void Game__OnKill(void *context, int monster) {
         Game__CountDenKill(scene);
         return;
     }
-    Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
-                       Monsters_GetLevel(scene->monsters, monster), x, y);
     GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
                              Monsters_GetLevel(scene->monsters, monster));
     if (GamePanels_TeachHireling(scene->panels, Monsters_GetExperience(scene->monsters, monster),
@@ -1812,7 +1950,7 @@ static void Game__UpdateMouse(SceneGame *scene) {
         scene->skill  = GamePanels_GetChosenSkill(scene->panels, false);
         scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;
         if (dropped != NULL) {
-            Loot_Drop(scene->loot, dropped, &item, scene->walker.x, scene->walker.y);
+            Game__Drop(scene, dropped, &item, scene->walker.x, scene->walker.y);
         } else if (shift) {
             Walker_Stop(&scene->walker);
             scene->target   = (PathPoint){-1, -1};
@@ -2199,7 +2337,7 @@ static bool Game__SearchCorpse(SceneGame *scene, const SkillCast *cast) {
     }
     const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), code);
     if (kind != NULL) {
-        Loot_Drop(scene->loot, kind, &(HeroItem){0}, x, y);
+        Game__Drop(scene, kind, &(HeroItem){0}, x, y);
     }
     return true;
 }
@@ -2596,6 +2734,12 @@ static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
     if (portal.open && !scene->portals[player].open) {
         GameSound_Play(&scene->portal_sound);
     }
+    const Portal *old   = &scene->portals[player];
+    const bool    moved = !portal.open || portal.areas[PORTAL_OUTSIDE] != old->areas[PORTAL_OUTSIDE] ||
+                       memcmp(portal.cells, old->cells, sizeof(portal.cells)) != 0;
+    if (moved && scene->wanted_portal != NO_PORTAL && scene->wanted_portal / PORTAL_END_COUNT == player) {
+        scene->wanted_portal = NO_PORTAL; // It does not lead there any more
+    }
     scene->portals[player] = portal;
 }
 
@@ -2611,11 +2755,11 @@ static void Game__ReadAllies(SceneGame *scene, int player, Message *content) {
     Monsters_SetGuests(scene->monsters, player, allies, count, Companions_GetCharacter(scene->companions, player));
 }
 
-static void Game__SendWounds(const SceneGame *scene, Session *session) {
+static void Game__SendWounds(const SceneGame *scene, Session *session, enum AreaId area) {
     GuestWound wound;
-    while (Monsters_TakeWound(scene->monsters, &wound)) {
+    while (Monsters_TakeWound(scene->areas[area].monsters, &wound)) {
         Message content = Session_StartEvent();
-        Message_WriteU8(&content, scene->area);
+        Message_WriteU8(&content, area);
         Message_WriteU16(&content, (uint32_t)wound.number);
         Message_WriteU16(&content, (uint32_t)SDL_clamp(wound.damage, 0, UINT16_MAX));
         Session_SendEvent(session, SESSION_EVENT_WOUND, wound.player, &content);
@@ -2626,12 +2770,17 @@ static void Game__SendWounds(const SceneGame *scene, Session *session) {
 static void Game__ForgetPlayers(SceneGame *scene, const Session *session) {
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
         const SessionPlayer *player = Session_GetPlayer(session, i);
-        if (!player->present || player->pose.area != scene->area) {
+        const bool           other  = player->visit != scene->visits[i]; // The number belongs to somebody else now
+        if (!player->present || other || player->pose.area != scene->area) {
             Monsters_DismissGuests(scene->monsters, i);
         }
-        if (!player->present && i != scene->slot) {
+        if ((!player->present || other) && i != scene->slot) {
             scene->portals[i].open = false;
         }
+        if (other) {
+            scene->portal_time = PORTAL_INTERVAL; // The new one does not know the own portal
+        }
+        scene->visits[i] = player->visit;
     }
 }
 
@@ -2649,6 +2798,69 @@ static void Game__ReadMissiles(SceneGame *scene, Message *content) {
             return;
         }
         Missiles_AddCopy(scene->missiles, &launch);
+    }
+}
+
+static void Game__ReadItems(SceneGame *scene, Loot *loot, Message *content) {
+    const bool old = Message_ReadU8(content) != 0;
+    while (!Message_IsComplete(content)) {
+        const ItemRecord record = ItemRecord_Read(content);
+        if (content->broken) {
+            return;
+        }
+        const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), record.item.code);
+        if (kind != NULL && Loot_FindId(loot, record.id) == NO_LOOT) {
+            Loot_Add(loot, kind, &record.item, (PathPoint){record.x, record.y}, record.id, old);
+        }
+    }
+}
+
+static void Game__RemoveItem(SceneGame *scene, Loot *loot, uint32_t id) {
+    const int index = Loot_FindId(loot, id);
+    if (index == NO_LOOT) {
+        return;
+    }
+    Loot_Remove(loot, index);
+    if (loot == scene->loot) {
+        scene->found   = NO_LOOT; // The numbers of the others change
+        scene->wanted -= scene->wanted > index;
+        if (scene->wanted == index) {
+            scene->wanted = NO_LOOT;
+        }
+    }
+}
+
+static void Game__ReadThings(SceneGame *scene, const Session *session, SessionEvent *event) {
+    Message *content = &event->content;
+    if (event->target >= AREA_COUNT || scene->areas[event->target].map == NULL) {
+        return;
+    }
+    const Area *area = &scene->areas[event->target];
+    if (event->type == SESSION_EVENT_ITEMS) {
+        Game__ReadItems(scene, area->loot, content);
+    } else if (event->type == SESSION_EVENT_GONE) {
+        Game__RemoveItem(scene, area->loot, Message_ReadU32(content));
+    } else if (event->type == SESSION_EVENT_GIVEN) {
+        const ItemRecord record = ItemRecord_Read(content);
+        const ItemKind  *kind   = ItemTable_Find(GamePanels_GetItemTable(scene->panels), record.item.code);
+        if (!content->broken && kind != NULL) {
+            // Wherever the hero is by now, what does not fit falls down there
+            const PathPoint here = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
+            Game__Receive(scene, kind, &record.item,
+                          area->loot == scene->loot ? (PathPoint){record.x, record.y} : here);
+        }
+    } else {
+        const bool old    = Message_ReadU8(content) != 0;
+        const int  number = Message_ReadU8(content);
+        const int  index  = Message_ReadU16(content);
+        if (content->broken || index >= (int)Population_GetCount(area->population) ||
+            !Population_IsChest(area->population, index) || Population_GetName(area->population, index) == NULL) {
+            return; // Also if it is open already
+        }
+        Population_OpenChest(area->population, index);
+        if (!old && number == Session_GetOwnNumber(session) && area->population == scene->population) {
+            Game__EmptyChest(scene, index);
+        }
     }
 }
 
@@ -2675,9 +2887,12 @@ static void Game__TakeControl(SceneGame *scene, enum AreaId area) {
     }
 }
 
-static void Game__ReadOrders(SceneGame *scene, const Session *session, SessionEvent *event) {
-    if (event->target >= AREA_COUNT || scene->areas[event->target].monsters == NULL ||
-        Session_GetOwner(session, event->target) != Session_GetOwnNumber(session)) {
+static void Game__ReadOrders(SceneGame *scene, Session *session, SessionEvent *event) {
+    if (event->target >= AREA_COUNT || scene->areas[event->target].monsters == NULL) {
+        return;
+    }
+    if (Session_GetOwner(session, event->target) != Session_GetOwnNumber(session)) {
+        Session_SendEvent(session, SESSION_EVENT_ORDERS, event->target, &event->content); // For the next one
         return;
     }
     const enum AreaId area = (enum AreaId)event->target;
@@ -2720,6 +2935,15 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
                 Game__ReadAllies(scene, event.from, &event.content);
             }
             break;
+        case SESSION_EVENT_PROGRESS:
+            Game__ReadProgress(scene, &event.content);
+            break;
+        case SESSION_EVENT_ITEMS:
+        case SESSION_EVENT_GIVEN:
+        case SESSION_EVENT_GONE:
+        case SESSION_EVENT_OPENED:
+            Game__ReadThings(scene, session, &event);
+            break;
         case SESSION_EVENT_PORTAL:
             Game__ReadPortal(scene, event.from, &event.content);
             break;
@@ -2747,6 +2971,7 @@ static void Game__LeaveArea(SceneGame *scene, Session *session, enum AreaId area
     } else {
         Game__SendOrders(scene, session, area); // They are lost if nobody controls the area
     }
+    Game__SendWounds(scene, session, area);
     if (area != scene->area) {
         Monsters_DismissGuests(scene->areas[area].monsters, NOBODY);
     }
@@ -2763,6 +2988,8 @@ static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t del
             Game__LeaveArea(scene, session, scene->entered);
         }
         Monsters_SetRemote(scene->monsters, true); // Others may have been there in the meantime
+        Loot_Clear(scene->loot);                   // The host knows what is still there
+        Game__ForgetGoals(scene);
         Session_Enter(session, scene->area);
         scene->entered = scene->area;
         Game__UpdateEvents(scene, session); // The host has its answer at once
@@ -2782,7 +3009,7 @@ static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t del
         Game__SendBelongings(scene, session, scene->changes_time);
         scene->changes_time = 0;
     }
-    Game__SendWounds(scene, session);
+    Game__SendWounds(scene, session, scene->area);
     Game__ForgetPlayers(scene, session);
     if (owner != SESSION_NOBODY) { // Otherwise they wait until somebody can take them
         Game__SendDeeds(scene, session);
@@ -2878,8 +3105,10 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
         Companions_Destroy(&scene->companions);
         for (int i = 0; i < AREA_COUNT; i++) {
             Game__TakeControl(scene, (enum AreaId)i);
+            if (scene->areas[i].monsters != NULL) {
+                Monsters_DismissGuests(scene->areas[i].monsters, NOBODY);
+            }
         }
-        Monsters_DismissGuests(scene->monsters, NOBODY);
         for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
             scene->portals[i].open = scene->portals[i].open && i == scene->slot;
         }

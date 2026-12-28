@@ -17,7 +17,7 @@
 #define MAX_KINDS       12
 #define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
 #define MAX_ORDERS      512
-#define MAX_GUESTS      64
+#define MAX_GUESTS      (7 * MONSTERS_MAX_ALLIES) // Of all other players
 #define MAX_WOUNDS      32
 #define CATCH_UP_TIME   150.0 // Milliseconds until monsters of others are where they were last seen
 #define JUMP_DISTANCE   10    // Those further away did not walk there
@@ -1737,23 +1737,25 @@ int Monsters_CollectAllies(const Monsters *monsters, AllyRecord result[ALLY_RECO
         const Summon         *summon = &ally->own_kind->summon;
         const CharacterMotion motion = Character_GetMotion(ally->character);
         result[count++] =
-            (AllyRecord){.number  = (uint16_t)ally->number,
-                         .row     = (uint16_t)SDL_max(ally->own_kind->id, 0),
-                         .variant = (uint8_t)ally->variant,
-                         .x       = ally->walker.x,
-                         .y       = ally->walker.y,
-                         .mode    = (uint8_t)motion.mode,
-                         .once    = motion.once,
-                         .plays   = motion.plays,
-                         .facing  = motion.facing,
-                         .life    = (uint8_t)SDL_clamp(ally->life * 100 / SDL_max(ally->max_life, 1), 0, 100),
-                         .shadow  = summon->shadow,
-                         .ignored = summon->ignored,
-                         .dying   = ally->state == MONSTER_STATE_DYING,
-                         .dressed = summon->dressed,
-                         .look    = summon->look,
-                         .level   = (uint8_t)SDL_clamp(ally->own_kind->fighter.level, 1, UINT8_MAX),
-                         .defense = (uint32_t)SDL_max(ally->own_kind->fighter.defense, 0)};
+            (AllyRecord){.number         = (uint16_t)ally->number,
+                         .row            = (uint16_t)SDL_max(ally->own_kind->id, 0),
+                         .variant        = (uint8_t)ally->variant,
+                         .x              = ally->walker.x,
+                         .y              = ally->walker.y,
+                         .mode           = (uint8_t)motion.mode,
+                         .once           = motion.once,
+                         .plays          = motion.plays,
+                         .facing         = motion.facing,
+                         .life           = (uint8_t)SDL_clamp(ally->life * 100 / SDL_max(ally->max_life, 1), 0, 100),
+                         .shadow         = summon->shadow,
+                         .ignored        = summon->ignored,
+                         .dying          = ally->state == MONSTER_STATE_DYING,
+                         .dressed        = summon->dressed,
+                         .look           = summon->look,
+                         .level          = (uint8_t)SDL_clamp(ally->own_kind->fighter.level, 1, UINT8_MAX),
+                         .defense        = (uint32_t)SDL_max(ally->own_kind->fighter.defense, 0),
+                         .thorns         = (uint16_t)SDL_clamp(ally->own_kind->fighter.thorns, 0, UINT16_MAX),
+                         .thorns_percent = (uint16_t)SDL_clamp(ally->own_kind->fighter.thorns_percent, 0, UINT16_MAX)};
     }
     return count;
 }
@@ -1882,6 +1884,8 @@ void Monsters_SetGuests(Monsters *monsters, int player, const AllyRecord *record
         guest->state                     = record.dying ? MONSTER_STATE_DYING : MONSTER_STATE_IDLE;
         guest->own_kind->fighter.level   = SDL_max(record.level, 1);
         guest->own_kind->fighter.defense = (int)record.defense;
+        guest->own_kind->fighter.thorns  = record.thorns;
+        guest->own_kind->fighter.thorns_percent = record.thorns_percent;
         if (Monsters__GetDistance(guest, record.x, record.y) > JUMP_DISTANCE) {
             guest->walker.x = record.x;
             guest->walker.y = record.y;

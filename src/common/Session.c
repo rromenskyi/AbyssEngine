@@ -18,6 +18,9 @@
 #define NO_OWNER       255 // In messages
 #define EVENT_HEADER   4
 #define MAX_EVENTS     4096
+#define MAX_ITEMS      512 // On the ground of an area, the oldest ones disappear
+#define MAX_OPENED     512
+#define ITEMS_SIZE     3000 // Of a message with several of them, one more always fits
 
 typedef enum MessageType {
     MESSAGE_HELLO,   // From a new player: magic, version, hero
@@ -60,10 +63,14 @@ typedef struct Event {
     uint8_t          data[]; // The content
 } Event;
 
-// What the host remembers about the monsters of an area
+// What the host remembers about an area
 typedef struct AreaMemory {
     MonsterRecord *records; // By index, NULL until something has changed
     bool          *known;
+    ItemRecord    *items; // From the oldest to the newest
+    int            item_count;
+    uint16_t       opened[MAX_OPENED]; // Chests
+    int            opened_count;
 } AreaMemory;
 
 struct Session {
@@ -84,6 +91,8 @@ struct Session {
     Event        *first_event;
     Event        *last_event;
     int           event_count;
+    uint32_t      last_item; // The last id
+    uint32_t      visits;
 };
 
 static void Session__AddNews(Session *session, const char *name, bool joined) {
@@ -308,6 +317,126 @@ static bool Session__Remember(Session *session, int area, const uint8_t *data, s
     return !message.broken;
 }
 
+static void Session__TellArea(Session *session, SessionEventType type, int area, const Message *content, int except) {
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        if (i != except && session->players[i].present && session->areas[i] == area) {
+            Session__GiveEvent(session, i, type, SESSION_HOST, area, content->data, content->size);
+        }
+    }
+}
+
+// The host decides about everything that only one player can have
+static bool Session__DropItems(Session *session, int area, Message *list) {
+    AreaMemory *memory = &session->memory[area];
+    if (memory->items == NULL) {
+        memory->items = calloc(MAX_ITEMS, sizeof(ItemRecord));
+        FAIL_IF_NULL(memory->items);
+    }
+    while (!Message_IsComplete(list)) {
+        ItemRecord record  = ItemRecord_Read(list);
+        Message    content = Session_StartEvent();
+        if (list->broken) {
+            return false;
+        }
+        if (memory->item_count == MAX_ITEMS) {
+            Message gone = Session_StartEvent();
+            Message_WriteU32(&gone, memory->items[0].id);
+            Session__TellArea(session, SESSION_EVENT_GONE, area, &gone, SESSION_NOBODY);
+            memory->item_count--;
+            memmove(&memory->items[0], &memory->items[1], (size_t)memory->item_count * sizeof(ItemRecord));
+        }
+        record.id                           = ++session->last_item;
+        memory->items[memory->item_count++] = record;
+        Message_WriteU8(&content, 0);
+        ItemRecord_Write(&content, &record);
+        Session__TellArea(session, SESSION_EVENT_ITEMS, area, &content, SESSION_NOBODY);
+    }
+    return true;
+}
+
+static void Session__GiveItem(Session *session, int number, int area, uint32_t id) {
+    AreaMemory *memory = &session->memory[area];
+    Message     gone   = Session_StartEvent();
+    int         index  = 0;
+    Message_WriteU32(&gone, id);
+    while (index < memory->item_count && memory->items[index].id != id) {
+        index++;
+    }
+    if (index == memory->item_count || session->areas[number] != area) { // Somebody else was faster
+        Session__GiveEvent(session, number, SESSION_EVENT_GONE, SESSION_HOST, area, gone.data, gone.size);
+        return;
+    }
+    Message content = Session_StartEvent();
+    ItemRecord_Write(&content, &memory->items[index]);
+    memory->item_count--;
+    memmove(&memory->items[index], &memory->items[index + 1],
+            (size_t)(memory->item_count - index) * sizeof(ItemRecord));
+    Session__TellArea(session, SESSION_EVENT_GONE, area, &gone, SESSION_NOBODY);
+    Session__GiveEvent(session, number, SESSION_EVENT_GIVEN, SESSION_HOST, area, content.data, content.size);
+}
+
+static Message Session__CreateOpened(bool old, int number, uint16_t index) {
+    Message content = Session_StartEvent();
+    Message_WriteU8(&content, old);
+    Message_WriteU8(&content, (uint32_t)number);
+    Message_WriteU16(&content, index);
+    return content;
+}
+
+static void Session__OpenChest(Session *session, int number, int area, uint16_t index) {
+    AreaMemory *memory = &session->memory[area];
+    for (int i = 0; i < memory->opened_count; i++) {
+        if (memory->opened[i] == index) {
+            return;
+        }
+    }
+    if (session->areas[number] == area && memory->opened_count < MAX_OPENED) {
+        const Message content                  = Session__CreateOpened(false, number, index);
+        memory->opened[memory->opened_count++] = index;
+        Session__TellArea(session, SESSION_EVENT_OPENED, area, &content, SESSION_NOBODY);
+    }
+}
+
+// Things that lie or are open for a while already
+static void Session__ShowThings(Session *session, int number, int area) {
+    const AreaMemory *memory = &session->memory[area];
+    Message           list   = Session_StartEvent();
+    Message_WriteU8(&list, 1);
+    for (int i = 0; i < memory->item_count; i++) {
+        ItemRecord_Write(&list, &memory->items[i]);
+        if (list.size > ITEMS_SIZE || i == memory->item_count - 1) {
+            Session__GiveEvent(session, number, SESSION_EVENT_ITEMS, SESSION_HOST, area, list.data, list.size);
+            list = Session_StartEvent();
+            Message_WriteU8(&list, 1);
+        }
+    }
+    for (int i = 0; i < memory->opened_count; i++) {
+        const Message content = Session__CreateOpened(true, SESSION_HOST, memory->opened[i]);
+        Session__GiveEvent(session, number, SESSION_EVENT_OPENED, SESSION_HOST, area, content.data, content.size);
+    }
+}
+
+// Requests that the host answers itself. Returns false if the sender may not do this.
+static bool Session__Decide(Session *session, SessionEventType type, int from, int area, const uint8_t *data,
+                            size_t size) {
+    Message content = Session_StartEvent();
+    memcpy(content.data, data, size);
+    content.size = size;
+    if (type == SESSION_EVENT_DROP) {
+        return Session__DropItems(session, area, &content);
+    }
+    const uint32_t wish = type == SESSION_EVENT_TAKE ? Message_ReadU32(&content) : Message_ReadU16(&content);
+    if (!Message_IsComplete(&content)) {
+        return false;
+    }
+    if (type == SESSION_EVENT_TAKE) {
+        Session__GiveItem(session, from, area, wish);
+    } else {
+        Session__OpenChest(session, from, area, (uint16_t)wish);
+    }
+    return true;
+}
+
 // The host passes events on to those they are for. Returns false if the sender may not do this.
 static bool Session__Route(Session *session, SessionEventType type, int from, int target, const uint8_t *data,
                            size_t size) {
@@ -320,7 +449,7 @@ static bool Session__Route(Session *session, SessionEventType type, int from, in
         }
         return true;
     }
-    if (type == SESSION_EVENT_PORTAL) {
+    if (type == SESSION_EVENT_PORTAL || type == SESSION_EVENT_PROGRESS) {
         for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
             if (i != from && session->players[i].present) {
                 Session__GiveEvent(session, i, type, from, 0, data, size);
@@ -330,6 +459,9 @@ static bool Session__Route(Session *session, SessionEventType type, int from, in
     }
     if (target < 0 || target >= SESSION_MAX_AREAS) {
         return false;
+    }
+    if (type == SESSION_EVENT_DROP || type == SESSION_EVENT_TAKE || type == SESSION_EVENT_OPEN) {
+        return Session__Decide(session, type, from, target, data, size);
     }
     if (type == SESSION_EVENT_ORDERS) {
         const int owner = session->owners[target];
@@ -398,6 +530,7 @@ static void Session__EnterArea(Session *session, int number, int area) {
             count = 0;
         }
     }
+    Session__ShowThings(session, number, area);
     Session__SetOwner(session, area, session->owners[area] == SESSION_NOBODY ? number : session->owners[area]);
 }
 
@@ -502,6 +635,7 @@ void Session_Destroy(Session **session) {
     for (int i = 0; i < SESSION_MAX_AREAS; i++) {
         free((*session)->memory[i].records);
         free((*session)->memory[i].known);
+        free((*session)->memory[i].items);
     }
     while ((*session)->first_event != NULL) {
         Event *next = (*session)->first_event->next;
@@ -554,7 +688,7 @@ static bool Session__Greet(Session *session, Peer *peer, Message *hello) {
             Session__Send(peer, &pose);
         }
     }
-    session->players[number] = (SessionPlayer){.present = true, .hero = hero};
+    session->players[number] = (SessionPlayer){.present = true, .visit = ++session->visits, .hero = hero};
     peer->greeted            = true;
     peer->number             = number;
     const Message news       = Session__CreateHeroMessage(session, number, true);
@@ -641,6 +775,7 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
         if (fresh && !player->present) {
             Session__AddNews(session, hero.name, true);
         }
+        player->visit   = player->present ? player->visit : ++session->visits;
         player->present = true;
         player->hero    = hero;
         break;

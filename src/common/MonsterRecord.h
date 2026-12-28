@@ -55,6 +55,8 @@ typedef struct AllyRecord {
     HeroLook look;
     uint8_t  level;
     uint32_t defense;
+    uint16_t thorns; // Damage to those who hit it
+    uint16_t thorns_percent;
 } AllyRecord;
 
 void       AllyRecord_Write(Message *message, const AllyRecord *record);
