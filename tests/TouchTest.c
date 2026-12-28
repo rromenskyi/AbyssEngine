@@ -78,21 +78,17 @@ int main(void) {
     Touch_Release(touch, 7, 0, 0);
     assert(!Touch_IsOn(touch, TOUCH_BUTTON_NAMES));
 
-    // Panels: click, use, carry
-    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);
-    expect(touch, TOUCH_ACTION_MOVE, 500, 300);
-    expect_nothing(touch); // The name of the item appears first
-    Touch_Release(touch, 1, 503, 301);
-    expect(touch, TOUCH_ACTION_MOVE, 503, 301);
-    expect_click(touch, false, 503, 301);
-    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);
-    Touch_Update(touch, 500);
-    Touch_Release(touch, 1, 500, 300);
-    expect(touch, TOUCH_ACTION_MOVE, 500, 300);
-    expect_click(touch, true, 500, 300);
+    // Items: short and long touches ask what to do with it, pulling carries
+    for (int time = 0; time <= 500; time += 500) {
+        Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_ITEM);
+        Touch_Update(touch, (uint64_t)time);
+        Touch_Release(touch, 1, 500, 300);
+        expect(touch, TOUCH_ACTION_MOVE, 500, 300);
+        expect_click(touch, true, 500, 300);
+    }
     expect(touch, TOUCH_ACTION_MOVE, 500, 300);
     expect_nothing(touch);
-    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);
+    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_ITEM);
     Touch_Move(touch, 1, 540, 340);
     Touch_Update(touch, 5000);
     Touch_Release(touch, 1, 600, 100);
@@ -101,6 +97,11 @@ int main(void) {
     expect(touch, TOUCH_ACTION_MOVE, 600, 100);
     expect_click(touch, false, 600, 100);
     expect_nothing(touch);
+    Touch_Press(touch, 1, 600, 100, TOUCH_PLACE_HAND);
+    Touch_Update(touch, 5000);
+    Touch_Release(touch, 1, 600, 100);
+    expect(touch, TOUCH_ACTION_MOVE, 600, 100);
+    expect_click(touch, false, 600, 100);
 
     // The belt is for drinking
     Touch_Press(touch, 1, 430, 570, TOUCH_PLACE_BELT);
@@ -120,26 +121,21 @@ int main(void) {
     expect_nothing(touch);
 
     // And nothing that was still waiting happens afterwards
-    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_PANEL);
+    Touch_Press(touch, 1, 500, 300, TOUCH_PLACE_ITEM);
     Touch_Release(touch, 1, 500, 300);
     Touch_Reset(touch);
     expect_nothing(touch);
 
-    // Shops: neither looking at things nor slipping buys them
-    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
-    Touch_Update(touch, 1000);
-    Touch_Release(touch, 1, 100, 200);
-    expect(touch, TOUCH_ACTION_MOVE, 100, 200);
-    expect_nothing(touch);
-    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
+    // Shops: nothing is ever carried out of them
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_WARE);
     Touch_Move(touch, 1, 160, 200);
     Touch_Release(touch, 1, 160, 200);
     expect(touch, TOUCH_ACTION_MOVE, 160, 200);
     expect_nothing(touch);
-    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_SHOP);
+    Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_WARE);
     Touch_Release(touch, 1, 100, 200);
     expect(touch, TOUCH_ACTION_MOVE, 100, 200);
-    expect_click(touch, false, 100, 200);
+    expect_click(touch, true, 100, 200);
 
     // Menus: slow children also press buttons
     Touch_Press(touch, 1, 100, 200, TOUCH_PLACE_MENU);

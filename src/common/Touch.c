@@ -124,7 +124,7 @@ void Touch_Move(Touch *touch, int64_t id, int x, int y) {
     if (finger->place != TOUCH_PLACE_WORLD && !finger->pulled && !finger->done &&
         abs(x - finger->start_x) + abs(y - finger->start_y) > PULL_LENGTH) {
         finger->pulled = true;
-        if (finger->place == TOUCH_PLACE_SHOP || finger->place == TOUCH_PLACE_MENU) {
+        if (finger->place == TOUCH_PLACE_WARE || finger->place == TOUCH_PLACE_MENU) {
             finger->done = true;
         } else {
             Touch__Click(touch, false, finger->start_x, finger->start_y);
@@ -150,7 +150,9 @@ void Touch_Release(Touch *touch, int64_t id, int x, int y) {
     if (finger.place == TOUCH_PLACE_WORLD) {
         Touch__Add(touch, TOUCH_ACTION_LEFT_UP, x, y);
     } else if (!finger.done) {
-        Touch__Click(touch, finger.place == TOUCH_PLACE_BELT && !finger.pulled, x, y);
+        const bool right =
+            finger.place == TOUCH_PLACE_BELT || finger.place == TOUCH_PLACE_ITEM || finger.place == TOUCH_PLACE_WARE;
+        Touch__Click(touch, right && !finger.pulled, x, y);
     }
 }
 
@@ -175,12 +177,11 @@ void Touch_Update(Touch *touch, uint64_t delta) {
             continue;
         }
         finger->time += delta;
-        if (i == touch->pointer && finger->place != TOUCH_PLACE_WORLD && finger->place != TOUCH_PLACE_MENU &&
-            !finger->pulled && !finger->done && finger->time >= HOLD_TIME) {
+        const bool waits =
+            finger->place == TOUCH_PLACE_BELT || finger->place == TOUCH_PLACE_ITEM || finger->place == TOUCH_PLACE_WARE;
+        if (i == touch->pointer && waits && !finger->pulled && !finger->done && finger->time >= HOLD_TIME) {
             finger->done = true;
-            if (finger->place != TOUCH_PLACE_SHOP) {
-                Touch__Click(touch, finger->place == TOUCH_PLACE_PANEL, finger->x, finger->y);
-            }
+            Touch__Click(touch, finger->place != TOUCH_PLACE_BELT, finger->x, finger->y);
         }
     }
 }

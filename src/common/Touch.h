@@ -6,15 +6,16 @@
 
 // Turns fingers into what a mouse would do. Knows nothing about the screen and the system.
 //
-// In the world a finger is the held left button. On panels a short touch is a click, a long one uses things like the
-// right button, and pulling something carries it to where the finger ends. In the belt a short touch drinks.
+// In the world a finger is the held left button. Buttons and empty places of panels are clicked. A touch of an item is
+// a click with the right button, and pulling it carries it to where the finger ends. In the belt a short touch drinks.
 #define TOUCH_MAX_FINGERS 10
 
 typedef enum TouchPlace {
     TOUCH_PLACE_WORLD,
-    TOUCH_PLACE_PANEL,
+    TOUCH_PLACE_HAND, // Something is carried: every touch is a click
     TOUCH_PLACE_BELT,
-    TOUCH_PLACE_SHOP, // Only a short touch buys, a long one just shows what it is
+    TOUCH_PLACE_ITEM, // Touching tells what can be done with it, pulling carries it
+    TOUCH_PLACE_WARE, // The same, but nobody carries things out of a shop
     TOUCH_PLACE_MENU  // Everything is a click, except pulling
 } TouchPlace;
 

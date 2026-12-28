@@ -52,6 +52,10 @@
 #define MINI_Y                  519
 #define MINI_WIDTH              152
 #define MINI_HEIGHT             26
+#define CARD_BUTTONS            4 // At most
+#define CARD_WIDTH              112
+#define CARD_HEIGHT             46
+#define CARD_Y                  496 // Below the other panels
 #define NO_SLOT                 (-1)
 #define TOUCH_SLOTS             3 // Buttons for skills
 #define MINI_TOUCH_SCALE        2 // For fingers, still fits below the other panels
@@ -198,6 +202,26 @@ typedef struct ItemSpot {
     int       y;
 } ItemSpot;
 
+// What fingers can do with a thing. It is asked for with buttons, because fingers slip and cannot just point.
+typedef enum CardKind { CARD_NONE, CARD_ITEM, CARD_WARE, CARD_SALE, CARD_SOCKET } CardKind;
+
+typedef enum CardAction {
+    CARD_ACTION_NONE,
+    CARD_ACTION_USE,
+    CARD_ACTION_TAKE_OFF,
+    CARD_ACTION_STORE, // Into the stash, or out of it
+    CARD_ACTION_SELL,
+    CARD_ACTION_DROP,
+    CARD_ACTION_BUY,
+    CARD_ACTION_INSERT,
+    CARD_ACTION_CLOSE
+} CardAction;
+
+typedef struct Card {
+    CardKind  kind;
+    SDL_Point place; // Of the item on the screen, or where the one in the hand was let go
+} Card;
+
 struct GamePanels {
     HeroSave         hero; // A copy, the caller may switch to another hero before the last save
     const char      *palette_name;
@@ -274,6 +298,9 @@ struct GamePanels {
     bool             skill_key_was_down;
     bool             hotkeys_were_down[HERO_HOTKEY_COUNT];
     Sprite          *class_icons;
+    Card             card;
+    bool             dropping;
+    Label           *card_label;
     int              slot;       // The button for fingers that gets the chosen skill, or NO_SLOT
     enum PanelButton choosing;   // The button of the skill that is being chosen, or BUTTON_NONE
     int              guard;      // Percent of defense during an attack
@@ -714,7 +741,9 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         Label_SetAlignment(result->tab_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
         Label_SetText(result->tab_labels[i], tab_names[i]);
     }
+    result->card_label    = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     result->message_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
+    Label_SetAlignment(result->card_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_CENTER);
     Label_SetAlignment(result->message_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_BEGIN);
 
     result->hero_table = HeroTable_Create();
@@ -797,6 +826,7 @@ void GamePanels_Destroy(GamePanels **panels) {
     Label_Destroy(&old->hint_labels[0]);
     Label_Destroy(&old->hint_labels[1]);
     Label_Destroy(&old->message_label);
+    Label_Destroy(&old->card_label);
     QuestPanel_Destroy(&old->quests);
     WaypointPanel_Destroy(&old->waypoints);
     SkillPanel_Destroy(&old->skill_panel);
@@ -897,11 +927,13 @@ static enum PanelButton GamePanels__FindButton(const GamePanels *panels, int x, 
     return BUTTON_NONE;
 }
 
-static bool GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y);
+static bool       GamePanels__IsOverPortrait(const GamePanels *panels, int x, int y);
+static CardAction GamePanels__FindCardAction(const GamePanels *panels, int x, int y);
 
 bool GamePanels_IsOver(const GamePanels *panels, int x, int y) {
     const SDL_Rect mini = GamePanels__GetMiniArea();
-    return panels->choosing != BUTTON_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
+    return panels->choosing != BUTTON_NONE || (panels->identifier != NO_ITEM && TouchManager_IsActive()) ||
+           GamePanels__FindCardAction(panels, x, y) != CARD_ACTION_NONE || y >= SCREEN_HEIGHT - CONTROL_HEIGHT ||
            (y >= SCREEN_HEIGHT - CORNER_HEIGHT && (x < CORNER_WIDTH || x >= SCREEN_WIDTH - CORNER_WIDTH)) ||
            (panels->right != RIGHT_NONE && x >= INVENTORY_X) || (panels->left != LEFT_NONE && x < INVENTORY_X) ||
            (panels->mini_open && GamePanels__Contains(&mini, x, y)) || GamePanels__IsOverPortrait(panels, x, y);
@@ -921,10 +953,8 @@ int GamePanels_FindBelt(int x, int y) {
 
 static int GamePanels__FindWare(const GamePanels *panels, int x, int y);
 
-bool GamePanels_IsHolding(const GamePanels *panels) { return Inventory_FindHeld(&panels->inventory) != NO_ITEM; }
-
-bool GamePanels_IsOverWare(const GamePanels *panels, int x, int y) {
-    return !GamePanels_IsHolding(panels) && GamePanels__FindWare(panels, x, y) != NO_WARE;
+static bool GamePanels__IsHolding(const GamePanels *panels) {
+    return Inventory_FindHeld(&panels->inventory) != NO_ITEM;
 }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {
@@ -1739,7 +1769,11 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
     }
     const int held = Inventory_FindHeld(&panels->inventory);
     const int ware = GamePanels__FindWare(panels, x, y);
-    if (held != NO_ITEM) {
+    if (held != NO_ITEM && TouchManager_IsActive()) {
+        panels->card = (Card){
+            CARD_SALE, {x, y}
+        };
+    } else if (held != NO_ITEM) {
         GamePanels__Sell(panels, held);
     } else if (ware != NO_WARE) {
         GamePanels__Buy(panels, ware);
@@ -1757,6 +1791,15 @@ static bool GamePanels__CanWear(GamePanels *panels, int index) {
         return false;
     }
     return true;
+}
+
+static bool GamePanels__FitsSocket(const GamePanels *panels, int held, int index) {
+    if (index == NO_ITEM || !panels->inventory.items[held].kind->socketable) {
+        return false;
+    }
+    HeroItem copy = panels->inventory.items[index].saved;
+    return ItemMagic_Insert(&panels->magic, panels->inventory.items[index].kind, &copy,
+                            panels->inventory.items[held].kind, &panels->inventory.items[held].saved);
 }
 
 // Returns false if the item in the hand does not belong into a socket of the other one
@@ -1854,7 +1897,8 @@ static void GamePanels__StartIdentifying(GamePanels *panels, int index) {
     } else {
         panels->identifier = index;
         panels->right      = RIGHT_INVENTORY;
-        GamePanels__ShowMessage(panels, "Click the item to identify");
+        GamePanels__ShowMessage(panels,
+                                TouchManager_IsActive() ? "Touch the item to identify" : "Click the item to identify");
     }
 }
 
@@ -2098,6 +2142,10 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
         return;
     } else if (held == NO_ITEM) {
         panels->changed |= Inventory_PickUp(&panels->inventory, index);
+    } else if (TouchManager_IsActive() && GamePanels__FitsSocket(panels, held, index)) {
+        panels->card = (Card){
+            CARD_SOCKET, {x, y}
+        };
     } else if (GamePanels__FillSocket(panels, held, index)) {
         return;
     } else if (spot.place == ITEM_PLACE_HIRELING) {
@@ -2107,13 +2155,184 @@ static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {
     }
 }
 
+// Returns the item that the card is about, or NO_ITEM
+static int GamePanels__FindCardItem(const GamePanels *panels) {
+    ItemSpot spot;
+    return GamePanels__FindSpot(panels, panels->card.place.x, panels->card.place.y, &spot)
+               ? Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y)
+               : NO_ITEM;
+}
+
+// Lists what can be done now. Returns the number of actions, zero if there is no card.
+static int GamePanels__ListCard(const GamePanels *panels, CardAction actions[CARD_BUTTONS]) {
+    const bool held  = GamePanels__IsHolding(panels);
+    int        count = 0;
+    switch (panels->card.kind) {
+    case CARD_ITEM: {
+        const int index = held ? NO_ITEM : GamePanels__FindCardItem(panels);
+        if (index == NO_ITEM) {
+            break;
+        }
+        const InventoryItem *item  = &panels->inventory.items[index];
+        const ItemPlace      place = item->saved.place;
+        const bool           worn  = place == ITEM_PLACE_EQUIPMENT || place == ITEM_PLACE_HIRELING;
+        const bool           used  = item->kind->beltable || GamePanels__IsIdentifier(item->kind);
+        if (worn) {
+            actions[count++] = CARD_ACTION_TAKE_OFF;
+        } else if (item->kind->slots != 0 || used) {
+            actions[count++] = CARD_ACTION_USE;
+        }
+        if (panels->left == LEFT_STASH && !worn) {
+            actions[count++] = CARD_ACTION_STORE;
+        }
+        if (GamePanels_IsTrading(panels) && place == ITEM_PLACE_BACKPACK) {
+            actions[count++] = CARD_ACTION_SELL;
+        }
+        actions[count++] = CARD_ACTION_DROP;
+        break;
+    }
+    case CARD_WARE:
+        if (!held && GamePanels__FindWare(panels, panels->card.place.x, panels->card.place.y) != NO_WARE) {
+            actions[count++] = CARD_ACTION_BUY;
+            actions[count++] = CARD_ACTION_CLOSE;
+        }
+        break;
+    case CARD_SALE:
+        if (held && GamePanels_IsTrading(panels)) {
+            actions[count++] = CARD_ACTION_SELL;
+            actions[count++] = CARD_ACTION_CLOSE;
+        }
+        break;
+    case CARD_SOCKET:
+        if (held && GamePanels__FindCardItem(panels) != NO_ITEM) {
+            actions[count++] = CARD_ACTION_INSERT;
+            actions[count++] = CARD_ACTION_CLOSE;
+        }
+        break;
+    default:
+        break;
+    }
+    return count;
+}
+
+static SDL_Rect GamePanels__GetCardArea(int position, int count) {
+    return (SDL_Rect){(SCREEN_WIDTH / 2) - (count * CARD_WIDTH / 2) + (position * CARD_WIDTH) + 2, CARD_Y,
+                      CARD_WIDTH - 4, CARD_HEIGHT};
+}
+
+static CardAction GamePanels__FindCardAction(const GamePanels *panels, int x, int y) {
+    CardAction actions[CARD_BUTTONS];
+    const int  count = GamePanels__ListCard(panels, actions);
+    for (int i = 0; i < count; i++) {
+        const SDL_Rect area = GamePanels__GetCardArea(i, count);
+        if (GamePanels__Contains(&area, x, y)) {
+            return actions[i];
+        }
+    }
+    return CARD_ACTION_NONE;
+}
+
+// Puts an item, or the one in the hand, into the first place with enough room. Returns false if there is none.
+static bool GamePanels__MoveTo(GamePanels *panels, int index, ItemPlace place) {
+    const bool stash = place == ITEM_PLACE_STASH;
+    Inventory  start = panels->inventory;
+    if (Inventory_FindHeld(&start) == NO_ITEM && !Inventory_PickUp(&start, index)) {
+        return false;
+    }
+    for (int y = 0; y < (stash ? STASH_ROWS : BACKPACK_ROWS); y++) {
+        for (int x = 0; x < (stash ? STASH_COLUMNS : BACKPACK_COLUMNS); x++) {
+            Inventory copy = start;
+            if (Inventory_PutDown(&copy, place, x, y) && Inventory_FindHeld(&copy) == NO_ITEM) {
+                panels->inventory = copy;
+                panels->changed   = true;
+                return true;
+            }
+        }
+    }
+    GamePanels__ShowMessage(panels, stash ? "There is no room in the stash" : "There is no room in the backpack");
+    return false;
+}
+
+static void GamePanels__UseCard(GamePanels *panels, CardAction action) {
+    const Card card  = panels->card;
+    const int  held  = Inventory_FindHeld(&panels->inventory);
+    const int  index = held == NO_ITEM ? GamePanels__FindCardItem(panels) : held;
+    panels->card     = (Card){0};
+    switch (action) {
+    case CARD_ACTION_USE:
+        GamePanels__UseItem(panels, index);
+        break;
+    case CARD_ACTION_TAKE_OFF:
+        GamePanels__MoveTo(panels, index, ITEM_PLACE_BACKPACK);
+        break;
+    case CARD_ACTION_STORE:
+        GamePanels__MoveTo(panels, index,
+                           panels->inventory.items[index].saved.place == ITEM_PLACE_STASH ? ITEM_PLACE_BACKPACK
+                                                                                          : ITEM_PLACE_STASH);
+        break;
+    case CARD_ACTION_SELL:
+        GamePanels__Sell(panels, index);
+        break;
+    case CARD_ACTION_DROP:
+        panels->dropping = Inventory_PickUp(&panels->inventory, index);
+        break;
+    case CARD_ACTION_BUY:
+        GamePanels__Buy(panels, GamePanels__FindWare(panels, card.place.x, card.place.y));
+        break;
+    case CARD_ACTION_INSERT: {
+        ItemSpot spot;
+        if (GamePanels__FindSpot(panels, card.place.x, card.place.y, &spot)) {
+            GamePanels__FillSocket(panels, held, Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y));
+        }
+        break;
+    }
+    default:
+        if (held != NO_ITEM) { // Nothing happens to it
+            GamePanels__MoveTo(panels, held, ITEM_PLACE_BACKPACK);
+        }
+        break;
+    }
+}
+
+const ItemKind *GamePanels_TakeDropped(GamePanels *panels, HeroItem *item) {
+    const bool dropping = panels->dropping;
+    panels->dropping    = false;
+    return dropping ? GamePanels_TakeHeld(panels, item) : NULL;
+}
+
+TouchPlace GamePanels_GetTouchPlace(const GamePanels *panels, int x, int y) {
+    ItemSpot spot;
+    if (panels->choosing != BUTTON_NONE || panels->identifier != NO_ITEM ||
+        GamePanels__FindCardAction(panels, x, y) != CARD_ACTION_NONE) {
+        return TOUCH_PLACE_MENU;
+    }
+    if (GamePanels__IsHolding(panels)) {
+        return TOUCH_PLACE_HAND;
+    }
+    if (GamePanels__FindWare(panels, x, y) != NO_WARE) {
+        return TOUCH_PLACE_WARE;
+    }
+    if (GamePanels_FindBelt(x, y) >= 0) {
+        return TOUCH_PLACE_BELT;
+    }
+    return GamePanels__FindSpot(panels, x, y, &spot) &&
+                   Inventory_FindAt(&panels->inventory, spot.place, spot.x, spot.y) != NO_ITEM
+               ? TOUCH_PLACE_ITEM
+               : TOUCH_PLACE_MENU;
+}
+
 // Items are used with the right mouse button, those in the belt also with the number keys. It also buys, but never
 // sells: for that the item has to be carried to the trader.
 static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
     bool     right_down;
     ItemSpot spot;
     InputManager_GetMouseButtons(NULL, NULL, &right_down);
-    if (right_down && !panels->right_was_down && panels->identifier != NO_ITEM) {
+    if (right_down && !panels->right_was_down && TouchManager_IsActive() && GamePanels_FindBelt(x, y) < 0) {
+        const bool ware = GamePanels__FindWare(panels, x, y) != NO_WARE;
+        panels->card    = (Card){
+            ware ? CARD_WARE : CARD_ITEM, {x, y}
+        };
+    } else if (right_down && !panels->right_was_down && panels->identifier != NO_ITEM) {
         panels->identifier = NO_ITEM; // Changed the mind
     } else if (right_down && !panels->right_was_down && GamePanels__IsOverPortrait(panels, x, y)) {
         GamePanels__ToggleHireling(panels);
@@ -2345,6 +2564,14 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
 
     GamePanels_UpdateTime(panels, delta);
+    if (mouse_down && !panels->mouse_was_down && panels->card.kind != CARD_NONE) {
+        const CardAction action = GamePanels__FindCardAction(panels, x, y);
+        if (action != CARD_ACTION_NONE) {
+            GamePanels__UseCard(panels, action);
+            panels->mouse_was_down = true; // Not meant for what is below
+        }
+        panels->card = (Card){0};
+    }
     GamePanels__UpdateUse(panels, x, y);
     GamePanels__UpdateHotkeys(panels, x, y);
 
@@ -2410,7 +2637,9 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         }
     } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
-        if (GamePanels__IsOverPortrait(panels, x, y)) {
+        if (GamePanels__IsOverPortrait(panels, x, y) && TouchManager_IsActive() && !GamePanels__IsHolding(panels)) {
+            GamePanels__ToggleHireling(panels);
+        } else if (GamePanels__IsOverPortrait(panels, x, y)) {
             GamePanels__HealHireling(panels);
         }
         if (button == BUTTON_NONE && panels->left == LEFT_CHARACTER) {
@@ -3181,7 +3410,7 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     } else if (button == BUTTON_LEFT_SKILL || button == BUTTON_RIGHT_SKILL) {
         GamePanels__DrawSkillHint(panels, &button_infos[button].bounds,
                                   button == BUTTON_LEFT_SKILL ? panels->skills.left : panels->skills.right,
-                                  "Click: choose another skill");
+                                  TouchManager_IsActive() ? "" : "Click: choose another skill");
     } else if (button == BUTTON_REPAIR) {
         snprintf(text, sizeof(text), "Repair everything: %d gold", GamePanels__GetRepairCost(panels));
         GamePanels__DrawHint(panels, &button_infos[button].bounds, text, "");
@@ -3214,7 +3443,8 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
     } else if (GamePanels__IsOverPortrait(panels, x, y)) {
         const SDL_Rect portrait = GamePanels__GetPortrait(panels);
         const SDL_Rect below    = {portrait.x + 60, portrait.y + 90, portrait.w, portrait.h};
-        snprintf(text, sizeof(text), "%s, level %d. Right click: her things (O)",
+        snprintf(text, sizeof(text),
+                 TouchManager_IsActive() ? "%s, level %d" : "%s, level %d. Right click: her things (O)",
                  GamePanels_GetHirelingName(&panels->hero.hireling), panels->hero.hireling.level);
         GamePanels__DrawHint(panels, &below, text, "Drop a healing potion here to heal her");
     } else if (GamePanels__Contains(&mana, x, y)) {
@@ -3255,9 +3485,9 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
             snprintf(text, sizeof(text), "Quantity: %d%s", item->saved.quantity, GamePanels__GetQuiverHint(item->kind));
         } else if (item->kind->slots != 0 && spot.place != ITEM_PLACE_EQUIPMENT && spot.place != ITEM_PLACE_HIRELING &&
                    !item->saved.unidentified) {
-            snprintf(text, sizeof(text), "Right click: put on");
+            snprintf(text, sizeof(text), TouchManager_IsActive() ? "" : "Right click: put on");
         } else if (item->kind->beltable || GamePanels__IsIdentifier(item->kind)) {
-            snprintf(text, sizeof(text), "Right click: use");
+            snprintf(text, sizeof(text), TouchManager_IsActive() ? "" : "Right click: use");
         }
         GamePanels__DrawItemHint(panels, &area, item, text);
     }
@@ -3333,6 +3563,41 @@ static void GamePanels__DrawAllies(GamePanels *panels) {
     }
 }
 
+static void GamePanels__DrawCard(GamePanels *panels) {
+    static const char *const names[] = {
+        [CARD_ACTION_USE] = "Use",       [CARD_ACTION_TAKE_OFF] = "Take off", [CARD_ACTION_STORE] = "Store",
+        [CARD_ACTION_SELL] = "Sell",     [CARD_ACTION_DROP] = "Drop",         [CARD_ACTION_BUY] = "Buy",
+        [CARD_ACTION_INSERT] = "Insert", [CARD_ACTION_CLOSE] = "Cancel"};
+    CardAction actions[CARD_BUTTONS];
+    const int  count = GamePanels__ListCard(panels, actions);
+    const int  held  = Inventory_FindHeld(&panels->inventory);
+    const int  index = held == NO_ITEM ? GamePanels__FindCardItem(panels) : held;
+    for (int i = 0; i < count; i++) {
+        const SDL_Rect       area = GamePanels__GetCardArea(i, count);
+        const InventoryItem *item = index == NO_ITEM ? NULL : &panels->inventory.items[index];
+        char                 text[32];
+        snprintf(text, sizeof(text), "%s", names[actions[i]]);
+        if (actions[i] == CARD_ACTION_USE && item->kind->slots != 0) {
+            snprintf(text, sizeof(text), "Put on");
+        } else if (actions[i] == CARD_ACTION_STORE && item->saved.place == ITEM_PLACE_STASH) {
+            snprintf(text, sizeof(text), "Take");
+        } else if (actions[i] == CARD_ACTION_SELL) {
+            snprintf(text, sizeof(text), "Sell: %d", GamePanels__GetOffer(panels, item));
+        } else if (actions[i] == CARD_ACTION_BUY) {
+            const Shop     *shop = GamePanels__GetShop(panels);
+            const ShopWare *ware =
+                &shop->wares[GamePanels__FindWare(panels, panels->card.place.x, panels->card.place.y)];
+            snprintf(text, sizeof(text), "Buy: %d", Shop_GetPrice(shop, ware->kind, ware->quantity));
+        }
+        GamePanels__Fill(&area, 0x18, 0x10, 0x08, 0xF0);
+        SDL_SetRenderDrawColor(sdl_renderer, 0xC7, 0xB3, 0x77, 0xFF);
+        Draw_Outline(&area);
+        SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+        Label_SetText(panels->card_label, text);
+        Label_Draw(panels->card_label, area.x + (area.w / 2), area.y + (area.h / 2));
+    }
+}
+
 void GamePanels_Draw(GamePanels *panels) {
     int x;
     int y;
@@ -3350,10 +3615,16 @@ void GamePanels_Draw(GamePanels *panels) {
         Label_Draw(panels->message_label, SCREEN_WIDTH / 2, 35);
     }
 
-    const int held = Inventory_FindHeld(&panels->inventory);
+    const int  held = Inventory_FindHeld(&panels->inventory);
+    CardAction actions[CARD_BUTTONS];
+    if (GamePanels__ListCard(panels, actions) > 0) {
+        x = panels->card.place.x;
+        y = panels->card.place.y;
+    }
     if (held == NO_ITEM) {
         GamePanels__DrawHints(panels, x, y);
     } else {
         GamePanels__DrawHeldItem(panels, held, x, y);
     }
+    GamePanels__DrawCard(panels);
 }

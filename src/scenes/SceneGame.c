@@ -561,12 +561,7 @@ static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
     if (!GamePanels_IsOver(scene->panels, x, y)) {
         return TOUCH_PLACE_WORLD;
     }
-    if (GamePanels_IsOverWare(scene->panels, x, y)) {
-        return TOUCH_PLACE_SHOP;
-    }
-    // Things in the hand are put into the belt
-    return GamePanels_FindBelt(x, y) >= 0 && !GamePanels_IsHolding(scene->panels) ? TOUCH_PLACE_BELT
-                                                                                  : TOUCH_PLACE_PANEL;
+    return GamePanels_GetTouchPlace(scene->panels, x, y);
 }
 
 // The pictures of the buttons for fingers
@@ -3543,6 +3538,11 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     }
     if (controlled) {
         GamePanels_Update(scene->panels, delta);
+        HeroItem        item;
+        const ItemKind *dropped = GamePanels_TakeDropped(scene->panels, &item);
+        if (dropped != NULL) {
+            Game__Drop(scene, dropped, &item, scene->walker.x, scene->walker.y);
+        }
         Game__UpdateDialog(scene, delta);
     } else {
         GamePanels_UpdateTime(scene->panels, delta);

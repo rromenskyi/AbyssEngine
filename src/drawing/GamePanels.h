@@ -7,6 +7,7 @@
 #include "../common/ItemMagic.h"
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
+#include "../common/Touch.h"
 #include "WaypointPanel.h"
 #include <SDL3/SDL.h>
 #include <stdint.h>
@@ -24,10 +25,10 @@ void        GamePanels_UpdateTime(GamePanels *panels, uint64_t delta); // Only w
 void        GamePanels_Draw(GamePanels *panels); // Call this last, it also draws the item in the hand
 
 bool GamePanels_IsMouseOver(const GamePanels *panels);
-bool GamePanels_IsOver(const GamePanels *panels, int x, int y);     // The same for any place
-int  GamePanels_FindBelt(int x, int y);                             // The column of the belt, or -1
-bool GamePanels_IsOverWare(const GamePanels *panels, int x, int y); // A click would buy it
-bool GamePanels_IsHolding(const GamePanels *panels);
+bool GamePanels_IsOver(const GamePanels *panels, int x, int y); // The same for any place
+int  GamePanels_FindBelt(int x, int y);                         // The column of the belt, or -1
+
+TouchPlace GamePanels_GetTouchPlace(const GamePanels *panels, int x, int y); // Only for places over the panels
 
 // The buttons for fingers. Each has the skill of a function key.
 int  GamePanels_GetSlotSkill(const GamePanels *panels, int slot); // The index, or NO_SKILL if it is free
@@ -82,7 +83,8 @@ int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of 
 
 // Takes the item out of the hand. Returns NULL if there is none.
 const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item);
-SDL_Color       GamePanels_GetColor(const HeroItem *item); // For its name
+const ItemKind *GamePanels_TakeDropped(GamePanels *panels, HeroItem *item); // The same after the button to drop it
+SDL_Color       GamePanels_GetColor(const HeroItem *item);                  // For its name
 
 // What magic items do. The first one returns the sum of everything that is worn.
 int                GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
