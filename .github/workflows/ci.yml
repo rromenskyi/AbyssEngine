@@ -81,8 +81,9 @@ jobs:
                         ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
                     fi
 
-            -   name: Keep the built libraries
-                uses: actions/cache@v6
+            -   name: Get the libraries of an earlier build
+                id: libraries
+                uses: actions/cache/restore@v6
                 with:
                     path: vcpkg-cache
                     key: vcpkg-${{ matrix.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}
@@ -98,6 +99,13 @@ jobs:
                     -DGITHUB_ACTIONS=1
                     -DABYSS_BUILD_NUMBER=${{ github.run_number }}
                     -DABYSS_VERSION_TEXT="build ${{ github.run_number }} (${GITHUB_SHA::7})"
+
+            -   name: Keep the libraries, even if something fails later
+                if: steps.libraries.outputs.cache-hit != 'true'
+                uses: actions/cache/save@v6
+                with:
+                    path: vcpkg-cache
+                    key: ${{ steps.libraries.outputs.cache-primary-key }}
 
             -   name: Build
                 run: cmake --build build --config Release --parallel

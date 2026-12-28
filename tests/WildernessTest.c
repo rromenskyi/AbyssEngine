@@ -33,6 +33,36 @@ static void generate(Wilderness *w, const WildernessPlan *plan, WildernessSide s
     }
 }
 
+static bool is_same_point(PathPoint a, PathPoint b) { return a.x == b.x && a.y == b.y; }
+
+// The bytes between the fields may differ, so the whole cannot be compared at once
+static void check_same(const Wilderness *a, const Wilderness *b) {
+    assert(a->piece_count == b->piece_count && a->road_length == b->road_length);
+    assert(a->branch_length == b->branch_length && a->side_road_length == b->side_road_length);
+    assert(a->pass_count == b->pass_count);
+    for (int i = 0; i < a->piece_count; i++) {
+        const WildernessPiece *p = &a->pieces[i];
+        const WildernessPiece *q = &b->pieces[i];
+        assert(p->preset == q->preset && p->file == q->file && p->x == q->x && p->y == q->y);
+        assert(p->width == q->width && p->height == q->height && p->closed == q->closed);
+    }
+    for (int i = 0; i < a->road_length; i++) {
+        assert(is_same_point(a->road[i], b->road[i]));
+    }
+    for (int i = 0; i < a->branch_length; i++) {
+        assert(is_same_point(a->branch[i], b->branch[i]));
+    }
+    for (int i = 0; i < a->side_road_length; i++) {
+        assert(is_same_point(a->side_road[i], b->side_road[i]));
+    }
+    for (int i = 0; i < a->pass_count; i++) {
+        assert(a->passes[i].side == b->passes[i].side && a->passes[i].x == b->passes[i].x);
+        assert(a->passes[i].y == b->passes[i].y && is_same_point(a->passes[i].arrival, b->passes[i].arrival));
+    }
+    assert(is_same_point(a->waypoint, b->waypoint) && is_same_point(a->goal, b->goal));
+    assert(a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom);
+}
+
 // Without a plan it is the Blood Moor
 static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan) {
     const bool plains = plan != NULL;
@@ -40,7 +70,7 @@ static void check(WildernessSide side, uint32_t seed, const WildernessPlan *plan
     Wilderness again;
     generate(&w, plan, side, seed);
     generate(&again, plan, side, seed);
-    assert(memcmp(&w, &again, sizeof(w)) == 0);
+    check_same(&w, &again);
     assert(w.piece_count > 0 && w.piece_count < WILDERNESS_MAX_PIECES);
     assert(w.right - w.left <= MAP_SIZE && w.bottom - w.top <= MAP_SIZE);
     assert(w.left < 0 && w.top < 0);
