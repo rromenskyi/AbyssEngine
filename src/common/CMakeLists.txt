@@ -22,10 +22,13 @@ target_sources(${PROJECT_NAME}
         ItemTable.c ItemTable.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
+        Message.c Message.h
         MpqStream.c MpqStream.h
+        Network.c Network.h
         PathFinder.c PathFinder.h
         ResourcePaths.h
         RingBuffer.c RingBuffer.h
+        Session.c Session.h
         Shop.c Shop.h
         SkillText.c SkillText.h
         Skills.c Skills.h

@@ -9,5 +9,6 @@ target_sources(${PROJECT_NAME}
         PngImage.c PngImage.h
         Process.c Process.h
         Sha256.c Sha256.h
+        Socket.c Socket.h
         WavDecompress.c WavDecompress.h
 )

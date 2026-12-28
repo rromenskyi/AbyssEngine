@@ -97,7 +97,7 @@ endif ()
 
 # if WIN32 then SDL2::SDL2main needs to be linked
 if (WIN32)
-    set(ADDITIONAL_LIBRARIES SDL2::SDL2main)
+    set(ADDITIONAL_LIBRARIES SDL2::SDL2main ws2_32)
 endif ()
 
 if (APPLE)

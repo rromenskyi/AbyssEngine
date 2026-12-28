@@ -1,0 +1,191 @@
+#include "Network.h"
+#include "Logging.h"
+#include "Message.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define QUESTION        0x3F425941U
+#define ANSWER          0x21425941U
+#define ASK_INTERVAL    1000 // Milliseconds
+#define FORGET_TIME     3500
+#define PACKETS_A_FRAME 16
+
+struct Network {
+    Session *session;
+    Socket  *listener; // Only of the host
+    Socket  *answers;  // For those who search
+    uint32_t id;
+};
+
+struct NetworkSearch {
+    Socket   *socket; // NULL without a network
+    uint16_t  port;
+    uint64_t  time; // Until the next question
+    FoundGame games[NETWORK_MAX_FOUND];
+    int       count;
+};
+
+static int Network__Send(void *context, const void *data, size_t size) { return Socket_Send(context, data, size); }
+
+static int Network__Receive(void *context, void *data, size_t size) { return Socket_Receive(context, data, size); }
+
+static void Network__Close(void *context) {
+    Socket *socket = context;
+    Socket_Destroy(&socket);
+}
+
+static Link Network__CreateLink(Socket *socket) {
+    return (Link){socket, Network__Send, Network__Receive, Network__Close};
+}
+
+Network *Network_Host(const SessionHero *hero, uint32_t seed, uint16_t port) {
+    Socket *listener = Socket_Listen(port);
+    if (listener == NULL) {
+        return NULL;
+    }
+    Network *result = calloc(1, sizeof(Network));
+    FAIL_IF_NULL(result);
+    result->listener = listener;
+    result->id       = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)result ^ seed;
+    result->answers  = Socket_OpenPackets(port); // Without it the address has to be typed
+    result->session  = Session_CreateHost(hero, seed);
+    return result;
+}
+
+Network *Network_Join(const SessionHero *hero, const char *address, uint16_t port) {
+    Socket *socket = Socket_Connect(address, port);
+    if (socket == NULL) {
+        return NULL;
+    }
+    Network *result = calloc(1, sizeof(Network));
+    FAIL_IF_NULL(result);
+    const Link link = Network__CreateLink(socket);
+    result->session = Session_CreateClient(hero, &link);
+    return result;
+}
+
+void Network_Destroy(Network **network) {
+    if (*network == NULL) {
+        return;
+    }
+    Session_Destroy(&(*network)->session);
+    Socket_Destroy(&(*network)->listener);
+    Socket_Destroy(&(*network)->answers);
+    free(*network);
+    *network = NULL;
+}
+
+static void Network__Answer(Network *network) {
+    Message  message = {0};
+    char     address[SOCKET_ADDRESS_LENGTH];
+    uint16_t port;
+    for (int i = 0; i < PACKETS_A_FRAME; i++) {
+        const int size = Socket_ReceivePacket(network->answers, message.data, sizeof(message.data), address, &port);
+        if (size <= 0) {
+            return;
+        }
+        message.size     = (size_t)size;
+        message.position = 0;
+        message.broken   = false;
+        if (Message_ReadU32(&message) != QUESTION || !Message_IsComplete(&message)) {
+            continue;
+        }
+        Message answer = {0};
+        Message_WriteU32(&answer, ANSWER);
+        Message_WriteU16(&answer, SESSION_VERSION);
+        Message_WriteU32(&answer, network->id);
+        Message_WriteU8(&answer, (uint32_t)Session_CountPlayers(network->session));
+        Message_WriteText(&answer, Session_GetPlayer(network->session, SESSION_HOST)->hero.name);
+        Socket_SendPacket(network->answers, address, port, answer.data, answer.size);
+    }
+}
+
+void Network_Update(Network *network, uint64_t delta) {
+    Socket *socket = network->listener == NULL ? NULL : Socket_Accept(network->listener);
+    for (int i = 0; socket != NULL && i < SESSION_MAX_PLAYERS; i++) {
+        const Link link = Network__CreateLink(socket);
+        Session_AddLink(network->session, &link);
+        socket = i + 1 < SESSION_MAX_PLAYERS ? Socket_Accept(network->listener) : NULL;
+    }
+    if (network->answers != NULL) {
+        Network__Answer(network);
+    }
+    Session_Update(network->session, delta);
+}
+
+uint16_t Network_GetPort(const Network *network) { return Socket_GetPort(network->listener); }
+
+Session *Network_GetSession(const Network *network) { return network->session; }
+
+NetworkSearch *NetworkSearch_Create(uint16_t port) {
+    NetworkSearch *result = calloc(1, sizeof(NetworkSearch));
+    FAIL_IF_NULL(result);
+    result->socket = Socket_OpenPackets(0);
+    result->port   = port;
+    return result;
+}
+
+void NetworkSearch_Destroy(NetworkSearch **search) {
+    if (*search != NULL) {
+        Socket_Destroy(&(*search)->socket);
+        free(*search);
+        *search = NULL;
+    }
+}
+
+static void NetworkSearch__Add(NetworkSearch *search, const FoundGame *game) {
+    int index = 0;
+    while (index < search->count && search->games[index].id != game->id) {
+        index++;
+    }
+    if (index < NETWORK_MAX_FOUND) {
+        search->games[index] = *game;
+        search->count        = index == search->count ? index + 1 : search->count;
+    }
+}
+
+void NetworkSearch_Update(NetworkSearch *search, uint64_t delta) {
+    if (search->socket == NULL) {
+        return;
+    }
+    search->time = search->time > delta ? search->time - delta : 0;
+    if (search->time == 0) {
+        Message question = {0};
+        Message_WriteU32(&question, QUESTION);
+        Socket_SendPacket(search->socket, NULL, search->port, question.data, question.size);
+        Socket_SendPacket(search->socket, "127.0.0.1", search->port, question.data,
+                          question.size); // Not always included
+        search->time = ASK_INTERVAL;
+    }
+    for (int i = 0; i < PACKETS_A_FRAME; i++) {
+        Message   message = {0};
+        FoundGame game    = {0};
+        uint16_t  port;
+        const int size = Socket_ReceivePacket(search->socket, message.data, sizeof(message.data), game.address, &port);
+        if (size <= 0) {
+            break;
+        }
+        message.size           = (size_t)size;
+        const uint32_t kind    = Message_ReadU32(&message);
+        const uint16_t version = Message_ReadU16(&message);
+        game.id                = Message_ReadU32(&message);
+        game.players           = Message_ReadU8(&message);
+        Message_ReadText(&message, game.host, sizeof(game.host));
+        game.playable = version == SESSION_VERSION && game.players < SESSION_MAX_PLAYERS;
+        if (kind == ANSWER && port == search->port && !message.broken) {
+            NetworkSearch__Add(search, &game);
+        }
+    }
+    for (int i = search->count - 1; i >= 0; i--) {
+        search->games[i].age += (int)delta;
+        if (search->games[i].age > FORGET_TIME) {
+            search->count--;
+            memmove(&search->games[i], &search->games[i + 1], (size_t)(search->count - i) * sizeof(FoundGame));
+        }
+    }
+}
+
+int NetworkSearch_GetCount(const NetworkSearch *search) { return search->count; }
+
+const FoundGame *NetworkSearch_GetGame(const NetworkSearch *search, int index) { return &search->games[index]; }
