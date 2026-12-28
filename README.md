@@ -41,14 +41,14 @@ endorsed by them.
 ## Supported Platforms
 
 * Windows 10+ (x64, Arm64)
-* macOS (Arm64)
+* macOS 12+ (Arm64, x64)
 * Linux (x64, Arm64)
 
 Other platforms may work, but are not officially supported.
 
 ## Downloads
 
-Every change of the `main` branch is built for macOS (Arm64), Windows (x64) and Linux (x64). The newest build is on the
+Every change of the `main` branch is built for macOS (Arm64 for Apple silicon, x64 for Intel), Windows (x64) and Linux (x64). The newest build is on the
 [releases page](https://github.com/rromenskyi/AbyssEngine/releases/latest).
 
 1. Unpack the archive, and move the program to a folder that you may change, for example `Applications` on macOS.

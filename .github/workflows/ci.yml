@@ -1,4 +1,4 @@
-# Builds and tests everything on three systems. Each push to main also becomes a release that running games find and
+# Builds and tests everything on three systems, on the Mac for both kinds of processors. Each push to main also becomes a release that running games find and
 # install, see src/common/Updater.c. So does starting this by hand for main. The programs are not signed by anybody.
 name: Continuous Integration
 
@@ -46,6 +46,11 @@ jobs:
                         triplet: arm64-osx-abyss
                         options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
                         program: AbyssEngine.app
+                    -   platform: macos-x64
+                        os: macos-15-intel
+                        triplet: x64-osx-abyss
+                        options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+                        program: AbyssEngine.app
 
         defaults:
             run:
@@ -68,7 +73,7 @@ jobs:
 
             -   name: Install tools (macOS)
                 if: runner.os == 'macOS'
-                run: brew install ninja pkgconf
+                run: brew install ninja pkgconf nasm
 
             -   name: Get vcpkg
                 run: |
@@ -189,7 +194,7 @@ jobs:
                         echo "$platform $(sha256sum "$file" | cut -d ' ' -f 1) $file" >> manifest.txt
                     done
                     cat manifest.txt
-                    [ "$(wc -l < manifest.txt)" = 4 ]
+                    [ "$(wc -l < manifest.txt)" = 5 ]
                     cat > ../notes.md <<'NOTES'
                     You need your own copy of Diablo II with Lord of Destruction. How to set it up is in the
                     [README](https://github.com/rromenskyi/AbyssEngine#downloads).

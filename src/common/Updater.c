@@ -33,6 +33,8 @@
 #define PLATFORM "" // Only the system can replace apps there
 #elif defined(__APPLE__) && defined(__aarch64__)
 #define PLATFORM "macos-arm64"
+#elif defined(__APPLE__) && defined(__x86_64__)
+#define PLATFORM "macos-x64"
 #elif defined(__linux__) && defined(__x86_64__)
 #define PLATFORM "linux-x64"
 #elif defined(_WIN32) && defined(_M_X64)
