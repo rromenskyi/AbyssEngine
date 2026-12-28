@@ -154,7 +154,7 @@ static void test_players(void) {
     assert(Session_GetOwnNumber(sessions[1]) == 1 && Session_CountPlayers(sessions[1]) == 2);
     assert(take_news(sessions[0], "Ann", true) && !take_news(sessions[0], "", true));
 
-    const SessionPose place = {3, 100.5, 42.25, 2, true, 9, 40000, 80};
+    const SessionPose place = {3, 100.5, 42.25, 2, true, 9, 40000, 80, true};
     Session_SetPose(sessions[1], &place);
     run(sessions, 2, 100);
     sessions[2] = join(sessions[0], "Bob"); // Learns at once where the others are
@@ -274,7 +274,7 @@ static void test_format(void) {
     Pipe *to_client        = ends[0]->in;
     to_host->users         = 3; // Look at them after they were closed
     to_client->users       = 3;
-    const SessionPose pose = {3, 100.5, 42.25, 2, true, 9, 40000, 80};
+    const SessionPose pose = {3, 100.5, 42.25, 2, true, 9, 40000, 80, true};
     Session_SetPose(host, &pose); // Part of the welcome
     Session_AddLink(host, &far_end);
     Session *sessions[] = {host, Session_CreateClient(&hero, &near_end)};
@@ -293,13 +293,103 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 1 && sum == 0xFD6702C9U);
+    assert(SESSION_VERSION == 2 && sum == 0x43795CA0U);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
 
+static void send_record(Session *session, int area, uint16_t index, uint8_t state) {
+    const MonsterRecord record  = {.index = index, .x = 2560, .y = 512, .state = state, .life = 100, .raised = true};
+    Message             content = Session_StartEvent();
+    MonsterRecord_Write(&content, &record);
+    Session_SendEvent(session, SESSION_EVENT_MONSTERS, area, &content);
+}
+
+// Counts the records of that kind of event and returns the state of the last one
+static int count_records(Session *session, SessionEventType type, int area, int *state) {
+    SessionEvent event;
+    int          result = 0;
+    while (Session_TakeEvent(session, &event)) {
+        assert(event.type == type && event.target == area);
+        while (!Message_IsComplete(&event.content)) {
+            const MonsterRecord record = MonsterRecord_Read(&event.content);
+            assert(!event.content.broken && record.x == 2560 && record.raised && !record.used);
+            *state = record.state;
+            result++;
+        }
+    }
+    return result;
+}
+
+static void test_areas(void) {
+    const SessionHero dad         = create_hero("Dad");
+    Session          *sessions[3] = {Session_CreateHost(&dad, 1)};
+    SessionEvent      event;
+    int               state = 0;
+    sessions[1]             = join(sessions[0], "Ann");
+    sessions[2]             = join(sessions[0], "Bob");
+    run(sessions, 3, 300);
+    assert(Session_GetOwner(sessions[1], 5) == SESSION_NOBODY);
+
+    // The first one there takes care of the monsters, and the others hear about them
+    Session_Enter(sessions[1], 5);
+    run(sessions, 3, 100);
+    Session_Enter(sessions[2], 5);
+    run(sessions, 3, 100);
+    for (int i = 0; i < 3; i++) {
+        assert(Session_GetOwner(sessions[i], 5) == 1);
+        assert(!Session_TakeEvent(sessions[i], &event));
+    }
+    for (int i = 0; i < 300; i++) {
+        send_record(sessions[1], 5, (uint16_t)i, 1);
+    }
+    send_record(sessions[1], 5, 7, 6);
+    send_record(sessions[2], 5, 7, 2); // Has no right to
+    run(sessions, 3, 2000);
+    assert(count_records(sessions[2], SESSION_EVENT_MONSTERS, 5, &state) == 301 && state == 6);
+    assert(!Session_TakeEvent(sessions[0], &event) && !Session_TakeEvent(sessions[1], &event)); // Not there
+
+    // Blows go to the one in charge, wounds to their player
+    const MonsterOrder order = {.type = MONSTER_ORDER_BLOW, .index = 9, .damage = 12.5, .x = 3, .y = 4, .chill = 70000};
+    Message            content = Session_StartEvent();
+    MonsterOrder_Write(&content, &order);
+    Session_SendEvent(sessions[2], SESSION_EVENT_ORDERS, 5, &content);
+    run(sessions, 3, 100);
+    assert(!Session_TakeEvent(sessions[0], &event) && Session_TakeEvent(sessions[1], &event));
+    const MonsterOrder same = MonsterOrder_Read(&event.content);
+    assert(event.type == SESSION_EVENT_ORDERS && event.from == 2 && Message_IsComplete(&event.content));
+    assert(same.index == 9 && fabs(same.damage - 12.5) < 0.01 && same.chill == 70000);
+    content = Session_StartEvent();
+    Message_WriteU16(&content, 33);
+    Session_SendEvent(sessions[1], SESSION_EVENT_HURT, 0, &content);
+    run(sessions, 3, 100);
+    assert(Session_TakeEvent(sessions[0], &event) && event.type == SESSION_EVENT_HURT && event.target == 0);
+    assert(Message_ReadU16(&event.content) == 33);
+
+    // Whoever comes later learns everything at once
+    Session_Enter(sessions[0], 5);
+    assert(count_records(sessions[0], SESSION_EVENT_CATCH_UP, 5, &state) == 300);
+    // The next one takes over, and nobody is left at the end
+    Session_Enter(sessions[1], 6);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[2], 5) == 0 && Session_GetOwner(sessions[1], 6) == 1);
+    Session_Enter(sessions[0], 6);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[2], 5) == 2 && Session_GetOwner(sessions[0], 6) == 1);
+    Session_Destroy(&sessions[2]);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[1], 5) == SESSION_NOBODY);
+    Session_Enter(sessions[1], 5);
+    run(sessions, 3, 2000);
+    assert(Session_GetOwner(sessions[0], 5) == 1 && Session_GetOwner(sessions[0], 6) == 0);
+    assert(count_records(sessions[1], SESSION_EVENT_CATCH_UP, 5, &state) == 300);
+    Session_Destroy(&sessions[1]);
+    Session_Destroy(&sessions[0]);
+}
+
 int main(void) {
     test_format();
+    test_areas();
     test_message();
     for (uint32_t i = 1; i <= 20; i++) {
         random_state = i;

@@ -15,6 +15,13 @@
 #include <string.h>
 
 #define MAX_KINDS       12
+#define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
+#define MAX_ORDERS      512
+#define CATCH_UP_TIME   150.0 // Milliseconds until monsters of others are where they were last seen
+#define JUMP_DISTANCE   10    // Those further away did not walk there
+#define RECORD_UNIT     256.0
+#define RECORD_LIFE     65535.0
+#define UNKNOWN_TIME    3000    // How long effects still last after taking control
 #define DENSITY_UNIT    1000000 // Open subtiles for as many groups as the density in the table says, our own choice
 #define MAX_GROUPS      200
 #define START_DISTANCE  15 // Heroes get some time to look around
@@ -181,6 +188,10 @@ typedef struct Monster {
     uint32_t           life_time;  // Milliseconds until an ally leaves, or zero
     uint32_t           pulse_time; // Until its aura works again
     SummonShot         shot;
+    double             seen_x; // Where it is according to the player who controls it
+    double             seen_y;
+    MonsterRecord      sent;
+    bool               fresh; // Nothing was sent yet
 } Monster;
 
 struct Monsters {
@@ -210,6 +221,10 @@ struct Monsters {
     int             called_count;
     AllyShot        ally_shots[MAX_SHOTS];
     int             ally_shot_count;
+    bool            remote; // Somebody else controls them
+    MonsterOrder    orders[MAX_ORDERS];
+    int             order_count;
+    int             next_change; // Where to go on looking for changes
 };
 
 static DataTable *Monsters__LoadTable(const char *path) {
@@ -452,7 +467,8 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     result->map          = map;
     result->palette_name = palette_name;
     result->random       = seed;
-    result->monsters     = calloc((size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE, sizeof(Monster));
+    result->called_kind  = NOBODY;
+    result->monsters     = calloc((size_t)MAX_MONSTERS, sizeof(Monster));
     FAIL_IF_NULL(result->monsters);
 
     DataTable *levels = Monsters__LoadTable(TABLE_LEVELS);
@@ -517,7 +533,7 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, c
         DataTable_Destroy(&all);
     }
     if (row == DATA_TABLE_NOT_FOUND || source == NULL || monsters->kind_count + 2 > MAX_KINDS ||
-        monsters->count + MAX_GROUP_SIZE > (size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE) {
+        monsters->count + MAX_GROUP_SIZE > (size_t)MAX_MONSTERS) {
         LOG_ERROR("Unique monster '%s' cannot be created", name);
         return;
     }
@@ -742,7 +758,7 @@ static int Monsters__CountCalled(const Monsters *monsters) {
 // Somebody comes out of the ground close to the one who calls
 static void Monsters__CallDead(Monsters *monsters, const Monster *caller) {
     const PathGrid grid = LevelMap_GetCollision(monsters->map);
-    for (int i = 0; i < PLACE_ATTEMPTS && monsters->count < (size_t)(MAX_GROUPS + 1) * MAX_GROUP_SIZE; i++) {
+    for (int i = 0; i < PLACE_ATTEMPTS && monsters->count < (size_t)MAX_MONSTERS; i++) {
         const PathPoint cell = {
             (int)floor(caller->walker.x) + Monsters__Random(monsters, -CALL_DISTANCE, CALL_DISTANCE),
             (int)floor(caller->walker.y) + Monsters__Random(monsters, -CALL_DISTANCE, CALL_DISTANCE)};
@@ -923,6 +939,7 @@ static void Monsters__UpdateColor(const Monster *monster) {
 }
 
 static void Monsters__Kill(Monsters *monsters, Monster *monster);
+static void Monsters__Follow(Monsters *monsters, uint64_t delta);
 
 // Kills a monster that the hero did not hit just now. The hero gets the experience soon.
 static void Monsters__KillLater(Monsters *monsters, Monster *monster) {
@@ -1687,25 +1704,52 @@ static void Monsters__HurtMonster(Monsters *monsters, Monster *monster, int dama
     Monsters__KillLater(monsters, monster);
 }
 
-int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y) {
+// Those who can be attacked come first, then the closest ones
+static MonsterTarget *Monsters__ChooseTarget(const Monster *monster, MonsterTarget *targets, int count) {
+    MonsterTarget *result = &targets[0];
+    for (int i = 1; i < count; i++) {
+        const bool   ready = targets[i].fighter != NULL;
+        const double way   = Monsters__GetDistance(monster, targets[i].x, targets[i].y);
+        if (ready == (result->fighter != NULL) ? way < Monsters__GetDistance(monster, result->x, result->y) : ready) {
+            result = &targets[i];
+        }
+    }
+    return result;
+}
+
+static bool Monsters__IsActive(const Monster *monster, const MonsterTarget *targets, int count) {
+    for (int i = 0; i < count; i++) {
+        if (Monsters__GetDistance(monster, targets[i].x, targets[i].y) < ACTIVE_DISTANCE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Monsters_Update(Monsters *monsters, uint64_t delta, MonsterTarget *targets, int target_count) {
     const PathGrid grid       = LevelMap_GetCollision(monsters->map);
-    int            result     = 0;
-    monsters->hero_x          = hero_x;
-    monsters->hero_y          = hero_y;
+    monsters->hero_x          = targets[0].x;
+    monsters->hero_y          = targets[0].y;
     monsters->shot_count      = 0;
     monsters->ally_shot_count = 0;
     monsters->pierced_count   = 0;
     monsters->attraction      = false;
+    if (monsters->remote) {
+        Monsters__Follow(monsters, delta);
+        Monsters__UpdateAllies(monsters, &grid, delta);
+        return;
+    }
     for (size_t i = 0; i < monsters->count; i++) {
         monsters->attraction |= monsters->monsters[i].curse == CURSE_ATTRACT;
     }
     for (size_t i = 0; i < monsters->count; i++) {
-        Monster     *monster  = &monsters->monsters[i];
-        const double distance = Monsters__GetDistance(monster, hero_x, hero_y);
-        if (distance >= ACTIVE_DISTANCE) {
+        Monster *monster = &monsters->monsters[i];
+        if (!Monsters__IsActive(monster, targets, target_count)) {
             continue;
         }
-        Monster *enemy = Monsters__FindEnemy(monsters, monster);
+        MonsterTarget *target   = Monsters__ChooseTarget(monster, targets, target_count);
+        const double   distance = Monsters__GetDistance(monster, target->x, target->y);
+        Monster       *enemy    = Monsters__FindEnemy(monsters, monster);
         if (enemy != NULL) {
             const int damage = Monsters__UpdateOne(monsters, monster, &grid, delta, &enemy->kind->fighter,
                                                    enemy->walker.x, enemy->walker.y);
@@ -1713,12 +1757,13 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
             continue;
         }
         if (Monsters__IsTraitor(monster)) { // There is nobody left to fight
-            Monsters__UpdateOne(monsters, monster, &grid, delta, NULL, hero_x, hero_y);
+            Monsters__UpdateOne(monsters, monster, &grid, delta, NULL, target->x, target->y);
             continue;
         }
-        Monster *ally = Monsters__FindAlly(monsters, monster, hero == NULL ? LOSE_DISTANCE : distance);
+        Monster *ally = Monsters__FindAlly(monsters, monster, target->fighter == NULL ? LOSE_DISTANCE : distance);
         if (ally == NULL) {
-            result += Monsters__UpdateOne(monsters, monster, &grid, delta, hero, hero_x, hero_y);
+            target->damage +=
+                Monsters__UpdateOne(monsters, monster, &grid, delta, target->fighter, target->x, target->y);
         } else {
             const int damage = Monsters__UpdateOne(monsters, monster, &grid, delta, &ally->kind->fighter,
                                                    ally->walker.x, ally->walker.y);
@@ -1726,7 +1771,161 @@ int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, dou
         }
     }
     Monsters__UpdateAllies(monsters, &grid, delta);
-    return result;
+}
+
+bool Monsters_IsRemote(const Monsters *monsters) { return monsters->remote; }
+
+void Monsters_SetRemote(Monsters *monsters, bool remote) {
+    if (monsters->remote == remote) {
+        return;
+    }
+    monsters->remote      = remote;
+    monsters->order_count = 0;
+    for (size_t i = 0; i < monsters->count; i++) {
+        Monster *monster = &monsters->monsters[i];
+        monster->seen_x  = monster->walker.x;
+        monster->seen_y  = monster->walker.y;
+        monster->fresh   = true;
+        monster->raising = NOBODY;
+        Walker_Stop(&monster->walker);
+        if (remote) {
+            continue;
+        }
+        // Only the other player knew these times
+        monster->curse_time = monster->curse != CURSE_NONE ? UNKNOWN_TIME : 0;
+        monster->aura_time  = monster->aura != CURSE_NONE ? UNKNOWN_TIME : 0;
+        monster->chill_time = SDL_min(monster->chill_time, UNKNOWN_TIME);
+        monster->flee_time  = monster->state == MONSTER_STATE_FLEE ? FLEE_TIME : 0;
+        if (monster->state < MONSTER_STATE_DYING && !(monster->life >= 1)) {
+            monster->life = 1;
+        }
+    }
+}
+
+bool Monsters_TakeOrder(Monsters *monsters, MonsterOrder *order) {
+    if (monsters->order_count == 0) {
+        return false;
+    }
+    *order = monsters->orders[0];
+    monsters->order_count--;
+    memmove(&monsters->orders[0], &monsters->orders[1], (size_t)monsters->order_count * sizeof(MonsterOrder));
+    return true;
+}
+
+static void Monsters__AddOrder(Monsters *monsters, const MonsterOrder *order) {
+    if (monsters->order_count < MAX_ORDERS) {
+        monsters->orders[monsters->order_count++] = *order;
+    }
+}
+
+static MonsterRecord Monsters__CreateRecord(const Monster *monster, int index) {
+    const CharacterMotion motion = Character_GetMotion(monster->character);
+    const double          life   = SDL_max(monster->life, 0) * RECORD_LIFE / SDL_max(monster->max_life, 1);
+    return (MonsterRecord){.index         = (uint16_t)index,
+                           .x             = (uint32_t)(monster->walker.x * RECORD_UNIT),
+                           .y             = (uint32_t)(monster->walker.y * RECORD_UNIT),
+                           .state         = (uint8_t)monster->state,
+                           .mode          = (uint8_t)motion.mode,
+                           .once          = motion.once,
+                           .plays         = motion.plays,
+                           .facing        = motion.facing,
+                           .life          = (uint16_t)SDL_min(life, RECORD_LIFE),
+                           .curse         = (uint8_t)monster->curse,
+                           .curse_percent = (uint16_t)SDL_clamp(monster->curse_percent, 0, UINT16_MAX),
+                           .aura          = (uint8_t)monster->aura,
+                           .aura_percent  = (uint16_t)SDL_clamp(monster->aura_percent, 0, UINT16_MAX),
+                           .used          = monster->used,
+                           .raised        = monster->raised,
+                           .called        = monster->called,
+                           .chilled       = monster->chill_time > 0,
+                           .poisoned      = monster->poison_time > 0};
+}
+
+int Monsters_CollectChanges(Monsters *monsters, MonsterRecord *result, int max) {
+    const int total = (int)monsters->count;
+    int       count = 0;
+    for (int i = 0; i < total && count < max; i++) {
+        const int           index   = (monsters->next_change + i) % total;
+        Monster            *monster = &monsters->monsters[index];
+        const MonsterRecord record  = Monsters__CreateRecord(monster, index);
+        if (monster->fresh || !MonsterRecord_IsSame(&record, &monster->sent)) {
+            monster->fresh        = false;
+            monster->sent         = record;
+            result[count++]       = record;
+            monsters->next_change = index + 1;
+        }
+    }
+    return count;
+}
+
+bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool old) {
+    const PathGrid grid = LevelMap_GetCollision(monsters->map);
+    const double   x    = SDL_min(record->x / RECORD_UNIT, grid.width - 1);
+    const double   y    = SDL_min(record->y / RECORD_UNIT, grid.height - 1);
+    if (record->index >= MAX_MONSTERS || record->state > MONSTER_STATE_DEAD || record->mode >= CHARACTER_MODE_COUNT ||
+        record->curse >= CURSE_COUNT || record->aura >= CURSE_COUNT) {
+        return false;
+    }
+    // Those out of graves come one after the other
+    while (record->index >= monsters->count) {
+        if (!record->called || monsters->kind_count == 0 || monsters->called_kind == NOBODY ||
+            monsters->called_kind >= monsters->kind_count) {
+            return false;
+        }
+        Monsters__Add(monsters, &monsters->kinds[monsters->called_kind], (PathPoint){(int)x, (int)y});
+        monsters->monsters[monsters->count - 1].called = true;
+        monsters->called_count++;
+    }
+    Monster              *monster = &monsters->monsters[record->index];
+    const CharacterMotion motion  = {(CharacterMode)record->mode, record->once, record->plays, record->facing};
+    const CharacterMotion before  = Character_GetMotion(monster->character);
+    const bool            alive   = monster->state < MONSTER_STATE_DYING;
+    const bool            dies    = alive && record->state >= MONSTER_STATE_DYING;
+    monster->state                = (MonsterState)record->state;
+    monster->life                 = monster->max_life * (record->life / RECORD_LIFE);
+    monster->curse                = (Curse)record->curse;
+    monster->curse_percent        = record->curse_percent;
+    monster->aura                 = (Curse)record->aura;
+    monster->aura_percent         = record->aura_percent;
+    monster->used                 = record->used;
+    monster->raised               = record->raised;
+    monster->chill_time           = record->chilled ? UNKNOWN_TIME : 0;
+    monster->poison_time          = record->poisoned ? UNKNOWN_TIME : 0;
+    monster->seen_x               = x;
+    monster->seen_y               = y;
+    if (old || Monsters__GetDistance(monster, x, y) > JUMP_DISTANCE) {
+        monster->walker.x = x;
+        monster->walker.y = y;
+    }
+    Character_SetMotion(monster->character, &motion);
+    if (old || !motion.once || motion.plays == before.plays) {
+        return dies && !old;
+    }
+    if (motion.mode == CHARACTER_MODE_DEATH) {
+        Monsters__MakeNoise(monsters, monster, NOISE_DEATH);
+    } else if (motion.mode == CHARACTER_MODE_GET_HIT) {
+        Monsters__MakeNoise(monsters, monster, NOISE_HIT);
+    } else if (monster->state == MONSTER_STATE_ATTACK && !monster->kind->shaman) {
+        Monsters__MakeNoise(monsters, monster, NOISE_ATTACK);
+    }
+    return dies;
+}
+
+// Moves the images of those that somebody else controls
+static void Monsters__Follow(Monsters *monsters, uint64_t delta) {
+    const double part = SDL_min((double)delta / CATCH_UP_TIME, 1);
+    for (size_t i = 0; i < monsters->count; i++) {
+        Monster *monster = &monsters->monsters[i];
+        if (Monsters__GetDistance(monster, monsters->hero_x, monsters->hero_y) >= ACTIVE_DISTANCE) {
+            monster->walker.x = monster->seen_x;
+            monster->walker.y = monster->seen_y;
+            continue;
+        }
+        monster->walker.x += (monster->seen_x - monster->walker.x) * part;
+        monster->walker.y += (monster->seen_y - monster->walker.y) * part;
+        Monsters__UpdateColor(monster);
+        Character_Update(monster->character, delta);
+    }
 }
 
 int Monsters_TakePierced(Monsters *monsters) {
@@ -1741,11 +1940,11 @@ bool Monsters_TakeShot(Monsters *monsters, MonsterShot *shot) {
     return true;
 }
 
-// Throws a monster away from the hero until something is in the way
-static void Monsters__Push(const Monsters *monsters, Monster *monster, double distance) {
+// Throws a monster away from somebody until something is in the way
+static void Monsters__Push(const Monsters *monsters, Monster *monster, double distance, double from_x, double from_y) {
     const PathGrid grid   = LevelMap_GetCollision(monsters->map);
-    Flight         flight = Flight_Start(monster->walker.x, monster->walker.y, monster->walker.x - monsters->hero_x,
-                                         monster->walker.y - monsters->hero_y, distance);
+    Flight         flight = Flight_Start(monster->walker.x, monster->walker.y, monster->walker.x - from_x,
+                                         monster->walker.y - from_y, distance);
     while (Flight_Move(&flight, &grid, PUSH_STEP) &&
            LevelMap_GetLevelAt(monsters->map, flight.x, flight.y) != LEVEL_ID_ACT_1_TOWN) {
         monster->walker.x = flight.x;
@@ -1772,6 +1971,38 @@ static void Monsters__Kill(Monsters *monsters, Monster *monster) {
             friend->flee_time = FLEE_TIME + (uint32_t)Monsters__Random(monsters, 0, FLEE_TIME);
             Monsters__SetState(friend, MONSTER_STATE_FLEE);
         }
+    }
+}
+
+static void Monsters__TakeBlow(Monsters *monsters, Monster *monster, const MonsterOrder *blow) {
+    if (blow->poison > monster->poison * monster->poison_time && blow->poison_time > 0) { // The stronger one stays
+        monster->poison      = blow->poison / blow->poison_time;
+        monster->poison_time = blow->poison_time;
+    }
+    if (blow->convert_time > 0 && !monster->kind->unique) {
+        monster->curse         = CURSE_CONVERT;
+        monster->curse_percent = 100;
+        monster->curse_time    = blow->convert_time;
+    }
+    monster->life -= blow->damage;
+    if (monster->life < 1) { // Less than one point would be shown as nothing
+        Monsters__Kill(monsters, monster);
+        return;
+    }
+    // Unique monsters shake off effects sooner
+    const uint32_t part = monster->kind->unique ? 2 : 1;
+    monster->chill_time = SDL_max(monster->chill_time, blow->chill / part);
+    monster->stun_time  = SDL_max(monster->stun_time, blow->stun / part);
+    if (blow->push > 0 && !monster->kind->unique) {
+        Monsters__Push(monsters, monster, blow->push, blow->x, blow->y);
+    }
+    if (Combat_IsStaggering((int)blow->damage, monster->max_life)) {
+        monster->casting = false;
+        Monsters__SetState(monster, MONSTER_STATE_HIT);
+        Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
+        Monsters__MakeNoise(monsters, monster, NOISE_HIT);
+    } else if (monster->state == MONSTER_STATE_IDLE) {
+        Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
     }
 }
 
@@ -1805,42 +2036,31 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         return 0;
     }
     const double poison = Combat_GetPoison(&against, resistances, &monsters->random);
-    const int    time   = hit->poison_time > 0 ? hit->poison_time : POISON_TIME;
-    if (poison > monster->poison * monster->poison_time) { // The stronger one stays
-        monster->poison      = poison / time;
-        monster->poison_time = (uint32_t)time;
-    }
     const double result = damage > 0 ? damage : (poison > 0 ? 1 : 0);
     if (result <= 0) {
         return 0;
     }
-    if (hit->convert > 0 && !monster->kind->unique && Monsters__Random(monsters, 0, 99) < hit->convert) {
-        monster->curse         = CURSE_CONVERT;
-        monster->curse_percent = 100;
-        monster->curse_time    = (uint32_t)hit->convert_time;
-    }
+    const bool converts =
+        hit->convert > 0 && !monster->kind->unique && Monsters__Random(monsters, 0, 99) < hit->convert;
+    const MonsterOrder blow = {.type         = MONSTER_ORDER_BLOW,
+                               .index        = (uint16_t)index,
+                               .x            = monsters->hero_x,
+                               .y            = monsters->hero_y,
+                               .damage       = SDL_max(damage, 0),
+                               .poison       = poison,
+                               .poison_time  = (uint32_t)(hit->poison_time > 0 ? hit->poison_time : POISON_TIME),
+                               .chill        = (uint32_t)hit->chill,
+                               .stun         = (uint32_t)hit->stun,
+                               .push         = hit->push,
+                               .convert_time = converts ? (uint32_t)hit->convert_time : 0};
     if (hit->weapon) {
         monsters->healing += result * Monsters__GetCurse(monster, CURSE_LIFE_TAP) / 100;
     }
-    monster->life -= damage;
-    if (monster->life < 1) { // Less than one point would be shown as nothing
-        Monsters__Kill(monsters, monster);
-        return result;
-    }
-    // Unique monsters shake off effects sooner
-    const uint32_t part = monster->kind->unique ? 2 : 1;
-    monster->chill_time = SDL_max(monster->chill_time, (uint32_t)hit->chill / part);
-    monster->stun_time  = SDL_max(monster->stun_time, (uint32_t)hit->stun / part);
-    if (hit->push > 0 && !monster->kind->unique) {
-        Monsters__Push(monsters, monster, hit->push);
-    }
-    if (Combat_IsStaggering((int)damage, monster->max_life)) {
-        monster->casting = false;
-        Monsters__SetState(monster, MONSTER_STATE_HIT);
-        Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
-        Monsters__MakeNoise(monsters, monster, NOISE_HIT);
-    } else if (monster->state == MONSTER_STATE_IDLE) {
-        Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
+    if (monsters->remote) {
+        Monsters__AddOrder(monsters, &blow);
+        monster->life = SDL_max(monster->life - blow.damage, 1); // Until the next record tells the truth
+    } else {
+        Monsters__TakeBlow(monsters, monster, &blow);
     }
     return result;
 }
@@ -1867,6 +2087,14 @@ void Monsters_HitAll(Monsters *monsters, Circle circle, int except, const Hit *h
 }
 
 void Monsters_Drain(Monsters *monsters, Circle circle, int percent) {
+    if (monsters->remote) {
+        Monsters__AddOrder(monsters, &(MonsterOrder){.type    = MONSTER_ORDER_DRAIN,
+                                                     .x       = circle.x,
+                                                     .y       = circle.y,
+                                                     .radius  = circle.radius,
+                                                     .percent = (uint16_t)percent});
+        return;
+    }
     for (int i = 0; i < (int)monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__IsInside(monsters, i, &circle)) {
@@ -1880,6 +2108,14 @@ void Monsters_Drain(Monsters *monsters, Circle circle, int percent) {
 }
 
 void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds) {
+    if (monsters->remote) {
+        Monsters__AddOrder(monsters, &(MonsterOrder){.type   = MONSTER_ORDER_SCARE,
+                                                     .x      = circle.x,
+                                                     .y      = circle.y,
+                                                     .radius = circle.radius,
+                                                     .time   = (uint32_t)milliseconds});
+        return;
+    }
     for (int i = 0; i < (int)monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__IsInside(monsters, i, &circle) && !monster->kind->unique) {
@@ -1891,6 +2127,16 @@ void Monsters_Scare(Monsters *monsters, Circle circle, int milliseconds) {
 }
 
 void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent, int milliseconds) {
+    if (monsters->remote) {
+        Monsters__AddOrder(monsters, &(MonsterOrder){.type    = MONSTER_ORDER_CURSE,
+                                                     .x       = circle.x,
+                                                     .y       = circle.y,
+                                                     .radius  = circle.radius,
+                                                     .curse   = (uint8_t)curse,
+                                                     .percent = (uint16_t)percent,
+                                                     .time    = (uint32_t)milliseconds});
+        return;
+    }
     for (int i = 0; i < (int)monsters->count; i++) {
         Monster *monster = &monsters->monsters[i];
         if (Monsters__IsInside(monsters, i, &circle)) {
@@ -1905,6 +2151,16 @@ void Monsters_Curse(Monsters *monsters, Circle circle, Curse curse, int percent,
 }
 
 void Monsters_Touch(Monsters *monsters, Circle circle, Curse aura, int percent, int milliseconds) {
+    if (monsters->remote) {
+        Monsters__AddOrder(monsters, &(MonsterOrder){.type    = MONSTER_ORDER_AURA,
+                                                     .x       = circle.x,
+                                                     .y       = circle.y,
+                                                     .radius  = circle.radius,
+                                                     .curse   = (uint8_t)aura,
+                                                     .percent = (uint16_t)percent,
+                                                     .time    = (uint32_t)milliseconds});
+        return;
+    }
     for (int i = 0; i < (int)monsters->count; i++) {
         if (Monsters__IsInside(monsters, i, &circle)) {
             Monster *monster      = &monsters->monsters[i];
@@ -1933,8 +2189,49 @@ int Monsters_TakeCorpse(Monsters *monsters, Circle circle) {
     }
     if (result != NOBODY) {
         monsters->monsters[result].used = true;
+        if (monsters->remote) {
+            Monsters__AddOrder(monsters, &(MonsterOrder){.type = MONSTER_ORDER_USE, .index = (uint16_t)result});
+        }
     }
     return result;
+}
+
+void Monsters_Obey(Monsters *monsters, const MonsterOrder *order, MonsterKillCallback on_kill, void *context) {
+    const Circle circle  = {order->x, order->y, order->radius};
+    const int    time    = (int)SDL_min(order->time, 3600000);
+    Monster     *monster = order->index < monsters->count ? &monsters->monsters[order->index] : NULL;
+    if (monsters->remote || order->curse >= CURSE_COUNT) {
+        return; // The other player will repeat what matters
+    }
+    switch (order->type) {
+    case MONSTER_ORDER_BLOW:
+        if (monster != NULL && monster->state < MONSTER_STATE_DYING) {
+            Monsters__TakeBlow(monsters, monster, order);
+            if (monster->state == MONSTER_STATE_DYING) {
+                on_kill(context, order->index);
+            }
+        }
+        break;
+    case MONSTER_ORDER_CURSE:
+        Monsters_Curse(monsters, circle, (Curse)order->curse, order->percent, time);
+        break;
+    case MONSTER_ORDER_AURA:
+        Monsters_Touch(monsters, circle, (Curse)order->curse, order->percent, time);
+        break;
+    case MONSTER_ORDER_SCARE:
+        Monsters_Scare(monsters, circle, time);
+        break;
+    case MONSTER_ORDER_DRAIN:
+        Monsters_Drain(monsters, circle, SDL_min(order->percent, 100));
+        break;
+    case MONSTER_ORDER_USE:
+        if (monster != NULL && monster->state == MONSTER_STATE_DEAD) {
+            monster->used = true;
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 static void Monsters__Draw(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }

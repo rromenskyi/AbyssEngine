@@ -2,6 +2,7 @@
 #define ABYSS_SESSION_H
 
 #include "HeroLook.h"
+#include "MonsterRecord.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -9,9 +10,11 @@
 // A game that several players share. One of them is the host, all others are connected to the host only, who passes
 // everything on. It knows nothing about sockets and drawing.
 // Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
-#define SESSION_VERSION     1
+#define SESSION_VERSION     2
 #define SESSION_MAX_PLAYERS 8
 #define SESSION_HOST        0 // The number of the host
+#define SESSION_MAX_AREAS   64
+#define SESSION_NOBODY      (-1)
 
 // A connection that delivers all bytes in order, or breaks. The functions return the number of bytes, zero if nothing
 // is possible now, or a negative number if it is broken.
@@ -30,6 +33,7 @@ typedef struct SessionHero {
     uint8_t  level;
     uint8_t  shape; // Of a druid
     HeroLook look;
+    Fighter  fighter; // Only what matters when the hero is attacked
 } SessionHero;
 
 // Where a hero is and what it does
@@ -42,6 +46,7 @@ typedef struct SessionPose {
     uint8_t  plays;  // Counts those, so that the same one can be played again
     uint16_t facing; // A full circle is 65536
     uint8_t  life;   // In percent
+    bool     safe;   // Cannot be attacked, in the town or after death
 } SessionPose;
 
 typedef struct SessionPlayer {
@@ -78,6 +83,33 @@ int                  Session_CountPlayers(const Session *session);
 
 void Session_SetHero(Session *session, const SessionHero *hero); // Only sent if something is different
 void Session_SetPose(Session *session, const SessionPose *pose); // Sent several times per second
+
+// The monsters of an area are controlled by one of the players who are there. All others there follow. Tell where the
+// hero is with Session_Enter; the answer is the last known state of the monsters, and who controls them.
+void Session_Enter(Session *session, int area);
+int  Session_GetOwner(const Session *session, int area); // SESSION_NOBODY until it is known
+
+typedef enum SessionEventType {
+    SESSION_EVENT_MONSTERS, // To the area, from the owner: monster records until the end of the message
+    SESSION_EVENT_CATCH_UP, // The same from the host for somebody who has just come, nothing of that is news
+    SESSION_EVENT_ORDERS,   // To the owner of an area: monster orders until the end
+    SESSION_EVENT_HURT,     // To a player: damage
+    SESSION_EVENT_SHOTS,    // To the area: what monsters shoot
+    SESSION_EVENT_MISSILES, // To the area: what heroes shoot, only for show
+    SESSION_EVENT_COUNT
+} SessionEventType;
+
+// Something that happened on another computer
+typedef struct SessionEvent {
+    SessionEventType type;
+    int              from;
+    int              target;  // The area, or the own number
+    Message          content; // Ready to be read
+} SessionEvent;
+
+Message Session_StartEvent(void); // Empty, for the content
+void    Session_SendEvent(Session *session, SessionEventType type, int target, const Message *content);
+bool    Session_TakeEvent(Session *session, SessionEvent *event); // Returns false if there are no more
 
 // Who came or left since the last call. Returns false if there is nothing new.
 bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], bool *joined);

@@ -2,11 +2,15 @@
 #define ABYSS_MONSTERS_H
 
 #include "../common/Combat.h"
+#include "../common/MonsterRecord.h"
 #include "../common/Skills.h"
 #include "Character.h"
 #include "LevelMap.h"
 
 #define MONSTERS_MAX_ALLIES 24
+
+// Called for each monster that dies
+typedef void (*MonsterKillCallback)(void *context, int monster);
 
 // The monsters of a level. They are referred to by index, or by NOBODY.
 typedef struct Monsters Monsters;
@@ -15,8 +19,30 @@ typedef struct Monsters Monsters;
 Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed);
 void      Monsters_Destroy(Monsters **monsters);
 
-// The monsters go for the hero, who is NULL if there is nobody to attack. Returns the damage done to the hero.
-int Monsters_Update(Monsters *monsters, uint64_t delta, const Fighter *hero, double hero_x, double hero_y);
+// A hero that monsters may attack
+typedef struct MonsterTarget {
+    const Fighter *fighter; // NULL if the hero cannot be attacked now
+    double         x;       // In subtiles
+    double         y;
+    int            damage; // Done to the hero in the update
+} MonsterTarget;
+
+// The monsters go for the closest one. The first target is the hero at this computer, the others only matter if there
+// are several players.
+void Monsters_Update(Monsters *monsters, uint64_t delta, MonsterTarget *targets, int target_count);
+
+// If another player controls the monsters, they only do what the records say, and everything that is done to them here
+// becomes an order for that player. Nobody dies before a record says so. Allies of the hero stay under control.
+void Monsters_SetRemote(Monsters *monsters, bool remote);
+bool Monsters_IsRemote(const Monsters *monsters);
+bool Monsters_TakeOrder(Monsters *monsters, MonsterOrder *order); // Returns false if there are no more
+void Monsters_Obey(Monsters *monsters, const MonsterOrder *order, MonsterKillCallback on_kill, void *context);
+
+// Writes those that have changed since the last call, returns how many. All have changed after taking control.
+int Monsters_CollectChanges(Monsters *monsters, MonsterRecord *result, int max);
+
+// Returns true if the monster died because of that, which is no news if the state is an old one
+bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool old);
 
 // Adds a monster with its own name, as listed in the table of unique monsters, and its companions. It waits around
 // its home, or far away from the start if that is NULL.
@@ -56,9 +82,6 @@ bool Monsters_TakeShot(Monsters    *monsters,
 int  Monsters_TakePierced(Monsters *monsters); // Killed by thorns or allies since the last update, or NOBODY
 bool Monsters_WasRaised(const Monsters *monsters,
                         int             index); // It was dead before or was called, so there is nothing to gain
-
-// Called for each monster that dies
-typedef void (*MonsterKillCallback)(void *context, int monster);
 
 // Lasting effects of skills. A new curse replaces the old one.
 typedef enum Curse {

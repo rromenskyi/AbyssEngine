@@ -15,6 +15,9 @@
 #define GREETING_LIMIT 5000
 #define MAX_NEWS       16
 #define NOBODY_YET     (-1)
+#define NO_OWNER       255 // In messages
+#define EVENT_HEADER   4
+#define MAX_EVENTS     4096
 
 typedef enum MessageType {
     MESSAGE_HELLO,   // From a new player: magic, version, hero
@@ -23,7 +26,10 @@ typedef enum MessageType {
     MESSAGE_HERO,    // Number, whether the player has come just now, hero
     MESSAGE_POSE,    // Number, pose
     MESSAGE_LEFT,    // Number
-    MESSAGE_PING     // Nothing, but shows that somebody is there
+    MESSAGE_PING,    // Nothing, but shows that somebody is there
+    MESSAGE_ENTER,   // Number, area
+    MESSAGE_OWNER,   // Area, number
+    MESSAGE_EVENT    // Number of the sender, type, target, content
 } MessageType;
 
 typedef struct Peer {
@@ -45,6 +51,21 @@ typedef struct News {
     bool joined;
 } News;
 
+typedef struct Event {
+    struct Event    *next;
+    SessionEventType type;
+    int              from;
+    int              target;
+    size_t           size;
+    uint8_t          data[]; // The content
+} Event;
+
+// What the host remembers about the monsters of an area
+typedef struct AreaMemory {
+    MonsterRecord *records; // By index, NULL until something has changed
+    bool          *known;
+} AreaMemory;
+
 struct Session {
     bool          host;
     SessionState  state;
@@ -57,6 +78,12 @@ struct Session {
     uint64_t      ping_time;
     News          news[MAX_NEWS];
     int           news_count;
+    int           areas[SESSION_MAX_PLAYERS]; // Where they are, only the host knows about the others
+    int           owners[SESSION_MAX_AREAS];
+    AreaMemory    memory[SESSION_MAX_AREAS];
+    Event        *first_event;
+    Event        *last_event;
+    int           event_count;
 };
 
 static void Session__AddNews(Session *session, const char *name, bool joined) {
@@ -93,6 +120,8 @@ static void Session__SendAll(Session *session, const Message *message, int excep
     }
 }
 
+static int Session__Limit(int value, int limit) { return value < 0 ? 0 : (value > limit ? limit : value); }
+
 static void Session__WriteHero(Message *message, const SessionHero *hero) {
     Message_WriteText(message, hero->name);
     Message_WriteU32(message, hero->build);
@@ -103,6 +132,12 @@ static void Session__WriteHero(Message *message, const SessionHero *hero) {
     for (int i = 0; i < BODY_PART_COUNT; i++) {
         Message_WriteText(message, hero->look.parts[i]);
     }
+    Message_WriteU32(message, (uint32_t)Session__Limit(hero->fighter.defense, 1000000));
+    Message_WriteU8(message, (uint32_t)Session__Limit(hero->fighter.block, 100));
+    Message_WriteU8(message, (uint32_t)Session__Limit(hero->fighter.dodge, 100));
+    Message_WriteU8(message, (uint32_t)Session__Limit(hero->fighter.avoid, 100));
+    Message_WriteU16(message, (uint32_t)Session__Limit(hero->fighter.thorns, 65535));
+    Message_WriteU16(message, (uint32_t)Session__Limit(hero->fighter.thorns_percent, 65535));
 }
 
 // The names become parts of paths
@@ -126,6 +161,13 @@ static bool Session__ReadHero(Message *message, SessionHero *hero) {
         Message_ReadText(message, hero->look.parts[i], sizeof(hero->look.parts[i]));
         valid = valid && Session__IsPlain(hero->look.parts[i]);
     }
+    hero->fighter.level          = hero->level;
+    hero->fighter.defense        = Session__Limit((int)(Message_ReadU32(message) & 0x7FFFFFFF), 1000000);
+    hero->fighter.block          = Message_ReadU8(message);
+    hero->fighter.dodge          = Message_ReadU8(message);
+    hero->fighter.avoid          = Message_ReadU8(message);
+    hero->fighter.thorns         = Message_ReadU16(message);
+    hero->fighter.thorns_percent = Message_ReadU16(message);
     for (const char *ch = hero->name; *ch != '\0'; ch++) {
         valid = valid && isprint((unsigned char)*ch);
     }
@@ -134,7 +176,11 @@ static bool Session__ReadHero(Message *message, SessionHero *hero) {
 
 static bool Session__IsSameHero(const SessionHero *a, const SessionHero *b) {
     bool same = strcmp(a->name, b->name) == 0 && a->build == b->build && a->hero_class == b->hero_class &&
-                a->level == b->level && a->shape == b->shape && strcmp(a->look.weapon_class, b->look.weapon_class) == 0;
+                a->level == b->level && a->shape == b->shape &&
+                strcmp(a->look.weapon_class, b->look.weapon_class) == 0 && a->fighter.defense == b->fighter.defense &&
+                a->fighter.block == b->fighter.block && a->fighter.dodge == b->fighter.dodge &&
+                a->fighter.avoid == b->fighter.avoid && a->fighter.thorns == b->fighter.thorns &&
+                a->fighter.thorns_percent == b->fighter.thorns_percent;
     for (int i = 0; i < BODY_PART_COUNT && same; i++) {
         same = strcmp(a->look.parts[i], b->look.parts[i]) == 0;
     }
@@ -150,6 +196,7 @@ static void Session__WritePose(Message *message, const SessionPose *pose) {
     Message_WriteU8(message, pose->plays);
     Message_WriteU16(message, pose->facing);
     Message_WriteU8(message, pose->life);
+    Message_WriteU8(message, pose->safe);
 }
 
 static SessionPose Session__ReadPose(Message *message) {
@@ -162,6 +209,7 @@ static SessionPose Session__ReadPose(Message *message) {
     pose.plays  = Message_ReadU8(message);
     pose.facing = Message_ReadU16(message);
     pose.life   = Message_ReadU8(message);
+    pose.safe   = Message_ReadU8(message) != 0;
     return pose;
 }
 
@@ -189,8 +237,167 @@ static Message Session__CreatePoseMessage(const Session *session, int number) {
     return message;
 }
 
+static Peer *Session__FindPeer(Session *session, int number) {
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        if (session->peers[i].greeted && session->peers[i].number == number) {
+            return &session->peers[i];
+        }
+    }
+    return NULL;
+}
+
+static void Session__AddEvent(Session *session, SessionEventType type, int from, int target, const uint8_t *data,
+                              size_t size) {
+    if (session->event_count >= MAX_EVENTS) {
+        return; // Nobody takes them
+    }
+    Event *event = malloc(sizeof(Event) + size);
+    FAIL_IF_NULL(event);
+    event->next   = NULL;
+    event->type   = type;
+    event->from   = from;
+    event->target = target;
+    event->size   = size;
+    memcpy(event->data, data, size);
+    if (session->last_event == NULL) {
+        session->first_event = event;
+    } else {
+        session->last_event->next = event;
+    }
+    session->last_event = event;
+    session->event_count++;
+}
+
+// Gives an event to one player, who may be the one at this computer
+static void Session__GiveEvent(Session *session, int number, SessionEventType type, int from, int target,
+                               const uint8_t *data, size_t size) {
+    if (number == session->number) {
+        Session__AddEvent(session, type, from, target, data, size);
+        return;
+    }
+    Peer   *peer    = Session__FindPeer(session, session->host ? number : SESSION_HOST);
+    Message message = Session__Start(MESSAGE_EVENT);
+    Message_WriteU8(&message, (uint32_t)from);
+    Message_WriteU8(&message, (uint32_t)type);
+    Message_WriteU8(&message, (uint32_t)target);
+    if (peer != NULL && message.size + size <= sizeof(message.data)) {
+        memcpy(&message.data[message.size], data, size);
+        message.size += size;
+        Session__Send(peer, &message);
+    }
+}
+
+static bool Session__Remember(Session *session, int area, const uint8_t *data, size_t size) {
+    AreaMemory *memory  = &session->memory[area];
+    Message     message = Session_StartEvent();
+    memcpy(message.data, data, size);
+    message.size = size;
+    if (memory->records == NULL) {
+        memory->records = calloc(MONSTER_RECORD_MAX_INDEX, sizeof(MonsterRecord));
+        memory->known   = calloc(MONSTER_RECORD_MAX_INDEX, sizeof(bool));
+        FAIL_IF_NULL(memory->records);
+        FAIL_IF_NULL(memory->known);
+    }
+    while (!Message_IsComplete(&message) && !message.broken) {
+        const MonsterRecord record = MonsterRecord_Read(&message);
+        if (!message.broken) {
+            memory->records[record.index] = record;
+            memory->known[record.index]   = true;
+        }
+    }
+    return !message.broken;
+}
+
+// The host passes events on to those they are for. Returns false if the sender may not do this.
+static bool Session__Route(Session *session, SessionEventType type, int from, int target, const uint8_t *data,
+                           size_t size) {
+    if (type == SESSION_EVENT_HURT) {
+        if (target < 0 || target >= SESSION_MAX_PLAYERS) {
+            return false;
+        }
+        if (session->players[target].present) {
+            Session__GiveEvent(session, target, type, from, target, data, size);
+        }
+        return true;
+    }
+    if (target < 0 || target >= SESSION_MAX_AREAS) {
+        return false;
+    }
+    if (type == SESSION_EVENT_ORDERS) {
+        const int owner = session->owners[target];
+        if (owner != SESSION_NOBODY && owner != from) {
+            Session__GiveEvent(session, owner, type, from, target, data, size);
+        }
+        return true;
+    }
+    if (type == SESSION_EVENT_MONSTERS || type == SESSION_EVENT_SHOTS) {
+        if (session->owners[target] != from) {
+            return true; // Too late, somebody else has taken over
+        }
+        if (type == SESSION_EVENT_MONSTERS && !Session__Remember(session, target, data, size)) {
+            return false;
+        }
+    } else if (type != SESSION_EVENT_MISSILES) {
+        return false;
+    }
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        if (i != from && session->players[i].present && session->areas[i] == target) {
+            Session__GiveEvent(session, i, type, from, target, data, size);
+        }
+    }
+    return true;
+}
+
+static void Session__SetOwner(Session *session, int area, int number) {
+    Message message       = Session__Start(MESSAGE_OWNER);
+    session->owners[area] = number;
+    Message_WriteU8(&message, (uint32_t)area);
+    Message_WriteU8(&message, number == SESSION_NOBODY ? NO_OWNER : (uint32_t)number);
+    Session__SendAll(session, &message, NOBODY_YET);
+}
+
+// Somebody else has to take care of the area if the owner is not there any more. Without anybody it stays as it is.
+static void Session__LeaveArea(Session *session, int number) {
+    const int area         = session->areas[number];
+    session->areas[number] = SESSION_NOBODY;
+    if (area == SESSION_NOBODY || session->owners[area] != number) {
+        return;
+    }
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        if (session->players[i].present && session->areas[i] == area) {
+            Session__SetOwner(session, area, i);
+            return;
+        }
+    }
+    Session__SetOwner(session, area, SESSION_NOBODY);
+}
+
+// Only for the host. Whoever comes gets to know what happened there.
+static void Session__EnterArea(Session *session, int number, int area) {
+    const AreaMemory *memory = &session->memory[area];
+    Message           list   = Session_StartEvent();
+    int               count  = 0;
+    Session__LeaveArea(session, number);
+    session->areas[number] = area;
+    for (int i = 0; memory->records != NULL && i < MONSTER_RECORD_MAX_INDEX; i++) {
+        if (memory->known[i]) {
+            MonsterRecord_Write(&list, &memory->records[i]);
+            count++;
+        }
+        if (count == MONSTER_RECORDS_A_TIME || (i == MONSTER_RECORD_MAX_INDEX - 1 && count > 0)) {
+            Session__GiveEvent(session, number, SESSION_EVENT_CATCH_UP, SESSION_HOST, area, list.data, list.size);
+            list  = Session_StartEvent();
+            count = 0;
+        }
+    }
+    Session__SetOwner(session, area, session->owners[area] == SESSION_NOBODY ? number : session->owners[area]);
+}
+
 static void Session__RemovePlayer(Session *session, int number) {
     if (session->players[number].present) {
+        if (session->host) {
+            Session__LeaveArea(session, number);
+        }
         Session__AddNews(session, session->players[number].hero.name, false);
         memset(&session->players[number], 0, sizeof(SessionPlayer));
     }
@@ -240,6 +447,12 @@ static Session *Session__Create(const SessionHero *hero) {
     FAIL_IF_NULL(result);
     result->self.present = true;
     result->self.hero    = *hero;
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        result->areas[i] = SESSION_NOBODY;
+    }
+    for (int i = 0; i < SESSION_MAX_AREAS; i++) {
+        result->owners[i] = SESSION_NOBODY;
+    }
     return result;
 }
 
@@ -277,6 +490,15 @@ void Session_Destroy(Session **session) {
             peer->link.close(peer->link.context);
             free(peer->output);
         }
+    }
+    for (int i = 0; i < SESSION_MAX_AREAS; i++) {
+        free((*session)->memory[i].records);
+        free((*session)->memory[i].known);
+    }
+    while ((*session)->first_event != NULL) {
+        Event *next = (*session)->first_event->next;
+        free((*session)->first_event);
+        (*session)->first_event = next;
     }
     free(*session);
     *session = NULL;
@@ -368,6 +590,32 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
         return Message_IsComplete(message);
     }
 
+    if (!session->host && type == MESSAGE_OWNER) {
+        const int area  = Message_ReadU8(message);
+        const int owner = Message_ReadU8(message);
+        if (!Message_IsComplete(message) || area >= SESSION_MAX_AREAS ||
+            (owner != NO_OWNER && owner >= SESSION_MAX_PLAYERS)) {
+            return false;
+        }
+        session->owners[area] = owner == NO_OWNER ? SESSION_NOBODY : owner;
+        return true;
+    }
+    if (type == MESSAGE_EVENT) {
+        const int      from   = Message_ReadU8(message);
+        const int      event  = Message_ReadU8(message);
+        const int      target = Message_ReadU8(message);
+        const uint8_t *data   = &message->data[message->position];
+        const size_t   size   = message->size - message->position;
+        if (message->broken || event >= SESSION_EVENT_COUNT || from >= SESSION_MAX_PLAYERS) {
+            return false;
+        }
+        if (session->host) {
+            return Session__Route(session, (SessionEventType)event, peer->number, target, data, size);
+        }
+        Session__AddEvent(session, (SessionEventType)event, from, target, data, size);
+        return true;
+    }
+
     // Clients can only speak for themselves
     const int told   = Message_ReadU8(message);
     const int number = session->host ? peer->number : told;
@@ -397,6 +645,14 @@ static bool Session__Handle(Session *session, Peer *peer, Message *message) {
         player->pose   = pose;
         player->placed = true;
         break;
+    }
+    case MESSAGE_ENTER: {
+        const int area = Message_ReadU8(message);
+        if (!session->host || !Message_IsComplete(message) || area >= SESSION_MAX_AREAS) {
+            return false;
+        }
+        Session__EnterArea(session, number, area);
+        return true;
     }
     case MESSAGE_LEFT:
         if (session->host || !Message_IsComplete(message)) {
@@ -532,6 +788,62 @@ void Session_SetPose(Session *session, const SessionPose *pose) {
         session->players[session->number].pose   = *pose;
         session->players[session->number].placed = true;
     }
+}
+
+void Session_Enter(Session *session, int area) {
+    if (session->number == NOBODY_YET || area < 0 || area >= SESSION_MAX_AREAS) {
+        return;
+    }
+    if (session->host) {
+        Session__EnterArea(session, session->number, area);
+        return;
+    }
+    Message message       = Session__Start(MESSAGE_ENTER);
+    session->owners[area] = SESSION_NOBODY; // What was known may be old
+    Message_WriteU8(&message, (uint32_t)session->number);
+    Message_WriteU8(&message, (uint32_t)area);
+    Session__SendAll(session, &message, NOBODY_YET);
+}
+
+int Session_GetOwner(const Session *session, int area) { return session->owners[area]; }
+
+Message Session_StartEvent(void) {
+    Message message;
+    message.size     = 0;
+    message.position = 0;
+    message.broken   = false;
+    return message;
+}
+
+void Session_SendEvent(Session *session, SessionEventType type, int target, const Message *content) {
+    if (session->number == NOBODY_YET || content->broken || content->size + EVENT_HEADER > MESSAGE_MAX_SIZE) {
+        return;
+    }
+    if (session->host) {
+        Session__Route(session, type, session->number, target, content->data, content->size);
+    } else {
+        Session__GiveEvent(session, SESSION_HOST, type, session->number, target, content->data, content->size);
+    }
+}
+
+bool Session_TakeEvent(Session *session, SessionEvent *event) {
+    Event *first = session->first_event;
+    if (first == NULL) {
+        return false;
+    }
+    event->type    = first->type;
+    event->from    = first->from;
+    event->target  = first->target;
+    event->content = Session_StartEvent();
+    memcpy(event->content.data, first->data, first->size);
+    event->content.size  = first->size;
+    session->first_event = first->next;
+    if (session->first_event == NULL) {
+        session->last_event = NULL;
+    }
+    session->event_count--;
+    free(first);
+    return true;
 }
 
 bool Session_TakeNews(Session *session, char name[HERO_NAME_MAX_LENGTH + 1], bool *joined) {

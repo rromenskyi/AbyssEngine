@@ -23,6 +23,7 @@ target_sources(${PROJECT_NAME}
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         Message.c Message.h
+        MonsterRecord.c MonsterRecord.h
         MpqStream.c MpqStream.h
         Network.c Network.h
         PathFinder.c PathFinder.h

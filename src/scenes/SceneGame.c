@@ -40,45 +40,48 @@
 #include <string.h>
 #include <time.h>
 
-#define VIEW_WIDTH      800
-#define VIEW_HEIGHT     600
-#define WALK_SPEED      7 // Subtiles per second
-#define RUN_SPEED       11
-#define THING_RANGE     4.5
-#define STASH_RANGE     3 // Subtiles
-#define WARP_RANGE      3
-#define WARP_LIMIT      10  // The way may end a bit earlier
-#define MIN_REGION      500 // Smaller places without a way out are not entered
-#define SHOT_RANGE      25
-#define THROW_RANGE     14 // Our own choice
-#define SWING_REACH     1.5
-#define LOOT_RANGE      2
-#define MAX_PLATES      64
-#define MAX_LIGHTS      256   // As many as there can be missiles
-#define CAVE_BRIGHTNESS 0.18F // These are our own choice
-#define HERO_LIGHT      420   // Pixels
-#define MIN_LIGHT       160
-#define LIGHT_UNIT      40
-#define TORCH_LIGHT     260
-#define MISSILE_LIGHT   140
-#define PLATE_HEIGHT    17
-#define GOLD_CODE       "gld"
-#define DASH_RANGE      25 // Subtiles
-#define DASH_STEP       0.25
-#define CHARGE_SPEED    28 // Subtiles per second
-#define LEAP_SPEED      26
-#define WHIRL_SPEED     13
-#define WHIRL_PAUSE     160 // Milliseconds between two blows
-#define WHIRL_TURN      40.0
-#define LANDING_RADIUS  2.5
-#define LANDING_STUN    400
-#define SEARCH_RADIUS   3
-#define POTION_LEVELS   12 // Better potions come with every step of this many levels
-#define TELEPORT_SOUND  "ESOUND_SORCERESS_TELEPORT"
-#define SEARCH_SOUND    "ESOUND_BARBARIAN_FINDOBJECT"
-#define HIT_RANGE       2.6
-#define HIDDEN_ROLLS    2 // How often a body or a hiding place may have something
-#define FEW_LEFT        5 // From this number on every kill in the Den of Evil is announced
+#define PI               3.14159265358979323846
+#define VIEW_WIDTH       800
+#define SHARE_DISTANCE   60  // How far away from the hero others may kill something for both of them
+#define CHANGES_INTERVAL 100 // Milliseconds between two reports about monsters
+#define VIEW_HEIGHT      600
+#define WALK_SPEED       7 // Subtiles per second
+#define RUN_SPEED        11
+#define THING_RANGE      4.5
+#define STASH_RANGE      3 // Subtiles
+#define WARP_RANGE       3
+#define WARP_LIMIT       10  // The way may end a bit earlier
+#define MIN_REGION       500 // Smaller places without a way out are not entered
+#define SHOT_RANGE       25
+#define THROW_RANGE      14 // Our own choice
+#define SWING_REACH      1.5
+#define LOOT_RANGE       2
+#define MAX_PLATES       64
+#define MAX_LIGHTS       256   // As many as there can be missiles
+#define CAVE_BRIGHTNESS  0.18F // These are our own choice
+#define HERO_LIGHT       420   // Pixels
+#define MIN_LIGHT        160
+#define LIGHT_UNIT       40
+#define TORCH_LIGHT      260
+#define MISSILE_LIGHT    140
+#define PLATE_HEIGHT     17
+#define GOLD_CODE        "gld"
+#define DASH_RANGE       25 // Subtiles
+#define DASH_STEP        0.25
+#define CHARGE_SPEED     28 // Subtiles per second
+#define LEAP_SPEED       26
+#define WHIRL_SPEED      13
+#define WHIRL_PAUSE      160 // Milliseconds between two blows
+#define WHIRL_TURN       40.0
+#define LANDING_RADIUS   2.5
+#define LANDING_STUN     400
+#define SEARCH_RADIUS    3
+#define POTION_LEVELS    12 // Better potions come with every step of this many levels
+#define TELEPORT_SOUND   "ESOUND_SORCERESS_TELEPORT"
+#define SEARCH_SOUND     "ESOUND_BARBARIAN_FINDOBJECT"
+#define HIT_RANGE        2.6
+#define HIDDEN_ROLLS     2 // How often a body or a hiding place may have something
+#define FEW_LEFT         5 // From this number on every kill in the Den of Evil is announced
 
 #define RING_CODE       "rin"
 #define RING_LEVEL      15
@@ -229,6 +232,9 @@ typedef struct SceneGame {
     bool           in_pass;    // The hero was there at the last update, so it was not entered just now
     Companions    *companions; // NULL if the hero is alone
     int            player_count;
+    enum AreaId    entered;      // The area the others know about
+    uint64_t       changes_time; // Since the monsters were sent
+    int            hurt;         // By monsters that another player controls
     GamePanels    *panels;
     Dialog        *dialog;
     unsigned       gossip[PERSON_COUNT]; // How often they were asked
@@ -525,6 +531,7 @@ void *Game_Create(void) {
     result->found_portal    = NO_PORTAL;
     result->skill           = NO_SKILL;
     result->raven           = NOBODY;
+    result->entered         = NO_AREA;
     result->right_was_down  = true;
     result->wanted_portal   = NO_PORTAL;
 
@@ -1696,11 +1703,16 @@ static void Game__OnKill(void *context, int monster) {
     SceneGame *scene = context;
     double     x;
     double     y;
+    Monsters_GetPosition(scene->monsters, monster, &x, &y);
+    // Everybody who is close gets the experience and finds something, but nobody else
+    if (current_network != NULL && (scene->dead || hypot(x - scene->walker.x, y - scene->walker.y) > SHARE_DISTANCE)) {
+        Game__CountDenKill(scene);
+        return;
+    }
     if (Monsters_WasRaised(scene->monsters, monster)) {
         Game__CountDenKill(scene);
         return;
     }
-    Monsters_GetPosition(scene->monsters, monster, &x, &y);
     Game__DropTreasure(scene, Monsters_GetTreasure(scene->monsters, monster),
                        Monsters_GetLevel(scene->monsters, monster), x, y);
     GamePanels_AddExperience(scene->panels, Monsters_GetExperience(scene->monsters, monster),
@@ -2392,6 +2404,208 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     }
 }
 
+static bool Game__IsSafe(const SceneGame *scene) { return scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN; }
+
+// Tells the others what the monsters do that this computer controls
+static void Game__SendMonsters(const SceneGame *scene, Session *session, enum AreaId area) {
+    MonsterRecord records[MONSTER_RECORDS_A_TIME];
+    int           count;
+    do {
+        Message content = Session_StartEvent();
+        count           = Monsters_CollectChanges(scene->areas[area].monsters, records, MONSTER_RECORDS_A_TIME);
+        for (int i = 0; i < count; i++) {
+            MonsterRecord_Write(&content, &records[i]);
+        }
+        if (count > 0) {
+            Session_SendEvent(session, SESSION_EVENT_MONSTERS, area, &content);
+        }
+    } while (count == MONSTER_RECORDS_A_TIME);
+}
+
+static uint16_t Game__GetAngle(double x, double y) {
+    const double part = atan2(y, x) / (2 * PI);
+    return (uint16_t)((int)((part - floor(part)) * 65536) & 0xFFFF);
+}
+
+static void Game__SendShot(const SceneGame *scene, const MonsterShot *shot) {
+    Message content = Session_StartEvent();
+    if (current_network == NULL) {
+        return;
+    }
+    Message_WritePosition(&content, shot->x);
+    Message_WritePosition(&content, shot->y);
+    Message_WriteU16(&content, Game__GetAngle(shot->direction_x, shot->direction_y));
+    Message_WriteU16(&content, (uint32_t)SDL_clamp(shot->damage, 0, UINT16_MAX));
+    Message_WriteU16(&content, (uint32_t)SDL_clamp(shot->missile, 0, UINT16_MAX));
+    Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_SHOTS, scene->area, &content);
+}
+
+// Sends what the hero and the allies did since the last time
+static void Game__SendDeeds(const SceneGame *scene, Session *session) {
+    MonsterOrder  order;
+    MissileLaunch launch;
+    while (Monsters_TakeOrder(scene->monsters, &order)) {
+        Message content = Session_StartEvent();
+        MonsterOrder_Write(&content, &order);
+        Session_SendEvent(session, SESSION_EVENT_ORDERS, scene->area, &content);
+    }
+    Message content = Session_StartEvent();
+    while (Missiles_TakeLaunch(scene->missiles, &launch)) {
+        Message_WriteU8(&content, launch.kind);
+        Message_WritePosition(&content, launch.x);
+        Message_WritePosition(&content, launch.y);
+        Message_WriteU16(&content, Game__GetAngle(launch.direction_x, launch.direction_y));
+        Message_WritePosition(&content, launch.range);
+        Message_WriteU32(&content, launch.time);
+    }
+    if (content.size > 0) {
+        Session_SendEvent(session, SESSION_EVENT_MISSILES, scene->area, &content);
+    }
+}
+
+static void Game__ReadMonsters(SceneGame *scene, SessionEvent *event) {
+    const bool old      = event->type == SESSION_EVENT_CATCH_UP;
+    Monsters  *monsters = event->target < AREA_COUNT ? scene->areas[event->target].monsters : NULL;
+    while (monsters != NULL && !Message_IsComplete(&event->content)) {
+        const MonsterRecord record = MonsterRecord_Read(&event->content);
+        if (event->content.broken) {
+            return;
+        }
+        if (Monsters_ApplyRecord(monsters, &record, old) && monsters == scene->monsters) {
+            Game__OnKill(scene, record.index);
+        }
+    }
+    if (old && event->target == AREA_DEN && scene->area == AREA_DEN && Monsters_CountAlive(monsters) == 0) {
+        Game__CountDenKill(scene); // The others were faster
+    }
+}
+
+static void Game__ReadShots(SceneGame *scene, Message *content) {
+    while (!Message_IsComplete(content)) {
+        MonsterShot shot   = {.x = Message_ReadPosition(content)};
+        shot.y             = Message_ReadPosition(content);
+        const double angle = Message_ReadU16(content) * 2 * PI / 65536;
+        shot.damage        = Message_ReadU16(content);
+        shot.missile       = Message_ReadU16(content);
+        shot.direction_x   = cos(angle);
+        shot.direction_y   = sin(angle);
+        if (content->broken) {
+            return;
+        }
+        Missiles_ShootAtHero(scene->missiles, &shot);
+    }
+}
+
+static void Game__ReadMissiles(SceneGame *scene, Message *content) {
+    while (!Message_IsComplete(content)) {
+        MissileLaunch launch = {.kind = Message_ReadU8(content)};
+        launch.x             = Message_ReadPosition(content);
+        launch.y             = Message_ReadPosition(content);
+        const double angle   = Message_ReadU16(content) * 2 * PI / 65536;
+        launch.range         = Message_ReadPosition(content);
+        launch.time          = Message_ReadU32(content);
+        launch.direction_x   = cos(angle);
+        launch.direction_y   = sin(angle);
+        if (content->broken) {
+            return;
+        }
+        Missiles_AddCopy(scene->missiles, &launch);
+    }
+}
+
+static void Game__UpdateEvents(SceneGame *scene, Session *session) {
+    static SessionEvent event; // Large
+    while (Session_TakeEvent(session, &event)) {
+        const bool here = event.target == (int)scene->area;
+        switch (event.type) {
+        case SESSION_EVENT_MONSTERS:
+        case SESSION_EVENT_CATCH_UP:
+            Game__ReadMonsters(scene, &event);
+            break;
+        case SESSION_EVENT_ORDERS:
+            while (here && !Message_IsComplete(&event.content)) {
+                const MonsterOrder order = MonsterOrder_Read(&event.content);
+                if (event.content.broken) {
+                    break;
+                }
+                Monsters_Obey(scene->monsters, &order, Game__OnKill, scene);
+            }
+            break;
+        case SESSION_EVENT_HURT:
+            scene->hurt += Message_ReadU16(&event.content);
+            break;
+        case SESSION_EVENT_SHOTS:
+            if (here) {
+                Game__ReadShots(scene, &event.content);
+            }
+            break;
+        case SESSION_EVENT_MISSILES:
+            if (here) {
+                Game__ReadMissiles(scene, &event.content);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// Finds out who controls the monsters around the hero
+static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t delta) {
+    const int own = Session_GetOwnNumber(session);
+    if (scene->entered != scene->area) {
+        if (scene->entered != NO_AREA && Session_GetOwner(session, scene->entered) == own) {
+            Game__SendMonsters(scene, session, scene->entered); // Somebody else goes on with them
+        }
+        Session_Enter(session, scene->area);
+        scene->entered = scene->area;
+    }
+    const bool controls = Session_GetOwner(session, scene->area) == own;
+    Game__UpdateEvents(scene, session);
+    Monsters_SetRemote(scene->monsters, !controls);
+    scene->changes_time += delta;
+    if (controls && scene->changes_time >= CHANGES_INTERVAL) {
+        scene->changes_time = 0;
+        Game__SendMonsters(scene, session, scene->area);
+    }
+    Game__SendDeeds(scene, session);
+}
+
+// The hero comes first, then the other players in the same area. Returns how many there are.
+static int Game__GetTargets(const SceneGame *scene, const Fighter *hero, MonsterTarget *result, int *numbers) {
+    int count  = 1;
+    result[0]  = (MonsterTarget){Game__IsSafe(scene) ? NULL : hero, scene->walker.x, scene->walker.y, 0};
+    numbers[0] = SESSION_NOBODY;
+    for (int i = 0; current_network != NULL && i < SESSION_MAX_PLAYERS; i++) {
+        const Session       *session = Network_GetSession(current_network);
+        const SessionPlayer *player  = Session_GetPlayer(session, i);
+        if (i != Session_GetOwnNumber(session) && player->present && player->placed &&
+            player->pose.area == scene->area) {
+            numbers[count] = i;
+            result[count++] =
+                (MonsterTarget){player->pose.safe ? NULL : &player->hero.fighter, player->pose.x, player->pose.y, 0};
+        }
+    }
+    return count;
+}
+
+static int Game__UpdateMonsters(SceneGame *scene, uint64_t step, const Fighter *hero) {
+    MonsterTarget targets[SESSION_MAX_PLAYERS];
+    int           numbers[SESSION_MAX_PLAYERS];
+    const int     count = Game__GetTargets(scene, hero, targets, numbers);
+    Monsters_Update(scene->monsters, step, targets, count);
+    for (int i = 1; i < count; i++) {
+        if (targets[i].damage > 0) {
+            Message content = Session_StartEvent();
+            Message_WriteU16(&content, (uint32_t)SDL_min(targets[i].damage, UINT16_MAX));
+            Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_HURT, numbers[i], &content);
+        }
+    }
+    const int result = targets[0].damage + (Game__IsSafe(scene) ? 0 : scene->hurt);
+    scene->hurt      = 0;
+    return result;
+}
+
 // Equal messages do not mean equal rules
 static bool Game__HasOtherBuild(const Session *session) {
     bool result = false;
@@ -2416,17 +2630,20 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
                                      .once   = motion.once,
                                      .plays  = motion.plays,
                                      .facing = motion.facing,
-                                     .life   = (uint8_t)GamePanels_GetLifePercent(scene->panels)};
+                                     .life   = (uint8_t)GamePanels_GetLifePercent(scene->panels),
+                                     .safe   = Game__IsSafe(scene)};
     SessionHero           hero    = Game_GetSessionHero();
     char                  name[HERO_NAME_MAX_LENGTH + 1];
     bool                  joined;
-    hero.level = (uint8_t)GamePanels_GetHeroLevel(scene->panels);
-    hero.shape = (uint8_t)scene->shape;
-    hero.look  = scene->look;
+    hero.level   = (uint8_t)GamePanels_GetHeroLevel(scene->panels);
+    hero.shape   = (uint8_t)scene->shape;
+    hero.look    = scene->look;
+    hero.fighter = GamePanels_GetFighter(scene->panels);
     Session_SetHero(session, &hero);
     Session_SetPose(session, &pose);
     Network_Update(current_network, delta);
     Companions_Update(scene->companions, session, delta);
+    Game__UpdateControl(scene, session, delta);
     while (Session_TakeNews(session, name, &joined)) {
         char text[64];
         snprintf(text, sizeof(text), "%s %s the game", name, joined ? "joined" : "left");
@@ -2440,6 +2657,11 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
     if (Session_GetState(session) == SESSION_STATE_LOST) {
         Network_Destroy(&current_network); // The world stays the same
         Companions_Destroy(&scene->companions);
+        for (int i = 0; i < AREA_COUNT; i++) {
+            if (scene->areas[i].monsters != NULL) {
+                Monsters_SetRemote(scene->areas[i].monsters, false);
+            }
+        }
         GamePanels_ShowMessage(scene->panels, "The connection is gone. You go on alone");
     }
 }
@@ -2541,9 +2763,9 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     Loot_Update(scene->loot, step);
 
     // Nobody is attacked in the town
-    const bool    safe = scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN;
-    const Fighter hero = GamePanels_GetFighter(scene->panels);
-    int damage         = Monsters_Update(scene->monsters, step, safe ? NULL : &hero, scene->walker.x, scene->walker.y);
+    const bool    safe   = Game__IsSafe(scene);
+    const Fighter hero   = GamePanels_GetFighter(scene->panels);
+    int           damage = Game__UpdateMonsters(scene, step, &hero);
     if (damage > 0) {
         GamePanels_WearArmor(scene->panels);
     }
@@ -2554,6 +2776,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     MonsterShot shot;
     while (Monsters_TakeShot(scene->monsters, &shot)) {
         Missiles_ShootAtHero(scene->missiles, &shot);
+        Game__SendShot(scene, &shot);
     }
     AllyShot ally_shot;
     while (Monsters_TakeAllyShot(scene->monsters, &ally_shot)) {

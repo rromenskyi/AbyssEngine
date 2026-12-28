@@ -15,6 +15,8 @@
 #include <string.h>
 
 #define MAX_MISSILES     256
+#define MAX_LAUNCHES     64
+#define MAX_COPY_TIME    60000 // Milliseconds
 #define MAX_FRAMES       64
 #define DIRECTIONS       32
 #define TICKS_PER_SECOND 25
@@ -67,6 +69,7 @@ typedef struct Missile {
     double      age;    // Milliseconds
     unsigned    volley; // Shared by those that were shot together
     bool        harmless;
+    bool        copy;        // Of what another player shot, it only looks like it
     int         hero_damage; // Zero unless it flies at the hero
     Hit         hit;
     int         struck[MAX_STRUCK]; // The monsters it already met
@@ -90,6 +93,9 @@ struct Missiles {
     uint32_t       random;
     int            slow; // What is left of the speed of the missiles of monsters, in percent, or zero
     uint64_t       slow_time;
+    bool           updating; // New ones come out of others
+    MissileLaunch  launches[MAX_LAUNCHES];
+    int            launch_count;
 };
 
 // How something moves that does not fly straight ahead
@@ -347,7 +353,10 @@ void Missiles_Destroy(Missiles **missiles) {
     *missiles = NULL;
 }
 
-void Missiles_Clear(Missiles *missiles) { missiles->count = 0; }
+void Missiles_Clear(Missiles *missiles) {
+    missiles->count        = 0;
+    missiles->launch_count = 0;
+}
 
 static void Missiles__PlayShot(Missiles *missiles, MissileKind kind) {
     const KindInfo *info = &missiles->kinds[kind];
@@ -356,8 +365,8 @@ static void Missiles__PlayShot(Missiles *missiles, MissileKind kind) {
     }
 }
 
-void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spread, const Hit *hit, double x, double y,
-                    double direction_x, double direction_y) {
+static void Missiles__Shoot(Missiles *missiles, MissileKind kind, int count, double spread, const Hit *hit, double x,
+                            double y, double direction_x, double direction_y) {
     const KindInfo *info  = &missiles->kinds[kind];
     const double    angle = atan2(direction_y, direction_x) - (spread * (count - 1) / 2);
     missiles->volley++;
@@ -381,10 +390,55 @@ void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spre
     Missiles__PlayShot(missiles, kind);
 }
 
+// Remembers the new ones for the other players
+static void Missiles__AddLaunches(Missiles *missiles, size_t first) {
+    for (size_t i = first; i < missiles->count && !missiles->updating && missiles->launch_count < MAX_LAUNCHES; i++) {
+        const Missile *missile                       = &missiles->missiles[i];
+        missiles->launches[missiles->launch_count++] = (MissileLaunch){(uint8_t)missile->kind,
+                                                                       missile->flight.x,
+                                                                       missile->flight.y,
+                                                                       missile->flight.direction_x,
+                                                                       missile->flight.direction_y,
+                                                                       missile->flight.left,
+                                                                       (uint32_t)SDL_max(missile->time, 0)};
+    }
+}
+
+void Missiles_Shoot(Missiles *missiles, MissileKind kind, int count, double spread, const Hit *hit, double x, double y,
+                    double direction_x, double direction_y) {
+    const size_t first = missiles->count;
+    Missiles__Shoot(missiles, kind, count, spread, hit, x, y, direction_x, direction_y);
+    Missiles__AddLaunches(missiles, first);
+}
+
+bool Missiles_TakeLaunch(Missiles *missiles, MissileLaunch *launch) {
+    if (missiles->launch_count == 0) {
+        return false;
+    }
+    *launch = missiles->launches[--missiles->launch_count];
+    return true;
+}
+
+void Missiles_AddCopy(Missiles *missiles, const MissileLaunch *launch) {
+    static const Hit nothing;
+    const size_t     index = missiles->count;
+    if (launch->kind == NO_MISSILE || launch->kind >= MISSILE_KIND_COUNT) {
+        return;
+    }
+    Missiles__Shoot(missiles, (MissileKind)launch->kind, 1, 0, &nothing, launch->x, launch->y, launch->direction_x,
+                    launch->direction_y);
+    if (missiles->count > index) {
+        Missile *missile     = &missiles->missiles[index];
+        missile->copy        = true;
+        missile->time        = SDL_min(launch->time, MAX_COPY_TIME);
+        missile->flight.left = SDL_min(launch->range, missile->flight.left);
+    }
+}
+
 void Missiles_PlaceRow(Missiles *missiles, MissileKind kind, int count, const Hit *hit, double x, double y,
                        double step_x, double step_y, double time) {
     const size_t first = missiles->count;
-    Missiles_Shoot(missiles, kind, count, 0, hit, x, y, step_x, step_y);
+    Missiles__Shoot(missiles, kind, count, 0, hit, x, y, step_x, step_y);
     for (size_t i = first; i < missiles->count; i++) {
         Missile     *missile  = &missiles->missiles[i];
         const double steps    = (double)(i - first) - ((count - 1) / 2.0);
@@ -392,6 +446,7 @@ void Missiles_PlaceRow(Missiles *missiles, MissileKind kind, int count, const Hi
         missile->flight.y    += step_y * steps;
         missile->time         = time > 0 ? time : missile->time;
     }
+    Missiles__AddLaunches(missiles, first);
 }
 
 void Missiles_Place(Missiles *missiles, MissileKind kind, const Hit *hit, double x, double y, double time) {
@@ -410,11 +465,12 @@ void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit
         kind = missiles->kinds[i].number == number ? (MissileKind)i : kind;
     }
     const size_t index = missiles->count;
-    Missiles_Shoot(missiles, kind, 1, 0, hit, x, y, direction_x, direction_y);
+    Missiles__Shoot(missiles, kind, 1, 0, hit, x, y, direction_x, direction_y);
     if (grenade && missiles->count > index) {
         Flight *flight = &missiles->missiles[index].flight;
         flight->left   = SDL_min(flight->left, hypot(direction_x, direction_y));
     }
+    Missiles__AddLaunches(missiles, index);
 }
 
 void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
@@ -423,7 +479,7 @@ void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
     for (int i = MISSILE_ROGUE_ARROW; shot->missile != 0 && i <= MISSILE_QUILL; i++) {
         kind = missiles->kinds[i].number == shot->missile ? (MissileKind)i : kind;
     }
-    Missiles_Shoot(missiles, kind, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);
+    Missiles__Shoot(missiles, kind, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);
     if (missiles->count > index) {
         missiles->missiles[index].hero_damage = shot->damage;
     }
@@ -435,7 +491,7 @@ static void Missiles__Land(Missiles *missiles, size_t index) {
     missiles->missiles[index]   = missiles->missiles[--missiles->count];
     const MissileKind explosion = kind_infos[missile.kind].explosion;
     if (explosion != NO_MISSILE) {
-        Missiles_Shoot(missiles, explosion, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
+        Missiles__Shoot(missiles, explosion, 1, 0, NULL, missile.flight.x, missile.flight.y, 1, 0);
     } else {
         GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
     }
@@ -526,7 +582,9 @@ static void Missiles__Explode(const Missile *missile, int target, Monsters *mons
         Missiles_Shoot(missiles, extra->explosion, 1, 0, NULL, x, y, 1, 0);
     }
     if (extra->radius > 0) {
-        Monsters_HitAll(monsters, (Circle){x, y, extra->radius}, target, &hit, on_kill, context);
+        if (!missile->copy) {
+            Monsters_HitAll(monsters, (Circle){x, y, extra->radius}, target, &hit, on_kill, context);
+        }
     }
     if (extra->splits != NO_MISSILE && split > 0) {
         hit.undead_only = extra->splits == MISSILE_HEAVEN_RAY;
@@ -546,13 +604,13 @@ static bool Missiles__Meet(Missile *missile, int monster, Monsters *monsters, Mo
                            void *context) {
     Missiles *missiles = missile->owner;
     Missiles__MarkStruck(missiles, missile->volley, monster);
-    if (Monsters_Hit(monsters, monster, &missile->hit) <= 0) {
+    if (!missile->copy && Monsters_Hit(monsters, monster, &missile->hit) <= 0) {
         return true;
     }
     if (missile->hit.weapon) {
         GameSound_Play(&missiles->impacts[Combat_Random(&missiles->random, MAX_SOUNDS)]);
     }
-    if (!Monsters_IsAlive(monsters, monster)) {
+    if (!missile->copy && !Monsters_IsAlive(monsters, monster)) {
         on_kill(context, monster);
     }
     const int next = missile->hit.jumps > 0 ? Missiles__FindTarget(missile, monsters, JUMP_RADIUS) : NOBODY;
@@ -672,17 +730,25 @@ void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Mo
                      MonsterKillCallback on_kill, void *context) {
     const PathGrid cover  = LevelMap_GetCover(map);
     missiles->slow_time  -= SDL_min(missiles->slow_time, delta);
+    missiles->updating    = true;
     // Explosions are added at the end while this goes on
     for (size_t i = 0; i < missiles->count;) {
-        const bool slow = missiles->slow_time > 0 && missiles->missiles[i].hero_damage > 0;
-        if (Missiles__UpdateOne(&missiles->missiles[i],
-                                slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta, &cover, monsters,
-                                on_kill, context)) {
+        const bool   slow  = missiles->slow_time > 0 && missiles->missiles[i].hero_damage > 0;
+        const bool   copy  = missiles->missiles[i].copy;
+        const size_t first = missiles->count;
+        const bool   stays = Missiles__UpdateOne(&missiles->missiles[i],
+                                               slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta,
+                                                 &cover, monsters, on_kill, context);
+        for (size_t k = first; k < missiles->count; k++) {
+            missiles->missiles[k].copy = copy; // What comes out of a copy is no more than that
+        }
+        if (stays) {
             i++;
         } else {
             missiles->missiles[i] = missiles->missiles[--missiles->count];
         }
     }
+    missiles->updating = false;
     Missiles__HitAllies(missiles, monsters);
 }
 

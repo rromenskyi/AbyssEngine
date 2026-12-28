@@ -133,6 +133,21 @@ void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot);
 // Returns the damage of everything that hits the hero at a position now, fire is separate
 int Missiles_HitHero(Missiles *missiles, double x, double y, int *fire);
 
+// What heroes shoot, for the other players. Nothing that monsters shoot or that comes out of other missiles. A copy
+// looks the same and does no harm.
+typedef struct MissileLaunch {
+    uint8_t  kind;
+    double   x;
+    double   y;
+    double   direction_x;
+    double   direction_y;
+    double   range; // How far it flies, in subtiles
+    uint32_t time;  // Milliseconds until it disappears
+} MissileLaunch;
+
+bool Missiles_TakeLaunch(Missiles *missiles, MissileLaunch *launch); // Returns false if there are no more
+void Missiles_AddCopy(Missiles *missiles, const MissileLaunch *launch);
+
 size_t Missiles_GetCount(const Missiles *missiles);
 void   Missiles_GetMapObjects(Missiles *missiles, MapObject *result); // Has room for all of them
 
