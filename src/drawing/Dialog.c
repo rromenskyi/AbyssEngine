@@ -7,6 +7,7 @@
 #include "../common/TextLines.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
+#include "Draw.h"
 #include "Label.h"
 #include <stdlib.h>
 
@@ -218,9 +219,9 @@ DialogChoice Dialog_Update(Dialog *dialog, uint64_t delta) {
 static void Dialog__DrawBox(const SDL_Rect *bounds) {
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xC8);
-    SDL_RenderFillRect(sdl_renderer, bounds);
+    Draw_Fill(bounds);
     SDL_SetRenderDrawColor(sdl_renderer, 0x60, 0x50, 0x30, 0xFF);
-    SDL_RenderDrawRect(sdl_renderer, bounds);
+    Draw_Outline(bounds);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }
 
@@ -236,13 +237,13 @@ static void Dialog__DrawText(const Dialog *dialog) {
     const double total  = (double)dialog->text.count * ROW_HEIGHT;
     const double spoken = total * dialog->elapsed / SDL_max(dialog->duration, 1U);
     const int    offset = (int)SDL_clamp(spoken - (VISIBLE_LINES * ROW_HEIGHT / 2.0), 0, hidden);
-    SDL_RenderSetClipRect(sdl_renderer, &view);
+    SDL_SetRenderClipRect(sdl_renderer, &view);
     for (int i = offset / ROW_HEIGHT; i < dialog->text.count && (i * ROW_HEIGHT) - offset < view.h; i++) {
         Label *label = dialog->line_labels[i % (VISIBLE_LINES + 1)];
         Label_SetText(label, dialog->text.lines[i]);
         Label_Draw(label, CENTER_X, view.y + (i * ROW_HEIGHT) - offset);
     }
-    SDL_RenderSetClipRect(sdl_renderer, NULL);
+    SDL_SetRenderClipRect(sdl_renderer, NULL);
 }
 
 void Dialog_Draw(const Dialog *dialog) {

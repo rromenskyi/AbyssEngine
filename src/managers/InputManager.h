@@ -1,7 +1,7 @@
 #ifndef ABYSS_INPUT_MANAGER_H
 #define ABYSS_INPUT_MANAGER_H
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdint.h>
 

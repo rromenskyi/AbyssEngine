@@ -43,7 +43,7 @@
                     <key>UISceneConfigurationName</key>
                     <string>Default</string>
                     <key>UISceneDelegateClassName</key>
-                    <string>AbyssSceneDelegate</string>
+                    <string>SDLUIKitSceneDelegate</string>
                 </dict>
             </array>
         </dict>

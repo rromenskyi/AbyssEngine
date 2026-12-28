@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../common/Skills.h"
 #include "Character.h"
+#include "Draw.h"
 #include "Label.h"
 #include <math.h>
 #include <stdlib.h>
@@ -188,9 +189,9 @@ void Companions_DrawNames(Companions *companions, int area, int camera_x, int ca
         const SDL_Rect back = {x - (BAR_WIDTH / 2), y, BAR_WIDTH, BAR_HEIGHT};
         const SDL_Rect life = {back.x, back.y, BAR_WIDTH * companion->life / 100, BAR_HEIGHT};
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xA0);
-        SDL_RenderFillRect(sdl_renderer, &back);
+        Draw_Fill(&back);
         SDL_SetRenderDrawColor(sdl_renderer, 0x20, 0x90, 0x20, 0xE0);
-        SDL_RenderFillRect(sdl_renderer, &life);
+        Draw_Fill(&life);
         Label_Draw(companion->name, x, y - 2);
     }
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen

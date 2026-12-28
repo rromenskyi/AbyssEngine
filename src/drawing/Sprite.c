@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../types/DC6.h"
 #include "../types/Palette.h"
+#include "Draw.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,7 +64,7 @@ void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name)
     if (dc6 == NULL) {
         sprite->frame_count     = 1;
         sprite->frames          = malloc(sizeof(SpriteFrame));
-        sprite->last_ticks      = SDL_GetTicks64();
+        sprite->last_ticks      = SDL_GetTicks();
         sprite->animation_index = 0;
         FAIL_IF_NULL(sprite->frames);
 
@@ -84,7 +85,7 @@ void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name)
 
     sprite->frame_count     = DC6_GetTotalFrameCount(dc6);
     sprite->frames          = malloc(sizeof(SpriteFrame) * sprite->frame_count);
-    sprite->last_ticks      = SDL_GetTicks64();
+    sprite->last_ticks      = SDL_GetTicks();
     sprite->animation_index = 0;
 
     FAIL_IF_NULL(sprite->frames);
@@ -140,11 +141,11 @@ void Sprite_Draw(const Sprite *sprite, uint32_t frame_index, int x, int y) {
     const SDL_Rect dest = {x + frame->offset_x, y - (int)frame->height + frame->offset_y, (int)frame->width,
                            (int)frame->height};
 
-    SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
+    Draw_Texture(frame->texture, NULL, &dest);
 }
 
 void Sprite_DrawFitted(const Sprite *sprite, uint32_t frame_index, const SDL_Rect *area) {
-    SDL_RenderCopy(sdl_renderer, sprite->frames[frame_index].texture, NULL, area);
+    Draw_Texture(sprite->frames[frame_index].texture, NULL, area);
 }
 
 void Sprite_DrawAnimated(Sprite *sprite, int x, int y) {
@@ -152,7 +153,7 @@ void Sprite_DrawAnimated(Sprite *sprite, int x, int y) {
         LOG_FATAL("Attempted to animate a Sprite with no ticks per frame!");
     }
 
-    const uint64_t cur_ticks  = SDL_GetTicks64();
+    const uint64_t cur_ticks  = SDL_GetTicks();
     uint64_t       tick_delta = cur_ticks - sprite->last_ticks;
 
     while (tick_delta >= sprite->ticks_per_frame) {
@@ -175,7 +176,7 @@ void Sprite_DrawMulti(const Sprite *sprite, uint32_t frame_index, int x, int y, 
         for (int px = 0; px < frames_x; px++) {
             const SpriteFrame *frame = &sprite->frames[cur_frame++];
             SDL_Rect           dest  = {cur_x, cur_y, (int)frame->width, (int)frame->height};
-            SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
+            Draw_Texture(frame->texture, NULL, &dest);
             cur_x += (int)sprite->frames[cur_frame - 1].width;
         }
         cur_x  = x;

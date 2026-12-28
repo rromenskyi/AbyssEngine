@@ -2,7 +2,7 @@
 #define ABYSS_GLOBALS_H
 
 #include "ResourcePaths.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 
 #define FATAL(MSG)                                                                                                     \

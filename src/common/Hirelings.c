@@ -20,8 +20,8 @@
 #define ELEMENT_SPREAD   3
 #define CHILL_TIME       2500
 
-static const char *const kind_names[HIRELING_KIND_COUNT] = {
-    [HIRELING_KIND_FIRE] = "Fire - Normal", [HIRELING_KIND_COLD] = "Ice - Normal"};
+static const char *const kind_names[HIRELING_KIND_COUNT] = {[HIRELING_KIND_FIRE] = "Fire - Normal",
+                                                            [HIRELING_KIND_COLD] = "Ice - Normal"};
 
 // Each row is good for the levels up to the next one
 static int Hirelings__FindRow(const DataTable *table, const HeroHireling *hireling) {
@@ -149,25 +149,25 @@ Summon Hirelings_GetSummon(const DataTable *table, const HeroHireling *hireling,
     const int     more    = levels * DataTable_GetInt(table, row, "Dmg/Lvl") / DAMAGE_UNIT;
     const bool    cold    = hireling->kind == HIRELING_KIND_COLD;
     const Element element = cold ? ELEMENT_COLD : ELEMENT_FIRE;
-    Summon        result  = {.skill = HIRELING_SKILL,
-                             .name  = "RogueHireling",
-                             .limit = 1,
-                             .pack  = 1,
-                             .group = HIRELING_SKILL,
-                             .level = hireling->level,
-                             .life = DataTable_GetInt(table, row, "HP") + (levels * DataTable_GetInt(table, row, "HP/Lvl")),
-                             .defense =
-                                 DataTable_GetInt(table, row, "Defense") + (levels * DataTable_GetInt(table, row, "Def/Lvl")),
-                             .attack         = FIRST_ATTACK + (hireling->level * LEVEL_ATTACK),
-                             .min_damage     = DataTable_GetInt(table, row, "Dmg-Min") + more,
-                             .max_damage     = DataTable_GetInt(table, row, "Dmg-Max") + more,
-                             .shot           = SUMMON_SHOT_ARROW,
-                             .shot_count     = 1,
-                             .pause          = SHOT_PAUSE,
-                             .archer         = true,
-                             .special        = cold ? SUMMON_SHOT_COLD_ARROW : SUMMON_SHOT_FIRE_ARROW,
-                             .special_chance = DataTable_GetInt(table, row, "Chance2") +
-                                               (levels * DataTable_GetInt(table, row, "ChancePerLevel2"))};
+    Summon result = {.skill = HIRELING_SKILL,
+                     .name  = "RogueHireling",
+                     .limit = 1,
+                     .pack  = 1,
+                     .group = HIRELING_SKILL,
+                     .level = hireling->level,
+                     .life  = DataTable_GetInt(table, row, "HP") + (levels * DataTable_GetInt(table, row, "HP/Lvl")),
+                     .defense =
+                         DataTable_GetInt(table, row, "Defense") + (levels * DataTable_GetInt(table, row, "Def/Lvl")),
+                     .attack         = FIRST_ATTACK + (hireling->level * LEVEL_ATTACK),
+                     .min_damage     = DataTable_GetInt(table, row, "Dmg-Min") + more,
+                     .max_damage     = DataTable_GetInt(table, row, "Dmg-Max") + more,
+                     .shot           = SUMMON_SHOT_ARROW,
+                     .shot_count     = 1,
+                     .pause          = SHOT_PAUSE,
+                     .archer         = true,
+                     .special        = cold ? SUMMON_SHOT_COLD_ARROW : SUMMON_SHOT_FIRE_ARROW,
+                     .special_chance = DataTable_GetInt(table, row, "Chance2") +
+                                       (levels * DataTable_GetInt(table, row, "ChancePerLevel2"))};
     Hirelings__UseItems(&result, table, hireling, items, count);
     result.hit.weapon                = true;
     result.hit.fighter               = (Fighter){.level         = hireling->level,

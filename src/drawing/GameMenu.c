@@ -3,8 +3,9 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
+#include "Draw.h"
 #include "Sprite.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 #define VIEW_WIDTH  800
@@ -133,7 +134,7 @@ void GameMenu_Draw(const GameMenu *menu) {
     const SDL_Rect screen = {0, 0, VIEW_WIDTH, VIEW_HEIGHT};
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, SHADE);
-    SDL_RenderFillRect(sdl_renderer, &screen);
+    Draw_Fill(&screen);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF);
     for (int i = 0; i < ENTRY_COUNT; i++) {
         const SDL_Rect *bounds = &menu->bounds[i];

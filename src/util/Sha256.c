@@ -36,12 +36,12 @@ static void Sha256__AddBlock(Sha256 *hash) {
         const uint32_t a = words[i - 15];
         const uint32_t b = words[i - 2];
         words[i]         = words[i - 16] + (Sha256__Rotate(a, 7) ^ Sha256__Rotate(a, 18) ^ (a >> 3)) + words[i - 7] +
-                   (Sha256__Rotate(b, 17) ^ Sha256__Rotate(b, 19) ^ (b >> 10));
+                           (Sha256__Rotate(b, 17) ^ Sha256__Rotate(b, 19) ^ (b >> 10));
     }
     memcpy(s, hash->state, sizeof(s));
     for (int i = 0; i < 64; i++) {
-        const uint32_t first = s[7] + (Sha256__Rotate(s[4], 6) ^ Sha256__Rotate(s[4], 11) ^ Sha256__Rotate(s[4], 25)) +
-                               ((s[4] & s[5]) ^ (~s[4] & s[6])) + round_constants[i] + words[i];
+        const uint32_t first  = s[7] + (Sha256__Rotate(s[4], 6) ^ Sha256__Rotate(s[4], 11) ^ Sha256__Rotate(s[4], 25)) +
+                                ((s[4] & s[5]) ^ (~s[4] & s[6])) + round_constants[i] + words[i];
         const uint32_t second = (Sha256__Rotate(s[0], 2) ^ Sha256__Rotate(s[0], 13) ^ Sha256__Rotate(s[0], 22)) +
                                 ((s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2]));
         memmove(&s[1], &s[0], 7 * sizeof(uint32_t));

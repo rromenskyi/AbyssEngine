@@ -3,7 +3,7 @@
 
 #include "../common/PathFinder.h"
 #include "../types/DS1.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 #include <stdint.h>
 

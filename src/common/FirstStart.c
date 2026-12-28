@@ -4,8 +4,9 @@
 #include "GameFolder.h"
 #include "Logging.h"
 #include "Platform.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -57,7 +58,7 @@ static Answer FirstStart__Ask(const char *text, bool usable) {
                                        .numbuttons = usable ? 4 : 3,
                                        .buttons    = buttons};
     int                      answer = ANSWER_QUIT;
-    if (SDL_ShowMessageBox(&box, &answer) != 0) {
+    if (!SDL_ShowMessageBox(&box, &answer)) {
         LOG_ERROR("%s", SDL_GetError());
         return ANSWER_QUIT;
     }

@@ -75,7 +75,7 @@ own copy of Diablo II with Lord of Destruction.
 1. Install the tools and libraries:
 
    ```bash
-   brew install cmake ninja clang-format sdl2 ffmpeg libarchive
+   brew install cmake ninja clang-format sdl3 ffmpeg libarchive
    ```
 
 2. Get the source and build it:
@@ -141,11 +141,12 @@ player leaves, the others go on alone. Do not open the port to the internet, the
 
 * CMake 3.20 or later and Ninja
 * A C99 compliant compiler (GCC, Clang, MSVC)
-* SDL2, zlib, libarchive and FFmpeg
+* SDL 3.4 or later, zlib, libarchive and FFmpeg
 * `clang-format` for local builds on macOS and Linux
 
-On Debian and Ubuntu, install these packages: `build-essential cmake ninja-build clang-format libsdl2-dev zlib1g-dev
-libarchive-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev`.
+On Debian and Ubuntu, install these packages: `build-essential cmake ninja-build clang-format zlib1g-dev
+libarchive-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev`, and `libsdl3-dev` if it
+is new enough. Otherwise build [SDL](https://github.com/libsdl-org/SDL/blob/main/INSTALL.md) yourself.
 
 On Windows, the libraries are listed in `vcpkg.json`; open the folder in Visual Studio 2022 with vcpkg enabled.
 

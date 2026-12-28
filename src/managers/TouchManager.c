@@ -1,6 +1,7 @@
 #include "TouchManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "../drawing/Draw.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
 #include "InputManager.h"
@@ -24,7 +25,7 @@ typedef struct TouchManager {
     int             drink; // The place in the belt that another finger has touched, or -1
     int64_t         scroller;
     int             scroll_y;
-    bool            sent[SDL_NUM_SCANCODES]; // Keys that are down because of fingers
+    bool            sent[SDL_SCANCODE_COUNT]; // Keys that are down because of fingers
     Label          *labels[TOUCH_BUTTON_COUNT];
 } TouchManager;
 
@@ -115,8 +116,8 @@ static void TouchManager__Scroll(int64_t finger, int y) {
     const int steps          = (y - touch_manager->scroll_y) / SCROLL_STEP;
     touch_manager->scroll_y += steps * SCROLL_STEP;
     if (steps != 0) {
-        SDL_Event event = {.type = SDL_MOUSEWHEEL};
-        event.wheel.y   = steps;
+        SDL_Event event       = {.type = SDL_EVENT_MOUSE_WHEEL};
+        event.wheel.integer_y = steps;
         InputManager_ProcessSdlEvent(&event);
     }
 }
@@ -128,28 +129,37 @@ bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event) {
     int     x      = 0;
     int     y      = 0;
     int64_t finger = 0;
-    if (sdl_event->type == SDL_FINGERDOWN || sdl_event->type == SDL_FINGERMOTION || sdl_event->type == SDL_FINGERUP) {
-        // SDL counts from 0 to 1 inside of the picture
-        x      = SDL_clamp((int)(sdl_event->tfinger.x * SCREEN_WIDTH), 0, SCREEN_WIDTH - 1);
-        y      = SDL_clamp((int)(sdl_event->tfinger.y * SCREEN_HEIGHT), 0, SCREEN_HEIGHT - 1);
-        finger = (int64_t)sdl_event->tfinger.fingerId;
+    if (sdl_event->type == SDL_EVENT_FINGER_DOWN || sdl_event->type == SDL_EVENT_FINGER_MOTION ||
+        sdl_event->type == SDL_EVENT_FINGER_UP) {
+        // Fingers may slip off the picture, but not start beside it
+        if (sdl_event->type == SDL_EVENT_FINGER_DOWN &&
+            (sdl_event->tfinger.x < 0 || sdl_event->tfinger.x >= SCREEN_WIDTH || sdl_event->tfinger.y < 0 ||
+             sdl_event->tfinger.y >= SCREEN_HEIGHT)) {
+            return true;
+        }
+        x      = SDL_clamp((int)sdl_event->tfinger.x, 0, SCREEN_WIDTH - 1);
+        y      = SDL_clamp((int)sdl_event->tfinger.y, 0, SCREEN_HEIGHT - 1);
+        finger = (int64_t)sdl_event->tfinger.fingerID;
     }
     switch (sdl_event->type) {
-    case SDL_FINGERDOWN:
+    case SDL_EVENT_FINGER_DOWN:
         TouchManager__Press(finger, x, y);
         return true;
-    case SDL_FINGERMOTION:
+    case SDL_EVENT_FINGER_MOTION:
         Touch_Move(touch_manager->touch, finger, x, y);
         TouchManager__Scroll(finger, y);
         return true;
-    case SDL_FINGERUP:
+    case SDL_EVENT_FINGER_UP:
         Touch_Release(touch_manager->touch, finger, x, y);
         return true;
-    case SDL_MOUSEMOTION:
-    case SDL_MOUSEBUTTONDOWN:
-    case SDL_MOUSEBUTTONUP:
-        return true; // Made by SDL out of the same fingers
-    case SDL_APP_WILLENTERBACKGROUND:
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return true;                // Made by SDL out of the same fingers
+    case SDL_EVENT_FINGER_CANCELED: // The system has taken over, for example with a gesture
+        Touch_Reset(touch_manager->touch);
+        return true;
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
         Touch_Reset(touch_manager->touch);
         return false;
     default:
@@ -160,9 +170,9 @@ bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event) {
 // Leaves the keys of a real keyboard alone
 static void TouchManager__SendKey(SDL_Scancode key, bool down) {
     if (touch_manager->sent[key] != down) {
-        SDL_Event event           = {.type = down ? SDL_KEYDOWN : SDL_KEYUP};
-        event.key.keysym.scancode = key;
-        touch_manager->sent[key]  = down;
+        SDL_Event event          = {.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP};
+        event.key.scancode       = key;
+        touch_manager->sent[key] = down;
         InputManager_ProcessSdlEvent(&event);
     }
 }
@@ -176,16 +186,16 @@ void TouchManager_Update(uint64_t delta) {
     while (Touch_TakeAction(touch_manager->touch, &action)) {
         const bool right = action.type == TOUCH_ACTION_RIGHT_DOWN || action.type == TOUCH_ACTION_RIGHT_UP;
         const bool down  = action.type == TOUCH_ACTION_LEFT_DOWN || action.type == TOUCH_ACTION_RIGHT_DOWN;
-        SDL_Event  event = {.type = action.type == TOUCH_ACTION_MOVE ? SDL_MOUSEMOTION
-                                    : down                           ? SDL_MOUSEBUTTONDOWN
-                                                                     : SDL_MOUSEBUTTONUP};
+        SDL_Event  event = {.type = action.type == TOUCH_ACTION_MOVE ? SDL_EVENT_MOUSE_MOTION
+                                    : down                           ? SDL_EVENT_MOUSE_BUTTON_DOWN
+                                                                     : SDL_EVENT_MOUSE_BUTTON_UP};
         if (action.type == TOUCH_ACTION_MOVE) {
-            event.motion.x = action.x;
-            event.motion.y = action.y;
+            event.motion.x = (float)action.x;
+            event.motion.y = (float)action.y;
         } else {
             event.button.button = right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
-            event.button.x      = action.x;
-            event.button.y      = action.y;
+            event.button.x      = (float)action.x;
+            event.button.y      = (float)action.y;
         }
         InputManager_ProcessSdlEvent(&event);
         if (action.type != TOUCH_ACTION_MOVE) {
@@ -217,9 +227,9 @@ void TouchManager_Draw(void) {
         const SDL_Rect area = TouchManager__GetArea((TouchButton)i);
         const bool     on   = Touch_IsOn(touch_manager->touch, (TouchButton)i);
         SDL_SetRenderDrawColor(sdl_renderer, on ? 0x90 : 0x10, on ? 0x20 : 0x10, 0x10, on ? 0xD0 : 0x90);
-        SDL_RenderFillRect(sdl_renderer, &area);
+        Draw_Fill(&area);
         SDL_SetRenderDrawColor(sdl_renderer, 0xC7, 0xB3, 0x77, 0xC0);
-        SDL_RenderDrawRect(sdl_renderer, &area);
+        Draw_Outline(&area);
         Label_Draw(touch_manager->labels[i], area.x + (area.w / 2), area.y + (area.h / 2));
     }
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen

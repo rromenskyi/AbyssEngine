@@ -1,7 +1,7 @@
 #ifndef ABYSS_SCENE_DELEGATE_H
 #define ABYSS_SCENE_DELEGATE_H
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 
 void SceneDelegate_SetWindow(SDL_Window *window); // The window of the game, which moves to every new scene of the app

@@ -4,6 +4,7 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "../common/RingBuffer.h"
+#include "../drawing/Draw.h"
 #include "../util/Mutex.h"
 #include "AudioManager.h"
 #include "InputManager.h"
@@ -117,7 +118,7 @@ void VideoManager_Render(void) {
         Mutex_Unlock(video_manager->mutex);
         return;
     }
-    SDL_RenderCopy(sdl_renderer, video_manager->texture, &video_manager->src_rect, &video_manager->dest_rect);
+    Draw_Texture(video_manager->texture, &video_manager->src_rect, &video_manager->dest_rect);
     Mutex_Unlock(video_manager->mutex);
 }
 
@@ -386,9 +387,9 @@ bool VideoManager__ProcessFrame(void) {
         sws_scale(video_manager->sws_context, (const uint8_t *const *)video_manager->av_frame->data,
                   video_manager->av_frame->linesize, 0, video_manager->video_codec_context->height, data, line_size);
 
-        if (SDL_UpdateYUVTexture(video_manager->texture, NULL, video_manager->y_plane,
-                                 video_manager->video_codec_context->width, video_manager->u_plane,
-                                 video_manager->uv_pitch, video_manager->v_plane, video_manager->uv_pitch) < 0) {
+        if (!SDL_UpdateYUVTexture(video_manager->texture, NULL, video_manager->y_plane,
+                                  video_manager->video_codec_context->width, video_manager->u_plane,
+                                  video_manager->uv_pitch, video_manager->v_plane, video_manager->uv_pitch)) {
             LOG_FATAL("Cannot set YUV data");
         }
         av_packet_free(&packet);

@@ -21,6 +21,7 @@
 #include "../drawing/ChatPanel.h"
 #include "../drawing/Companions.h"
 #include "../drawing/Dialog.h"
+#include "../drawing/Draw.h"
 #include "../drawing/GameMenu.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/HelpPanel.h"
@@ -559,13 +560,13 @@ static TouchPlace Game__GetTouchPlace(void *context, int x, int y) {
 }
 
 // Tablets end programs in the background without asking them, so this must not wait for the next picture
-static int Game__OnSystemEvent(void *context, SDL_Event *event) {
+static bool Game__OnSystemEvent(void *context, SDL_Event *event) {
     const SceneGame *scene = context;
-    if (event->type == SDL_APP_WILLENTERBACKGROUND && scene->panels != NULL) {
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && scene->panels != NULL) {
         GamePanels_Save(scene->panels);
         AudioManager_SetTalking(false);
     }
-    return 0;
+    return true;
 }
 
 void *Game_Create(void) {
@@ -689,9 +690,9 @@ static void Game__DrawFoe(const SceneGame *scene) {
     const SDL_Rect life = {back.x, back.y, (int)(back.w * Monsters_GetLife(scene->monsters, scene->named_foe)), back.h};
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xA0);
-    SDL_RenderFillRect(sdl_renderer, &back);
+    Draw_Fill(&back);
     SDL_SetRenderDrawColor(sdl_renderer, 0x90, 0x10, 0x10, 0xC0);
-    SDL_RenderFillRect(sdl_renderer, &life);
+    Draw_Fill(&life);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
     Label_Draw(scene->foe_label, VIEW_WIDTH / 2, back.y + 2);
 }
@@ -700,18 +701,18 @@ static void Game__DrawFoe(const SceneGame *scene) {
 static bool Game__ShowsNames(void) {
 #ifdef __APPLE__ // Also with a keyboard at an iPad
     if (InputManager_IsKeyPressed(SDL_SCANCODE_LGUI) || InputManager_IsKeyPressed(SDL_SCANCODE_RGUI) ||
-        (SDL_GetModState() & KMOD_GUI) != 0) {
+        (SDL_GetModState() & SDL_KMOD_GUI) != 0) {
         return true;
     }
 #endif
     return InputManager_IsKeyPressed(SDL_SCANCODE_LALT) || InputManager_IsKeyPressed(SDL_SCANCODE_RALT) ||
-           (SDL_GetModState() & KMOD_ALT) != 0;
+           (SDL_GetModState() & SDL_KMOD_ALT) != 0;
 }
 
 // Moves a name up until it does not cover any of the others
 static void Game__PlaceName(const SceneGame *scene, SDL_Rect *area) {
     for (int i = 0; i < scene->plate_count;) {
-        if (SDL_HasIntersection(area, &scene->plates[i].area)) {
+        if (SDL_HasRectIntersection(area, &scene->plates[i].area)) {
             area->y = scene->plates[i].area.y - area->h - 1;
             i       = 0;
         } else {
@@ -747,7 +748,7 @@ static void Game__DrawLootName(SceneGame *scene, int index, int camera_x, int ca
     scene->plates[scene->plate_count++] = (NamePlate){area, index};
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, index == scene->found ? 0x60 : 0, 0xA0);
-    SDL_RenderFillRect(sdl_renderer, &area);
+    Draw_Fill(&area);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
     Label_SetColor(scene->loot_label, color.r, color.g, color.b, color.a);
     Label_Draw(scene->loot_label, (int)x, area.y + area.h - 1);
@@ -1101,10 +1102,10 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         choices |= 1U << DIALOG_CHOICE_RAVEN;
     }
     if (person == PERSON_KASHYA) {
-        const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
-        const bool          known    = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
-                           GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
-        choices |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
+        const HeroHireling *hireling  = GamePanels_GetHireling(scene->panels);
+        const bool          known     = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
+                                        GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
+        choices                      |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
         if (hireling->name != 0 && hireling->dead) {
             char text[64];
             snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
@@ -1503,7 +1504,7 @@ static int Game__DropTreasure(SceneGame *scene, enum AreaId area, const char *na
         }
         const int      quantity = strcmp(kind->code, GOLD_CODE) == 0
                                       ? Treasure_RollGold(level, drops[i].multiplier, &scene->random) *
-                                       (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
+                                            (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
                                       : kind->stack_size;
         const HeroItem item     = Game__MakeItem(scene, kind, quantity, level);
         Game__DropIn(scene, area, kind, &item, x, y);
@@ -2559,8 +2560,8 @@ static void Game__UpdateFight(SceneGame *scene) {
     const bool throws = scene->skill == NO_SKILL && shot == SHOT_THROW;
     const bool close  = throws && distance <= HIT_RANGE && !GamePanels_GetThrow(scene->panels, &thrown)->grenade;
     const bool shoot  = !close && distance <= (throws ? THROW_RANGE : SHOT_RANGE) &&
-                       scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
-                       !Game__IsBlow(scene);
+                        scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
+                        !Game__IsBlow(scene);
     if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
         Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {
@@ -2799,7 +2800,7 @@ static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
     }
     const Portal *old   = &scene->portals[player];
     const bool    moved = !portal.open || portal.areas[PORTAL_OUTSIDE] != old->areas[PORTAL_OUTSIDE] ||
-                       memcmp(portal.cells, old->cells, sizeof(portal.cells)) != 0;
+                          memcmp(portal.cells, old->cells, sizeof(portal.cells)) != 0;
     if (moved && scene->wanted_portal != NO_PORTAL && scene->wanted_portal / PORTAL_END_COUNT == player) {
         scene->wanted_portal = NO_PORTAL; // It does not lead there any more
     }
@@ -3467,7 +3468,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
 void Game_Free(void **scene_ref) {
     SceneGame *scene = *((SceneGame **)scene_ref);
 
-    SDL_DelEventWatch(Game__OnSystemEvent, scene);
+    SDL_RemoveEventWatch(Game__OnSystemEvent, scene);
     TouchManager_SetQuery(NULL, NULL);
     if (current_network != NULL && scene->entered != NO_AREA) {
         Session *session = Network_GetSession(current_network);

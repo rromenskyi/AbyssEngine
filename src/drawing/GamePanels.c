@@ -13,6 +13,7 @@
 #include "../managers/TouchManager.h"
 #include "CharacterPanel.h"
 #include "Cursor.h"
+#include "Draw.h"
 #include "Label.h"
 #include "QuestPanel.h"
 #include "SkillPanel.h"
@@ -437,12 +438,12 @@ static int GamePanels__AddSkillLevels(const HeroItem *item, const SkillInfo *inf
     int result = 0;
     for (int i = 0; i < item->property_count; i++) {
         const ItemProperty *property = &item->properties[i];
-        const bool          fits     = property->stat == ITEM_STAT_ALL_SKILLS ||
-                          (property->stat == ITEM_STAT_CLASS_SKILLS && property->param == info->hero_class) ||
-                          (property->stat == ITEM_STAT_PAGE_SKILLS &&
-                           property->param == (info->hero_class * SKILL_PAGES) + info->page) ||
-                          (property->stat == ITEM_STAT_SKILL && property->param == info->id);
-        result += fits ? property->value : 0;
+        const bool          fits  = property->stat == ITEM_STAT_ALL_SKILLS ||
+                                    (property->stat == ITEM_STAT_CLASS_SKILLS && property->param == info->hero_class) ||
+                                    (property->stat == ITEM_STAT_PAGE_SKILLS &&
+                                     property->param == (info->hero_class * SKILL_PAGES) + info->page) ||
+                                    (property->stat == ITEM_STAT_SKILL && property->param == info->id);
+        result                   += fits ? property->value : 0;
     }
     return result;
 }
@@ -555,7 +556,7 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     int                   added[HERO_ATTRIBUTE_COUNT];
     for (int i = 0; i < HERO_ITEMS_MAX; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
-        panels->works[i]          = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
+        panels->works[i] = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
                            !item->saved.unidentified && !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
     }
     GamePanels__UpdateHirelingState(panels);
@@ -1262,17 +1263,17 @@ void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->r
 bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
 
 static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
-    const HeroStats *stats     = &panels->stats;
-    Fighter          result    = {.level = panels->hero.level,
-                                  .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
-                                  .defense = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4};
-    const int        strength  = stats->attributes[HERO_ATTRIBUTE_STRENGTH];
-    const int        dexterity = stats->attributes[HERO_ATTRIBUTE_DEXTERITY];
-    AttributeDamage  added     = Combat_GetAttributeDamage(strength, 100, dexterity, 0);
-    result.min_damage          = 1 + added.min; // With bare hands
-    result.max_damage          = 2 + added.max;
-    bool armed                 = false;
-    bool shield                = false;
+    const HeroStats *stats = &panels->stats;
+    Fighter   result   = {.level         = panels->hero.level,
+                          .attack_rating = (stats->attributes[HERO_ATTRIBUTE_DEXTERITY] * 5) - 35 + stats->attack_bonus,
+                          .defense       = stats->attributes[HERO_ATTRIBUTE_DEXTERITY] / 4};
+    const int strength = stats->attributes[HERO_ATTRIBUTE_STRENGTH];
+    const int dexterity   = stats->attributes[HERO_ATTRIBUTE_DEXTERITY];
+    AttributeDamage added = Combat_GetAttributeDamage(strength, 100, dexterity, 0);
+    result.min_damage     = 1 + added.min; // With bare hands
+    result.max_damage     = 2 + added.max;
+    bool armed            = false;
+    bool shield           = false;
     for (int i = 0; i < panels->inventory.count; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
         armed |= item->saved.place == ITEM_PLACE_EQUIPMENT && item->kind->quiver && item->saved.quantity > 0;
@@ -2423,7 +2424,7 @@ static void GamePanels__DrawItem(GamePanels *panels, const ItemKind *kind, int c
 static void GamePanels__Fill(const SDL_Rect *rect, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, r, g, b, a);
-    SDL_RenderFillRect(sdl_renderer, rect);
+    Draw_Fill(rect);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }
 
@@ -2432,9 +2433,9 @@ static void GamePanels__DrawGlobe(const GamePanels *panels, int frame, int x, do
     const int      empty = (int)(GLOBE_SIZE * (1 - SDL_clamp(part, 0, 1)));
     const SDL_Rect full  = {x, GLOBE_Y + empty, GLOBE_SIZE, GLOBE_SIZE - empty};
     if (full.h > 0) {
-        SDL_RenderSetClipRect(sdl_renderer, &full);
+        SDL_SetRenderClipRect(sdl_renderer, &full);
         GamePanels__DrawFrame(panels->globe_sprite, frame, x, GLOBE_Y);
-        SDL_RenderSetClipRect(sdl_renderer, NULL);
+        SDL_SetRenderClipRect(sdl_renderer, NULL);
     }
 }
 
@@ -2606,20 +2607,20 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
 static CharacterView GamePanels__GetView(const GamePanels *panels) {
     const HeroSave *hero   = &panels->hero;
     CharacterView   result = {
-          .name       = hero->name,
-          .hero_class = hero->hero_class,
-          .level      = hero->level,
-          .experience = hero->experience,
-          .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
-          .points     = hero->attribute_points,
-          .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
-                         GamePanels__GetDamage(panels, panels->skills.right)},
-          .defense    = GamePanels_GetFighter(panels).defense,
-          .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
-          .life       = (int)ceil(panels->life),
-          .max_life   = GamePanels_GetMaxLife(panels),
-          .mana       = (int)panels->mana,
-          .max_mana   = GamePanels__GetMaxMana(panels)
+        .name       = hero->name,
+        .hero_class = hero->hero_class,
+        .level      = hero->level,
+        .experience = hero->experience,
+        .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
+        .points     = hero->attribute_points,
+        .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
+                       GamePanels__GetDamage(panels, panels->skills.right)},
+        .defense    = GamePanels_GetFighter(panels).defense,
+        .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
+        .life       = (int)ceil(panels->life),
+        .max_life   = GamePanels_GetMaxLife(panels),
+        .mana       = (int)panels->mana,
+        .max_mana   = GamePanels__GetMaxMana(panels)
     };
     memcpy(result.attributes, panels->stats.attributes, sizeof(result.attributes));
     for (int i = 0; i < 4; i++) {
@@ -2877,9 +2878,9 @@ static void GamePanels__AddRequirements(GamePanels *panels, int *count, const In
     const bool      hers                       = saved->place == ITEM_PLACE_HIRELING;
     const int       have[HERO_ATTRIBUTE_COUNT] = {
         [HERO_ATTRIBUTE_STRENGTH]  = hers ? Hirelings_GetStrength(panels->hireling_table, &panels->hero.hireling)
-                                                : panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH],
+                                          : panels->stats.attributes[HERO_ATTRIBUTE_STRENGTH],
         [HERO_ATTRIBUTE_DEXTERITY] = hers ? Hirelings_GetDexterity(panels->hireling_table, &panels->hero.hireling)
-                                                : panels->stats.attributes[HERO_ATTRIBUTE_DEXTERITY]};
+                                          : panels->stats.attributes[HERO_ATTRIBUTE_DEXTERITY]};
     const SDL_Color white = {0xFF, 0xFF, 0xFF, 0xFF};
     const SDL_Color red   = {0xFF, 0x50, 0x50, 0xFF};
     char            text[64];

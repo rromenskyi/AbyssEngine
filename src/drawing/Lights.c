@@ -2,6 +2,7 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "Draw.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -40,17 +41,19 @@ static SDL_Texture *Lights__CreateSpot(void) {
 Lights *Lights_Create(void) {
     Lights *result = calloc(1, sizeof(Lights));
     FAIL_IF_NULL(result);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     result->spot = Lights__CreateSpot();
     result->map =
         SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, MAP_WIDTH, MAP_HEIGHT);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
-    if (result->map == NULL || result->spot == NULL || SDL_SetTextureBlendMode(result->map, SDL_BLENDMODE_MOD) != 0) {
+    if (result->map == NULL || result->spot == NULL || !SDL_SetTextureBlendMode(result->map, SDL_BLENDMODE_MOD)) {
         LOG_WARN("There is no darkness: %s", SDL_GetError());
         if (result->map != NULL) {
             SDL_DestroyTexture(result->map);
         }
         result->map = NULL;
+    }
+    if (result->map != NULL) {
+        SDL_SetTextureScaleMode(result->map, SDL_SCALEMODE_LINEAR);
+        SDL_SetTextureScaleMode(result->spot, SDL_SCALEMODE_LINEAR);
     }
     return result;
 }
@@ -88,7 +91,7 @@ void Lights_Add(Lights *lights, int x, int y, int radius, float strength) {
     // The ground is seen from the side, so circles on it are only half as high
     const SDL_Rect area = {(x - radius) / 2, (y - (radius / 2)) / 2, radius, radius / 2};
     SDL_SetTextureAlphaMod(lights->spot, (uint8_t)lroundf(strength * 0xFF));
-    SDL_RenderCopy(sdl_renderer, lights->spot, NULL, &area);
+    Draw_Texture(lights->spot, NULL, &area);
 }
 
 void Lights_End(Lights *lights) {
@@ -96,5 +99,5 @@ void Lights_End(Lights *lights) {
         return;
     }
     SDL_SetRenderTarget(sdl_renderer, lights->old_target);
-    SDL_RenderCopy(sdl_renderer, lights->map, NULL, NULL);
+    Draw_Texture(lights->map, NULL, NULL);
 }

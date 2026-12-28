@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../managers/InputManager.h"
 #include "../managers/TouchManager.h"
+#include "Draw.h"
 #include "Label.h"
 #include "Sprite.h"
 #include <stdlib.h>
@@ -109,15 +110,15 @@ void TextBox_Draw(const TextBox *text_box) {
     const int      text_x     = clip.x - (overflow > 0 ? overflow : 0);
     const int      text_y     = y + (TEXTBOX_HEIGHT / 2);
 
-    SDL_RenderSetClipRect(sdl_renderer, &clip);
+    SDL_SetRenderClipRect(sdl_renderer, &clip);
     Label_Draw(text_box->label, text_x, text_y);
     if (text_box->editing && (text_box->blink_time / TEXTBOX_BLINK_MS) % 2 == 0) {
         const SDL_Rect caret = {text_x + text_width + 1, text_y + 5, TEXTBOX_CARET_WIDTH - 1, 2};
         SDL_SetRenderDrawColor(sdl_renderer, 0xFF, 0xFF, 0xFF, 0xFF);
-        SDL_RenderFillRect(sdl_renderer, &caret);
+        Draw_Fill(&caret);
         SDL_SetRenderDrawColor(sdl_renderer, 0x00, 0x00, 0x00, 0xFF); // Also used to clear the screen
     }
-    SDL_RenderSetClipRect(sdl_renderer, NULL);
+    SDL_SetRenderClipRect(sdl_renderer, NULL);
 }
 
 const char *TextBox_GetText(const TextBox *text_box) { return text_box->text; }

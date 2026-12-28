@@ -87,7 +87,7 @@ static bool License__IsAnythingPressed(void) {
     bool right;
     InputManager_GetMouseButtons(&left, NULL, &right);
     bool result = left || right;
-    for (int i = 0; i < SDL_NUM_SCANCODES && !result; i++) {
+    for (int i = 0; i < SDL_SCANCODE_COUNT && !result; i++) {
         result = InputManager_IsKeyPressed((SDL_Scancode)i);
     }
     return result;

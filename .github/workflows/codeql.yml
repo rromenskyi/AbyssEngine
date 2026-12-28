@@ -33,7 +33,12 @@ jobs:
             -   name: Install Dependencies
                 run: |
                     sudo apt-get update
-                    sudo apt-get install -y build-essential cmake ninja-build libsdl2-dev zlib1g-dev libarchive-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
+                    sudo apt-get install -y build-essential cmake ninja-build zlib1g-dev libarchive-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
+                    # There is no package that is new enough. Nothing is started here, so it needs neither screens nor sound.
+                    git clone --depth 1 --branch release-3.4.18 https://github.com/libsdl-org/SDL "$RUNNER_TEMP/sdl"
+                    cmake -G Ninja -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_TESTS=OFF
+                    cmake --build "$RUNNER_TEMP/sdl/build"
+                    sudo cmake --install "$RUNNER_TEMP/sdl/build"
 
             -   name: Configure CMake
                 run: cmake -G Ninja -DGITHUB_ACTIONS=1 -S ${{ github.workspace }} -B ${{ github.workspace }}/build

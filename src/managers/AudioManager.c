@@ -15,7 +15,7 @@ typedef struct Sound {
 typedef struct AudioManager {
     bool                audio_available;
     bool                audio_mute;
-    SDL_AudioDeviceID   audio_device_id;
+    SDL_AudioStream    *output; // NULL if nothing can be heard
     SDL_AudioSpec       audio_spec;
     enum AVSampleFormat out_sample_format;
     AVChannelLayout     channel_layout;
@@ -27,7 +27,7 @@ typedef struct AudioManager {
     int                 voice_channel;
     float               quiet; // How loud everything else is, changes slowly
     bool                talking;
-    SDL_AudioDeviceID   microphone; // Zero while it is closed
+    SDL_AudioStream    *microphone; // NULL while it is closed
     Sound              *sounds;     // Everything that was played so far
     size_t              sound_count;
     Sound               speech; // The last one, these are too long to keep them all
@@ -35,6 +35,8 @@ typedef struct AudioManager {
     float               volume_actual[AUDIO_SET_VOLUME_TYPE_MAX];
 } AudioManager;
 
+#define CHANNELS       2
+#define BUFFER_SAMPLES 256 // For each channel
 #define TALKING_VOLUME 0.15F
 #define HEARING_VOLUME 0.45F
 #define VOLUME_STEP    0.0005F // Of the way in each sample
@@ -57,13 +59,8 @@ static int32_t AudioManager__AddVoices(AudioManager *manager, int32_t sample) {
     return (int32_t)((float)sample * manager->quiet) + (manager->talking ? 0 : manager->voice_sample * VOICE_GAIN);
 }
 
-void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
+static void AudioManager__FillBuffer(void *userdata, Uint8 *stream, int len) {
     memset(stream, 0, len);
-
-    if (len & 1) {
-        LOG_WARN("Audio buffer length is not even, dropping samples...");
-        return;
-    }
 
     AudioManager *manager = (AudioManager *)userdata;
 
@@ -98,6 +95,17 @@ void AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len) {
     }
 }
 
+// SDL asks for more, from another thread
+static void SDLCALL AudioManager__OnWanted(void *userdata, SDL_AudioStream *stream, int wanted, int total) {
+    static int16_t buffer[BUFFER_SAMPLES * CHANNELS];
+    (void)total;
+    while (wanted > 0) {
+        AudioManager__FillBuffer(userdata, (Uint8 *)buffer, (int)sizeof(buffer));
+        SDL_PutAudioStreamData(stream, buffer, (int)sizeof(buffer));
+        wanted -= (int)sizeof(buffer);
+    }
+}
+
 void AudioManager_InitSingleton(void) {
     LOG_INFO("Initializing audio...");
 
@@ -107,52 +115,25 @@ void AudioManager_InitSingleton(void) {
     audio_manager->audio_mute = false;
     audio_manager->quiet      = 1;
 
-    SDL_AudioSpec want = {.freq     = 48000,
-                          .format   = AUDIO_S16,
-                          .channels = 2,
-                          .samples  = 512,
-                          .callback = AudioManager_FillBuffer,
-                          .userdata = audio_manager};
-
-    LOG_DEBUG("Requested audio spec: %d Hz, %d channels, %d samples", want.freq, want.channels, want.samples);
-
-    if ((audio_manager->audio_device_id =
-             SDL_OpenAudioDevice(NULL, 0, &want, &audio_manager->audio_spec,
-                                 SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE)) < 2) {
-        LOG_WARN("Failed to open audio: %s", SDL_GetError());
-        audio_manager->audio_available = false;
-        return;
-    }
-
-    audio_manager->audio_available = true;
-
-    LOG_DEBUG("Obtained audio spec: %d Hz, %d channels, %d samples", audio_manager->audio_spec.freq,
-              audio_manager->audio_spec.channels, audio_manager->audio_spec.samples);
-
-    switch (audio_manager->audio_spec.format) {
-    case AUDIO_U8:
-        audio_manager->out_sample_format = AV_SAMPLE_FMT_U8;
-        break;
-    case AUDIO_S16SYS:
-        audio_manager->out_sample_format = AV_SAMPLE_FMT_S16;
-        break;
-    case AUDIO_S32SYS:
-        audio_manager->out_sample_format = AV_SAMPLE_FMT_S32;
-        break;
-    case AUDIO_F32SYS:
-        audio_manager->out_sample_format = AV_SAMPLE_FMT_FLT;
-        break;
-    default:
-        LOG_FATAL("Invalid audio spec format: 0x%04X", audio_manager->audio_spec.format);
-    }
+    // Always the same, SDL turns it into what the device needs
+    audio_manager->audio_spec        = (SDL_AudioSpec){.format = SDL_AUDIO_S16, .channels = CHANNELS, .freq = 48000};
+    audio_manager->out_sample_format = AV_SAMPLE_FMT_S16;
+    av_channel_layout_default(&audio_manager->channel_layout, audio_manager->audio_spec.channels);
 
     AudioManager_SetVolume(AUDIO_SET_VOLUME_TYPE_MASTER, AbyssConfiguration_GetMasterVolume());
     AudioManager_SetVolume(AUDIO_SET_VOLUME_TYPE_MUSIC, AbyssConfiguration_GetMusicVolume());
     AudioManager_SetVolume(AUDIO_SET_VOLUME_TYPE_SFX, AbyssConfiguration_GetSfxVolume());
     AudioManager_SetVolume(AUDIO_SET_VOLUME_TYPE_UI, AbyssConfiguration_GetUiVolume());
 
-    av_channel_layout_default(&audio_manager->channel_layout, audio_manager->audio_spec.channels);
-    SDL_PauseAudioDevice(audio_manager->audio_device_id, SDL_FALSE);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512"); // Sounds have to fit to what is seen
+    audio_manager->output = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &audio_manager->audio_spec,
+                                                      AudioManager__OnWanted, audio_manager);
+    if (audio_manager->output == NULL) {
+        LOG_WARN("Failed to open audio: %s", SDL_GetError());
+        return;
+    }
+    audio_manager->audio_available = true;
+    SDL_ResumeAudioStreamDevice(audio_manager->output);
 }
 
 void AudioManager_DestroySingleton(void) {
@@ -160,8 +141,7 @@ void AudioManager_DestroySingleton(void) {
 
     AudioManager_SetTalking(false);
     if (audio_manager->audio_available) {
-        SDL_PauseAudioDevice(audio_manager->audio_device_id, SDL_TRUE);
-        SDL_CloseAudioDevice(audio_manager->audio_device_id);
+        SDL_DestroyAudioStream(audio_manager->output); // Closes the device as well
     }
 
     if (audio_manager->background_music != NULL) {
@@ -170,10 +150,10 @@ void AudioManager_DestroySingleton(void) {
 
     for (size_t i = 0; i < audio_manager->sound_count; i++) {
         free(audio_manager->sounds[i].path);
-        free(audio_manager->sounds[i].samples);
+        SDL_free(audio_manager->sounds[i].samples);
     }
     free(audio_manager->sounds);
-    free(audio_manager->speech.samples);
+    SDL_free(audio_manager->speech.samples);
     free(audio_manager->background_music_path);
     free(audio_manager);
     audio_manager = NULL;
@@ -195,9 +175,9 @@ void AudioManager_PlayMusic(const char *path, const bool loop) {
     AudioStream_Play(new_music);
 
     // The audio callback reads background_music from another thread
-    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SDL_LockAudioStream(audio_manager->output);
     audio_manager->background_music = new_music;
-    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    SDL_UnlockAudioStream(audio_manager->output);
 
     if (old_music != NULL) {
         AudioStream_Destroy(&old_music);
@@ -209,33 +189,24 @@ void AudioManager_PlayMusic(const char *path, const bool loop) {
 
 // Decodes a WAV file and converts it to the format of the audio device
 static bool AudioManager__DecodeSound(Sound *sound, const uint8_t *data, size_t size) {
-    const SDL_AudioSpec *out = &audio_manager->audio_spec;
-    SDL_AudioSpec        spec;
-    Uint8               *wav = NULL;
-    Uint32               length;
-    SDL_AudioCVT         convert;
-    if (size > INT32_MAX || SDL_LoadWAV_RW(SDL_RWFromConstMem(data, (int)size), 1, &spec, &wav, &length) == NULL) {
+    SDL_AudioSpec spec;
+    Uint8        *wav    = NULL;
+    Uint32        length = 0;
+    Uint8        *result = NULL;
+    int           size_of_result;
+    if (!SDL_LoadWAV_IO(SDL_IOFromConstMem(data, size), true, &spec, &wav, &length)) {
         return false;
     }
-    if (SDL_BuildAudioCVT(&convert, spec.format, spec.channels, spec.freq, AUDIO_S16SYS, out->channels, out->freq) <
-            0 ||
-        length == 0 || length > (Uint32)(INT32_MAX / convert.len_mult)) {
-        SDL_FreeWAV(wav);
+    const bool converted =
+        length > 0 && length <= INT32_MAX &&
+        SDL_ConvertAudioSamples(&spec, wav, (int)length, &audio_manager->audio_spec, &result, &size_of_result);
+    SDL_free(wav);
+    if (!converted) {
         return false;
     }
-    convert.len = (int)length;
-    convert.buf = malloc((size_t)length * (size_t)convert.len_mult);
-    FAIL_IF_NULL(convert.buf);
-    memcpy(convert.buf, wav, length);
-    SDL_FreeWAV(wav);
-    convert.len_cvt = convert.len; // Stays like this if there is nothing to convert
-    if (convert.needed && SDL_ConvertAudio(&convert) < 0) {
-        free(convert.buf);
-        return false;
-    }
-    sound->samples  = (int16_t *)convert.buf;
-    sound->count    = (size_t)convert.len_cvt / sizeof(int16_t);
-    sound->count   -= sound->count % out->channels; // Keep left and right in their places
+    sound->samples  = (int16_t *)result;
+    sound->count    = (size_t)size_of_result / sizeof(int16_t);
+    sound->count   -= sound->count % CHANNELS; // Keep left and right in their places
     return true;
 }
 
@@ -275,9 +246,9 @@ void AudioManager_PlaySound(const char *path, float volume) {
     }
     const Sound *sound = AudioManager__GetSound(path);
     // The audio callback uses the mixer from another thread
-    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SDL_LockAudioStream(audio_manager->output);
     SoundMixer_Play(&audio_manager->mixer, sound->samples, sound->count, volume);
-    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    SDL_UnlockAudioStream(audio_manager->output);
 }
 
 void AudioManager_StopSpeech(void) {
@@ -285,10 +256,10 @@ void AudioManager_StopSpeech(void) {
         return; // Scenes are destroyed after the sound
     }
     Sound *speech = &audio_manager->speech;
-    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SDL_LockAudioStream(audio_manager->output);
     SoundMixer_Stop(&audio_manager->mixer, speech->samples);
-    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
-    free(speech->samples);
+    SDL_UnlockAudioStream(audio_manager->output);
+    SDL_free(speech->samples);
     *speech = (Sound){0};
 }
 
@@ -299,9 +270,9 @@ uint32_t AudioManager_PlaySpeech(const char *path, float volume) {
     }
     Sound *speech = &audio_manager->speech;
     AudioManager__LoadSound(speech, path);
-    SDL_LockAudioDevice(audio_manager->audio_device_id);
+    SDL_LockAudioStream(audio_manager->output);
     SoundMixer_Play(&audio_manager->mixer, speech->samples, speech->count, volume);
-    SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+    SDL_UnlockAudioStream(audio_manager->output);
     const uint64_t rate = (uint64_t)audio_manager->audio_spec.freq * audio_manager->audio_spec.channels;
     return (uint32_t)(speech->count * 1000 / rate);
 }
@@ -310,34 +281,35 @@ bool AudioManager_SetTalking(bool talking) {
     if (audio_manager == NULL) {
         return false; // Scenes are destroyed after the sound
     }
-    if (talking && audio_manager->microphone == 0) {
-        const SDL_AudioSpec want  = {.freq = VOICE_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512};
-        audio_manager->microphone = SDL_OpenAudioDevice(NULL, 1, &want, NULL, 0);
-        if (audio_manager->microphone == 0) {
+    if (talking && audio_manager->microphone == NULL) {
+        const SDL_AudioSpec want  = {.format = SDL_AUDIO_S16, .channels = 1, .freq = VOICE_RATE};
+        audio_manager->microphone = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &want, NULL, NULL);
+        if (audio_manager->microphone == NULL) {
             LOG_WARN("The microphone cannot be used: %s", SDL_GetError());
             return false;
         }
-        SDL_PauseAudioDevice(audio_manager->microphone, SDL_FALSE);
-    } else if (!talking && audio_manager->microphone != 0) {
-        SDL_CloseAudioDevice(audio_manager->microphone);
-        audio_manager->microphone = 0;
+        SDL_ResumeAudioStreamDevice(audio_manager->microphone);
+    } else if (!talking && audio_manager->microphone != NULL) {
+        SDL_DestroyAudioStream(audio_manager->microphone);
+        audio_manager->microphone = NULL;
     }
     audio_manager->talking = talking;
     return true;
 }
 
 size_t AudioManager_TakeVoice(int16_t *samples, size_t max) {
-    if (audio_manager->microphone == 0) {
+    if (audio_manager->microphone == NULL) {
         return 0;
     }
-    return SDL_DequeueAudio(audio_manager->microphone, samples, (Uint32)(max * sizeof(int16_t))) / sizeof(int16_t);
+    const int bytes = SDL_GetAudioStreamData(audio_manager->microphone, samples, (int)(max * sizeof(int16_t)));
+    return bytes > 0 ? (size_t)bytes / sizeof(int16_t) : 0;
 }
 
 void AudioManager_PlayVoice(int speaker, const int16_t *samples, size_t count) {
     if (audio_manager->audio_available && speaker >= 0 && speaker < VOICE_SPEAKERS) {
-        SDL_LockAudioDevice(audio_manager->audio_device_id);
+        SDL_LockAudioStream(audio_manager->output);
         VoiceMixer_Add(&audio_manager->voices, speaker, samples, count);
-        SDL_UnlockAudioDevice(audio_manager->audio_device_id);
+        SDL_UnlockAudioStream(audio_manager->output);
     }
 }
 

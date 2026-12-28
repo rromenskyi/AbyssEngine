@@ -8,7 +8,7 @@
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
 #include "WaypointPanel.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdint.h>
 
 // The control panel at the bottom of the screen, the inventory, the stash and the shops. Takes care of the items, the

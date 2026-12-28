@@ -540,7 +540,7 @@ void Wilderness_GenerateGraveyard(Wilderness *wilderness, WildernessSide side, u
 bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y) {
     const PathPoint out   = Wilderness__GetStep(pass->side);
     const double    depth = (CHUNK / 2.0) - ((x - pass->x - (CHUNK / 2.0)) * out.x) -
-                         ((y - pass->y - (CHUNK / 2.0)) * out.y); // To the edge of the map
+                            ((y - pass->y - (CHUNK / 2.0)) * out.y); // To the edge of the map
     return x >= pass->x && y >= pass->y && x < pass->x + CHUNK && y < pass->y + CHUNK && depth <= PASS_DEPTH;
 }
 

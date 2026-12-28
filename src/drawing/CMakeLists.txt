@@ -5,6 +5,7 @@ target_sources(${PROJECT_NAME}
         CharacterPanel.c CharacterPanel.h
         Cursor.c Cursor.h
         Dialog.c Dialog.h
+        Draw.c Draw.h
         GameMenu.c GameMenu.h
         GamePanels.c GamePanels.h
         HelpPanel.c HelpPanel.h

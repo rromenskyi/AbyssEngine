@@ -1,7 +1,7 @@
 #ifndef ABYSS_SHARP_FONT_H
 #define ABYSS_SHARP_FONT_H
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 
 // An outline font of the user, which can be drawn in any size. The game itself only has images of letters.

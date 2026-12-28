@@ -831,14 +831,14 @@ Summon Skills_GetSummon(const Skills *skills, int index, int hero_level) {
 }
 
 Hit Skills_GetHit(const SkillInfo *info, int level, const Fighter *fighter, const SkillBonuses *bonuses) {
-    Hit          result = {.fighter = *fighter, .critical = bonuses->critical};
-    const double unit   = info->ticks * (double)(1 << info->damage_shift) / 256.0;
-    const int    gain   = Skills__GetGain(info->damage_gains, level);
-    const bool   weapon = info->kind == SKILL_KIND_STRIKE || info->kind == SKILL_KIND_SHOT ||
-                        info->kind == SKILL_KIND_THROW ||
-                        (info->kind == SKILL_KIND_MOVE && info->id != SKILL_TELEPORT && info->id != SKILL_LEAP);
-    int    percent = 100;
-    double bonus   = 0;
+    Hit          result  = {.fighter = *fighter, .critical = bonuses->critical};
+    const double unit    = info->ticks * (double)(1 << info->damage_shift) / 256.0;
+    const int    gain    = Skills__GetGain(info->damage_gains, level);
+    const bool   weapon  = info->kind == SKILL_KIND_STRIKE || info->kind == SKILL_KIND_SHOT ||
+                           info->kind == SKILL_KIND_THROW ||
+                           (info->kind == SKILL_KIND_MOVE && info->id != SKILL_TELEPORT && info->id != SKILL_LEAP);
+    int          percent = 100;
+    double       bonus   = 0;
     switch (info->id) {
     case SKILL_BASH:
         bonus       = Skills_GetValue(info, 3, level);
@@ -1589,9 +1589,9 @@ SkillPulse Skills_GetPulse(const Skills *skills, int index, const Fighter *fight
         result.radius = STORM_RADIUS;
         result.single = true;
         result.pause  = (info->parameters[PARAMETER(3)] +
-                        (info->parameters[PARAMETER(4)] * (100 - Skills_GetPart(info, 5, level)) / 100)) *
-                       MILLISECONDS;
-        result.hit = Skills_GetHit(info, level, fighter, bonuses);
+                         (info->parameters[PARAMETER(4)] * (100 - Skills_GetPart(info, 5, level)) / 100)) *
+                        MILLISECONDS;
+        result.hit    = Skills_GetHit(info, level, fighter, bonuses);
         break;
     case SKILL_BLADE_SHIELD:
         result.radius = info->parameters[PARAMETER(4)];

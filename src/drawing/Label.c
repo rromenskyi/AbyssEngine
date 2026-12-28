@@ -2,6 +2,7 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "Draw.h"
 #include "Screen.h"
 #include "SharpFont.h"
 
@@ -231,7 +232,7 @@ void Label_Draw(Label *label, int x, int y) {
         return;
     }
     const SDL_Rect dest = {x + label->offset_x, y + label->offset_y, label->width, label->height};
-    SDL_RenderCopy(sdl_renderer, label->texture, NULL, &dest);
+    Draw_Texture(label->texture, NULL, &dest);
 }
 
 int Label_GetWidth(const Label *Label) { return Label->width; }

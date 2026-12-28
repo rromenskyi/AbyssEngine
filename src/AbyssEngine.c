@@ -26,6 +26,7 @@
 #include "scenes/SceneMultiplayer.h"
 #include "types/Palette.h"
 #include "util/Crypto.h"
+#include <SDL3/SDL_main.h>
 #include <libavutil/log.h>
 #include <stdlib.h>
 
@@ -79,7 +80,7 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2"); // Its first swipe is not meant for the system
 #endif
-    if (SDL_Init(SDL_INIT_EVERYTHING) != 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         FATAL(SDL_GetError());
     }
 
@@ -122,10 +123,9 @@ int main(int argc, char **argv) {
     GameText_CreateSingleton();
 
     LOG_DEBUG("Creating window...");
-    sdl_window = SDL_CreateWindow("Abyss Engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  (int)((float)SCREEN_WIDTH * AbyssConfiguration_GetInitialScale()),
+    sdl_window = SDL_CreateWindow("Abyss Engine", (int)((float)SCREEN_WIDTH * AbyssConfiguration_GetInitialScale()),
                                   (int)((float)SCREEN_HEIGHT * AbyssConfiguration_GetInitialScale()),
-                                  SDL_WINDOW_SHOWN | WINDOW_KIND | SDL_WINDOW_ALLOW_HIGHDPI);
+                                  WINDOW_KIND | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 
     if (sdl_window == NULL) {
         FATAL(SDL_GetError());
@@ -135,18 +135,24 @@ int main(int argc, char **argv) {
     SceneDelegate_SetWindow(sdl_window);
 #endif
     LOG_DEBUG("Creating renderer...");
-    sdl_renderer = SDL_CreateRenderer(sdl_window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    sdl_renderer = SDL_CreateRenderer(sdl_window, NULL);
 
     if (sdl_renderer == NULL) {
         FATAL(SDL_GetError());
     }
 
-    SDL_RenderSetLogicalSize(sdl_renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
+    if (!SDL_SetRenderVSync(sdl_renderer, 1)) {
+        LOG_WARN("The game does not wait for the screen: %s", SDL_GetError());
+    }
+    SDL_SetRenderLogicalPresentation(sdl_renderer, SCREEN_WIDTH, SCREEN_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_SetDefaultTextureScaleMode(sdl_renderer, strcmp(AbyssConfiguration_GetScaleQuality(), "nearest") == 0
+                                                     ? SDL_SCALEMODE_NEAREST
+                                                     : SDL_SCALEMODE_LINEAR);
     Cursor_HideSystemCursor();
     Screen_CreateSingleton();
 
     if (AbyssConfiguration_GetFullScreen()) {
-        SDL_SetWindowFullscreen(sdl_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        SDL_SetWindowFullscreen(sdl_window, true);
     }
 
     Palette_Initialize();
@@ -178,27 +184,26 @@ int main(int argc, char **argv) {
 
     SDL_Event sdl_event;
     running             = true;
-    uint64_t last_ticks = SDL_GetTicks64();
+    uint64_t last_ticks = SDL_GetTicks();
 #ifdef ABYSS_IOS
     bool suspended = false;
 #endif
 
     while (running) {
         while (SDL_PollEvent(&sdl_event)) {
+            SDL_ConvertEventToRenderCoordinates(sdl_renderer, &sdl_event);
             if (TouchManager_ProcessSdlEvent(&sdl_event) || InputManager_ProcessSdlEvent(&sdl_event)) {
                 continue;
             }
 
             switch (sdl_event.type) {
-            case SDL_QUIT:
+            case SDL_EVENT_QUIT:
                 running = false;
                 break;
-            case SDL_WINDOWEVENT:
-                if (sdl_event.window.event == SDL_WINDOWEVENT_ENTER ||
-                    sdl_event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
-                    sdl_event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-                    Cursor_HideSystemCursor();
-                }
+            case SDL_EVENT_WINDOW_MOUSE_ENTER:
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                Cursor_HideSystemCursor();
                 break;
             }
         }
@@ -216,11 +221,11 @@ int main(int argc, char **argv) {
         }
         if (suspended) {
             suspended = false;
-            VideoManager_SkipTime(SDL_GetTicks64() - last_ticks);
-            last_ticks = SDL_GetTicks64();
+            VideoManager_SkipTime(SDL_GetTicks() - last_ticks);
+            last_ticks = SDL_GetTicks();
         }
 #endif
-        const uint64_t current_ticks = SDL_GetTicks64();
+        const uint64_t current_ticks = SDL_GetTicks();
         const uint64_t tick_delta    = current_ticks - last_ticks;
 
         if (tick_delta == 0) {

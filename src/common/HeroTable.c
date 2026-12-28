@@ -55,11 +55,11 @@ HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int l
     for (int i = 0; i < HERO_ATTRIBUTE_COUNT; i++) {
         result.attributes[i] = DataTable_GetInt(stats, row, columns[i]) + added[i];
     }
-    result.life = DataTable_GetInt(stats, row, "vit") + DataTable_GetInt(stats, row, "hpadd") +
-                  HeroTable__GetGain(stats, row, "LifePerLevel", levels) +
-                  HeroTable__GetGain(stats, row, "LifePerVitality", added[HERO_ATTRIBUTE_VITALITY]);
-    result.mana = DataTable_GetInt(stats, row, "int") + HeroTable__GetGain(stats, row, "ManaPerLevel", levels) +
-                  HeroTable__GetGain(stats, row, "ManaPerMagic", added[HERO_ATTRIBUTE_ENERGY]);
+    result.life    = DataTable_GetInt(stats, row, "vit") + DataTable_GetInt(stats, row, "hpadd") +
+                     HeroTable__GetGain(stats, row, "LifePerLevel", levels) +
+                     HeroTable__GetGain(stats, row, "LifePerVitality", added[HERO_ATTRIBUTE_VITALITY]);
+    result.mana    = DataTable_GetInt(stats, row, "int") + HeroTable__GetGain(stats, row, "ManaPerLevel", levels) +
+                     HeroTable__GetGain(stats, row, "ManaPerMagic", added[HERO_ATTRIBUTE_ENERGY]);
     result.stamina = DataTable_GetInt(stats, row, "stamina") +
                      HeroTable__GetGain(stats, row, "StaminaPerLevel", levels) +
                      HeroTable__GetGain(stats, row, "StaminaPerVitality", added[HERO_ATTRIBUTE_VITALITY]);

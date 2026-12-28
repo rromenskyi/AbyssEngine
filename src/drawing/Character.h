@@ -2,7 +2,7 @@
 #define ABYSS_CHARACTER_H
 
 #include "../common/HeroLook.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdint.h>
 
 #define CHARACTER_NO_WEAPON "hth" // The weapon class of those with bare hands

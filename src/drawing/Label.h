@@ -4,7 +4,7 @@
 #include "../types/DC6.h"
 #include "../types/Font.h"
 #include "../types/Palette.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 typedef uint8_t label_align_t;
 #define LABEL_ALIGN_BEGIN  (label_align_t)0

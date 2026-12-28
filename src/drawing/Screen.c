@@ -2,6 +2,7 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "Draw.h"
 #include <math.h>
 
 #define WIDTH       800
@@ -21,13 +22,13 @@ static struct {
     SDL_BlendMode subtract;
 } screen;
 
-static SDL_Texture *Screen__CreateTarget(int width, int height, const char *quality) {
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, quality);
+static SDL_Texture *Screen__CreateTarget(int width, int height, SDL_ScaleMode mode) {
     SDL_Texture *result =
         SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, width, height);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
     if (result == NULL) {
         LOG_WARN("Could not create a picture with %dx%d pixels: %s", width, height, SDL_GetError());
+    } else {
+        SDL_SetTextureScaleMode(result, mode);
     }
     return result;
 }
@@ -41,8 +42,8 @@ void Screen_CreateSingleton(void) {
     screen.subtract =
         SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_REV_SUBTRACT,
                                    SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
-    screen.base    = Screen__CreateTarget(WIDTH, HEIGHT, smooth ? "linear" : "nearest");
-    screen.layered = screen.base != NULL && SDL_SetTextureBlendMode(screen.base, layers) == 0;
+    screen.base    = Screen__CreateTarget(WIDTH, HEIGHT, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    screen.layered = screen.base != NULL && SDL_SetTextureBlendMode(screen.base, layers);
     if (!screen.layered) {
         LOG_WARN("Texts cannot be drawn with all pixels of the window");
     }
@@ -65,7 +66,7 @@ void Screen_DestroySingleton(void) {
 static void Screen__UpdateFrame(void) {
     int window_width;
     int window_height;
-    if (!screen.layered || SDL_GetRendererOutputSize(sdl_renderer, &window_width, &window_height) != 0) {
+    if (!screen.layered || !SDL_GetRenderOutputSize(sdl_renderer, &window_width, &window_height)) {
         return;
     }
     const float scale  = SDL_min((float)window_width / WIDTH, (float)window_height / HEIGHT);
@@ -81,10 +82,10 @@ static void Screen__UpdateFrame(void) {
     if (scale < MIN_SCALE) {
         return;
     }
-    screen.frame = Screen__CreateTarget(width, height, "linear");
+    screen.frame = Screen__CreateTarget(width, height, SDL_SCALEMODE_LINEAR);
     if (screen.frame != NULL && AbyssConfiguration_GetSharpness() > 0) {
-        screen.soft = Screen__CreateTarget(SOFT_WIDTH, SOFT_HEIGHT, "linear");
-        if (screen.soft != NULL && SDL_SetTextureBlendMode(screen.soft, screen.subtract) != 0) {
+        screen.soft = Screen__CreateTarget(SOFT_WIDTH, SOFT_HEIGHT, SDL_SCALEMODE_LINEAR);
+        if (screen.soft != NULL && !SDL_SetTextureBlendMode(screen.soft, screen.subtract)) {
             Screen__DestroyTexture(&screen.soft);
         }
     }
@@ -112,9 +113,9 @@ static SDL_FRect Screen__Stretch(const SDL_FRect *area) {
     return (SDL_FRect){area->x * x, area->y * y, area->w * x, area->h * y};
 }
 
-void Screen_DrawSharp(SDL_Texture *texture, const SDL_Rect *source, const SDL_FRect *area) {
+void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_FRect *area) {
     if (screen.frame == NULL) {
-        SDL_RenderCopyF(sdl_renderer, texture, source, area);
+        SDL_RenderTexture(sdl_renderer, texture, source, area);
         return;
     }
     const SDL_Rect picture = {0, 0, WIDTH, HEIGHT};
@@ -124,27 +125,27 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_Rect *source, const SDL_FR
                               (int)ceilf(area->y + area->h) + MARGIN - top};
     SDL_Rect       part;
     SDL_Rect       clip;
-    if (!SDL_IntersectRect(&wanted, &picture, &part)) {
+    if (!SDL_GetRectIntersection(&wanted, &picture, &part)) {
         return;
     }
-    const bool clipped = SDL_RenderIsClipEnabled(sdl_renderer);
-    SDL_RenderGetClipRect(sdl_renderer, &clip);
-    SDL_RenderSetClipRect(sdl_renderer, NULL);
+    const bool clipped = SDL_RenderClipEnabled(sdl_renderer);
+    SDL_GetRenderClipRect(sdl_renderer, &clip);
+    SDL_SetRenderClipRect(sdl_renderer, NULL);
 
     // Everything that is below the image goes to the frame first
     const SDL_FRect part_area = {(float)part.x, (float)part.y, (float)part.w, (float)part.h};
     const SDL_FRect part_dest = Screen__Stretch(&part_area);
     const SDL_FRect dest      = Screen__Stretch(area);
     SDL_SetRenderTarget(sdl_renderer, screen.frame);
-    SDL_RenderCopyF(sdl_renderer, screen.base, &part, &part_dest);
+    SDL_RenderTexture(sdl_renderer, screen.base, &part_area, &part_dest);
     if (clipped) {
         const SDL_FRect clip_area  = {(float)clip.x, (float)clip.y, (float)clip.w, (float)clip.h};
         const SDL_FRect clip_dest  = Screen__Stretch(&clip_area);
         const SDL_Rect  frame_clip = {(int)clip_dest.x, (int)clip_dest.y, (int)clip_dest.w, (int)clip_dest.h};
-        SDL_RenderSetClipRect(sdl_renderer, &frame_clip);
+        SDL_SetRenderClipRect(sdl_renderer, &frame_clip);
     }
-    SDL_RenderCopyF(sdl_renderer, texture, source, &dest);
-    SDL_RenderSetClipRect(sdl_renderer, NULL);
+    SDL_RenderTexture(sdl_renderer, texture, source, &dest);
+    SDL_SetRenderClipRect(sdl_renderer, NULL);
 
     // A border stays in the base, otherwise the transparent part would shine through at the edges
     SDL_SetRenderTarget(sdl_renderer, screen.base);
@@ -152,12 +153,12 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_Rect *source, const SDL_FR
     if (inner.w > 0 && inner.h > 0) {
         SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0);
-        SDL_RenderFillRect(sdl_renderer, &inner);
+        Draw_Fill(&inner);
     }
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF);
     if (clipped) {
-        SDL_RenderSetClipRect(sdl_renderer, &clip);
+        SDL_SetRenderClipRect(sdl_renderer, &clip);
     }
 }
 
@@ -165,10 +166,10 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_Rect *source, const SDL_FR
 static void Screen__Sharpen(void) {
     const uint8_t strength = (uint8_t)lroundf(AbyssConfiguration_GetSharpness() * 0xFF);
     SDL_SetTextureAlphaMod(screen.soft, strength);
-    SDL_RenderCopy(sdl_renderer, screen.soft, NULL, NULL);
+    SDL_RenderTexture(sdl_renderer, screen.soft, NULL, NULL);
     SDL_SetTextureBlendMode(screen.frame, SDL_BLENDMODE_ADD);
     SDL_SetTextureAlphaMod(screen.frame, strength);
-    SDL_RenderCopy(sdl_renderer, screen.frame, NULL, NULL);
+    SDL_RenderTexture(sdl_renderer, screen.frame, NULL, NULL);
     SDL_SetTextureAlphaMod(screen.frame, 0xFF);
 }
 
@@ -179,16 +180,16 @@ void Screen_End(void) {
     SDL_Texture *result = screen.base;
     if (screen.frame != NULL) {
         SDL_SetRenderTarget(sdl_renderer, screen.frame);
-        SDL_RenderCopy(sdl_renderer, screen.base, NULL, NULL);
+        SDL_RenderTexture(sdl_renderer, screen.base, NULL, NULL);
         SDL_SetTextureBlendMode(screen.frame, SDL_BLENDMODE_NONE);
         result = screen.frame;
     }
     if (screen.soft != NULL && screen.frame != NULL) {
         SDL_SetRenderTarget(sdl_renderer, screen.soft);
-        SDL_RenderCopy(sdl_renderer, screen.frame, NULL, NULL);
+        SDL_RenderTexture(sdl_renderer, screen.frame, NULL, NULL);
     }
     Screen__Clear(NULL);
-    SDL_RenderCopy(sdl_renderer, result, NULL, NULL);
+    SDL_RenderTexture(sdl_renderer, result, NULL, NULL);
     if (screen.soft != NULL && screen.frame != NULL) {
         Screen__Sharpen();
     }

@@ -3,8 +3,9 @@
 #include "Logging.h"
 #include "Platform.h"
 #include "UpdateManifest.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -56,8 +57,8 @@
 #define MAX_FILE_SIZE   "536870912"
 
 static struct {
-    SDL_atomic_t   state;
-    SDL_mutex     *lock; // Held while files are swapped
+    SDL_AtomicInt  state;
+    SDL_Mutex     *lock; // Held while files are swapped
     UpdateManifest manifest;
     char           manifest_path[UPDATE_PATH];
     char           program[UPDATE_PATH]; // The file to start
@@ -66,7 +67,7 @@ static struct {
     const char    *error;
 } updater;
 
-UpdaterState Updater_GetState(void) { return (UpdaterState)SDL_AtomicGet(&updater.state); }
+UpdaterState Updater_GetState(void) { return (UpdaterState)SDL_GetAtomicInt(&updater.state); }
 
 int Updater_GetBuild(void) { return updater.manifest.build; }
 
@@ -77,7 +78,7 @@ const char *Updater_GetError(void) { return updater.error; }
 static int Updater__Fail(const char *error) {
     LOG_ERROR("Update: %s", error);
     updater.error = error;
-    SDL_AtomicSet(&updater.state, UPDATER_STATE_FAILED);
+    SDL_SetAtomicInt(&updater.state, UPDATER_STATE_FAILED);
     return 0;
 }
 
@@ -108,7 +109,7 @@ static void Updater__RemoveStage(void) {
 #ifdef _WIN32
     char            list[UPDATE_PATH + 1] = {0}; // Ends with two zeros
     SHFILEOPSTRUCTA operation             = {
-                    .wFunc = FO_DELETE, .pFrom = list, .fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT};
+        .wFunc = FO_DELETE, .pFrom = list, .fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT};
     memcpy(list, updater.stage, strlen(updater.stage));
     SHFileOperationA(&operation);
 #else  // _WIN32
@@ -175,7 +176,7 @@ static int Updater__Check(void *unused) {
     remove(updater.manifest_path);
     if (UpdateManifest_Parse(&updater.manifest, text, PLATFORM) && updater.manifest.build > ABYSS_BUILD_NUMBER) {
         LOG_INFO("Build %d can be installed", updater.manifest.build);
-        SDL_AtomicSet(&updater.state, UPDATER_STATE_AVAILABLE);
+        SDL_SetAtomicInt(&updater.state, UPDATER_STATE_AVAILABLE);
     }
     return 0;
 }
@@ -236,7 +237,7 @@ static int Updater__InstallNow(void *unused) {
         return Updater__Fail(error);
     }
     LOG_INFO("Build %d is installed", updater.manifest.build);
-    SDL_AtomicSet(&updater.state, UPDATER_STATE_READY);
+    SDL_SetAtomicInt(&updater.state, UPDATER_STATE_READY);
     return 0;
 }
 
@@ -244,7 +245,7 @@ static void Updater__Run(SDL_ThreadFunction function, const char *name) {
     SDL_Thread *thread = SDL_CreateThread(function, name, NULL);
     if (thread == NULL) {
         LOG_WARN("Update: %s", SDL_GetError());
-        SDL_AtomicSet(&updater.state, UPDATER_STATE_NONE);
+        SDL_SetAtomicInt(&updater.state, UPDATER_STATE_NONE);
         return;
     }
     SDL_DetachThread(thread);
@@ -262,7 +263,7 @@ void Updater_Start(const char *directory) {
 
 void Updater_Install(void) {
     if (Updater_GetState() == UPDATER_STATE_AVAILABLE || Updater_GetState() == UPDATER_STATE_FAILED) {
-        SDL_AtomicSet(&updater.state, UPDATER_STATE_INSTALLING);
+        SDL_SetAtomicInt(&updater.state, UPDATER_STATE_INSTALLING);
         Updater__Run(Updater__InstallNow, "UpdateInstall");
     }
 }

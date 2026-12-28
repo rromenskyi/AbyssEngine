@@ -19,9 +19,9 @@
       "name": "libarchive",
       "default-features": false
     },
-    "sdl2",
+    "sdl3",
     {
-      "name": "sdl2",
+      "name": "sdl3",
       "features": [
         "alsa"
       ],

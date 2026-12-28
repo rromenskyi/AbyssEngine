@@ -2,7 +2,7 @@
 #define ABYSS_TOUCH_MANAGER_H
 
 #include "../common/Touch.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 // Tells what is at a place of the screen
 typedef TouchPlace (*TouchPlaceQuery)(void *context, int x, int y);

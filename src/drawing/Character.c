@@ -8,6 +8,7 @@
 #include "../types/DCC.h"
 #include "../types/Palette.h"
 #include "../util/Blur.h"
+#include "Draw.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
@@ -344,7 +345,7 @@ static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, 
     for (uint32_t i = 0; i < count; i++) {
         if (parts[i] != NULL) {
             const SDL_Rect part = {parts[i]->left, parts[i]->top, parts[i]->width, parts[i]->height};
-            SDL_UnionRect(&bounds, &part, &bounds);
+            SDL_GetRectUnion(&bounds, &part, &bounds);
         }
     }
     if (bounds.w == 0 || bounds.h == 0) {
@@ -421,7 +422,7 @@ static const Frame *Character__GetFrames(Character *character) {
         const uint32_t available  = DCC_GetDirectionCount(data->data, data->size);
         const bool     fewer      = direction >= available && available > 0 && count % available == 0;
         const uint32_t image_turn = fewer ? turn / (count / available) : turn;
-        images[part]              = DCC_DecodeDirection(data->data, data->size,
+        images[part] = DCC_DecodeDirection(data->data, data->size,
                                            fewer ? Character__GetImageDirection(image_turn, available) : direction);
         if (images[part] == NULL) {
             LOG_ERROR("Invalid animation of body part '%s'", part_tokens[part]);
@@ -534,7 +535,7 @@ void Character_Draw(Character *character, int x, int y) {
         const SDL_Rect dest = {x + frame->bounds.x, y + frame->bounds.y, frame->bounds.w, frame->bounds.h};
         // The textures are shared with others
         SDL_SetTextureColorMod(frame->texture, character->color.r, character->color.g, character->color.b);
-        SDL_RenderCopy(sdl_renderer, frame->texture, NULL, &dest);
+        Draw_Texture(frame->texture, NULL, &dest);
     }
 }
 
@@ -544,7 +545,7 @@ void Character_DrawShadow(Character *character, int x, int y) {
         return;
     }
     static const int order[] = {0, 1, 2, 2, 1, 3};
-    const SDL_Color  color   = {0, 0, 0, SHADOW_ALPHA};
+    const SDL_FColor color   = {0, 0, 0, (float)SHADOW_ALPHA / 0xFF};
     SDL_Vertex       corners[4];
     for (int i = 0; i < 4; i++) {
         const float right  = (float)(i % 2);

@@ -56,8 +56,9 @@ if (${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT DEFINED VCPKG_TARGET_TRIPLET)
     set(LibArchive_INCLUDE_DIR "${LIBARCHIVE_PREFIX}/include")
 endif ()
 
-find_package(SDL2 REQUIRED)
-include_directories(${SDL2_INCLUDE_DIRS})
+find_package(SDL3 3.4 REQUIRED CONFIG)
+get_target_property(SDL3_INCLUDE_DIRS SDL3::Headers INTERFACE_INCLUDE_DIRECTORIES) # For the tests, which do not link it
+include_directories(${SDL3_INCLUDE_DIRS})
 
 find_package(ZLIB REQUIRED)
 include_directories(${ZLIB_INCLUDE_DIRS})
@@ -95,9 +96,8 @@ if (DEFINED ABYSS_BUILD_NUMBER)
 endif ()
 
 
-# if WIN32 then SDL2::SDL2main needs to be linked
 if (WIN32)
-    set(ADDITIONAL_LIBRARIES SDL2::SDL2main ws2_32)
+    set(ADDITIONAL_LIBRARIES ws2_32)
 endif ()
 
 if (APPLE)
@@ -115,12 +115,8 @@ elseif (UNIX)
     set(ADDITIONAL_LIBRARIES "m")
 endif ()
 
-if (DEFINED VCPKG_TARGET_TRIPLET)
-    set(SDL2_LIBRARIES $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
-endif ()
-
 target_link_libraries(AbyssEngine
-        ${SDL2_LIBRARIES}
+        SDL3::SDL3
         ${ZLIB_LIBRARIES}
         ${LibArchive_LIBRARIES}
         ${FFMPEG_LIBRARIES}
@@ -188,7 +184,7 @@ if (APPLE)
         enable_language(OBJC)
         target_sources(AbyssEngine PRIVATE src/ios/SceneDelegate.m)
         set_source_files_properties(src/ios/SceneDelegate.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(AbyssEngine SDL2::SDL2main "-framework UIKit")
+        target_link_libraries(AbyssEngine "-framework UIKit")
     endif ()
 
     set_source_files_properties("extra/macos/icon.icns" PROPERTIES

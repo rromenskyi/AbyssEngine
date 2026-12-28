@@ -144,8 +144,8 @@ void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double
     const bool fresh = seen->map == NULL;
     const bool moved = tile_x != (int)floor(panel->hero_x / SUBTILES_PER_TILE) ||
                        tile_y != (int)floor(panel->hero_y / SUBTILES_PER_TILE);
-    panel->hero_x = hero_x;
-    panel->hero_y = hero_y;
+    panel->hero_x    = hero_x;
+    panel->hero_y    = hero_y;
     if (fresh) {
         MapPanel__LoadMap(panel, seen, map);
     } else if (!moved) {
@@ -173,10 +173,10 @@ static SDL_Point MapPanel__GetPosition(const MapPanel *panel, double x, double y
 static void MapPanel__DrawCross(SDL_Point center, SDL_Color color) {
     SDL_SetRenderDrawColor(sdl_renderer, color.r, color.g, color.b, color.a);
     for (int i = 0; i < 2; i++) {
-        SDL_RenderDrawLine(sdl_renderer, center.x - MARK_X, center.y - MARK_Y + i, center.x + MARK_X,
-                           center.y + MARK_Y + i);
-        SDL_RenderDrawLine(sdl_renderer, center.x - MARK_X, center.y + MARK_Y + i, center.x + MARK_X,
-                           center.y - MARK_Y + i);
+        SDL_RenderLine(sdl_renderer, center.x - MARK_X, center.y - MARK_Y + i, center.x + MARK_X,
+                       center.y + MARK_Y + i);
+        SDL_RenderLine(sdl_renderer, center.x - MARK_X, center.y + MARK_Y + i, center.x + MARK_X,
+                       center.y - MARK_Y + i);
     }
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }

@@ -3,8 +3,9 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
+#include "Draw.h"
 #include "Label.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 #define AREA_X     130
@@ -107,7 +108,7 @@ void HelpPanel_Draw(const HelpPanel *panel) {
     const SDL_Rect area = {AREA_X, AREA_Y, AREA_WIDTH, FIRST_Y - AREA_Y + ((int)ROW_COUNT * ROW_HEIGHT) + 12};
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, SHADE);
-    SDL_RenderFillRect(sdl_renderer, &area);
+    Draw_Fill(&area);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF);
     Label_Draw(panel->title, AREA_X + (AREA_WIDTH / 2), AREA_Y + 16);
     for (size_t i = 0; i < ROW_COUNT; i++) {

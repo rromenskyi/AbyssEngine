@@ -2,7 +2,7 @@
 #define ABYSS_AUDIOMAN_H
 
 #include "../audio/AudioStream.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <stdbool.h>
 
 enum AudioSetVolumeType {
@@ -28,7 +28,6 @@ size_t AudioManager_TakeVoice(int16_t *samples, size_t max); // What was recorde
 void   AudioManager_PlayVoice(int speaker, const int16_t *samples, size_t count);
 bool   AudioManager_IsSpeaking(int speaker);
 void   AudioManager_SetVolume(enum AudioSetVolumeType audio_set_volume_type, float volume);
-void   AudioManager_FillBuffer(void *userdata, Uint8 *stream, int len);
 SDL_AudioSpec       AudioManager_GetAudioSpec(void);
 AVChannelLayout     AudioManager_GetChannelLayout(void);
 enum AVSampleFormat AudioManager_GetSampleFormat(void);

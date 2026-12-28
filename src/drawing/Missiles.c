@@ -9,6 +9,7 @@
 #include "../types/DCC.h"
 #include "../types/Palette.h"
 #include "../util/Blur.h"
+#include "Draw.h"
 #include "Population.h"
 #include <math.h>
 #include <stdlib.h>
@@ -737,7 +738,7 @@ void Missiles_Update(Missiles *missiles, uint64_t delta, const LevelMap *map, Mo
         const bool   copy  = missiles->missiles[i].copy;
         const size_t first = missiles->count;
         const bool   stays = Missiles__UpdateOne(&missiles->missiles[i],
-                                               slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta,
+                                                 slow ? SDL_max(delta * (uint64_t)missiles->slow / 100, 1) : delta,
                                                  &cover, monsters, on_kill, context);
         for (size_t k = first; k < missiles->count; k++) {
             missiles->missiles[k].copy = copy; // What comes out of a copy is no more than that
@@ -822,7 +823,7 @@ static void Missiles__Draw(void *context, int screen_x, int screen_y) {
         const int      height = (int)(kind_infos[missile->kind].height * (1 - (missile->age / missile->time)));
         const SDL_Rect dest   = {screen_x + image->bounds.x, screen_y + image->bounds.y - height, image->bounds.w,
                                  image->bounds.h};
-        SDL_RenderCopy(sdl_renderer, image->texture, NULL, &dest);
+        Draw_Texture(image->texture, NULL, &dest);
     }
 }
 

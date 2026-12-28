@@ -9,7 +9,7 @@
 typedef struct InputManager {
     int     mouse_x;
     int     mouse_y;
-    bool    key_pressed[SDL_NUM_SCANCODES];
+    bool    key_pressed[SDL_SCANCODE_COUNT];
     char    text_input[MAX_TEXT_INPUT_LENGTH + 1];
     uint8_t mouse_buttons;
     int     mouse_wheel;
@@ -31,41 +31,41 @@ void InputManager_DestroySingleton(void) {
 
 bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
     switch (sdl_event->type) {
-    case SDL_MOUSEMOTION:
-        input_manager->mouse_x = sdl_event->motion.x;
-        input_manager->mouse_y = sdl_event->motion.y;
+    case SDL_EVENT_MOUSE_MOTION:
+        input_manager->mouse_x = (int)sdl_event->motion.x;
+        input_manager->mouse_y = (int)sdl_event->motion.y;
         return true;
-    case SDL_MOUSEBUTTONDOWN:
-        input_manager->mouse_x        = sdl_event->button.x;
-        input_manager->mouse_y        = sdl_event->button.y;
-        input_manager->mouse_buttons |= SDL_BUTTON(sdl_event->button.button);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        input_manager->mouse_x        = (int)sdl_event->button.x;
+        input_manager->mouse_y        = (int)sdl_event->button.y;
+        input_manager->mouse_buttons |= SDL_BUTTON_MASK(sdl_event->button.button);
         return true;
-    case SDL_MOUSEBUTTONUP:
-        input_manager->mouse_x        = sdl_event->button.x;
-        input_manager->mouse_y        = sdl_event->button.y;
-        input_manager->mouse_buttons &= ~SDL_BUTTON(sdl_event->button.button);
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        input_manager->mouse_x        = (int)sdl_event->button.x;
+        input_manager->mouse_y        = (int)sdl_event->button.y;
+        input_manager->mouse_buttons &= ~SDL_BUTTON_MASK(sdl_event->button.button);
         return true;
-    case SDL_MOUSEWHEEL:
-        input_manager->mouse_wheel += sdl_event->wheel.y;
+    case SDL_EVENT_MOUSE_WHEEL:
+        input_manager->mouse_wheel += sdl_event->wheel.integer_y;
         return true;
-    case SDL_KEYDOWN:
-        if (sdl_event->key.keysym.sym == SDLK_RETURN &&
-            (sdl_event->key.keysym.mod == KMOD_LALT || sdl_event->key.keysym.mod == KMOD_RALT)) {
+    case SDL_EVENT_KEY_DOWN:
+        if (sdl_event->key.key == SDLK_RETURN &&
+            (sdl_event->key.mod == SDL_KMOD_LALT || sdl_event->key.mod == SDL_KMOD_RALT)) {
             const bool is_fullscreen = AbyssConfiguration_GetFullScreen();
-            SDL_SetWindowFullscreen(sdl_window, is_fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+            SDL_SetWindowFullscreen(sdl_window, !is_fullscreen);
             AbyssConfiguration_SetFullScreen(!is_fullscreen);
         }
         // if in text input, handle backspace
-        if (strlen(input_manager->text_input) > 0 && sdl_event->key.keysym.sym == SDLK_BACKSPACE) {
+        if (strlen(input_manager->text_input) > 0 && sdl_event->key.key == SDLK_BACKSPACE) {
             input_manager->text_input[strlen(input_manager->text_input) - 1] = '\0';
         }
-        input_manager->key_pressed[sdl_event->key.keysym.scancode] = true;
+        input_manager->key_pressed[sdl_event->key.scancode] = true;
 
         return true;
-    case SDL_KEYUP:
-        input_manager->key_pressed[sdl_event->key.keysym.scancode] = false;
+    case SDL_EVENT_KEY_UP:
+        input_manager->key_pressed[sdl_event->key.scancode] = false;
         return true;
-    case SDL_TEXTINPUT:
+    case SDL_EVENT_TEXT_INPUT:
         if (strlen(input_manager->text_input) + strlen(sdl_event->text.text) < MAX_TEXT_INPUT_LENGTH) {
             strcat(input_manager->text_input, sdl_event->text.text);
         }
@@ -78,16 +78,16 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
 void InputManager_StartTextInput(void) {
     memset(input_manager->text_input, 0, sizeof(input_manager->text_input));
     input_manager->typing = true;
-    SDL_StartTextInput();
+    SDL_StartTextInput(sdl_window);
 }
 
 void InputManager_StopTextInput(void) {
     memset(input_manager->text_input, 0, sizeof(input_manager->text_input));
     input_manager->typing = false;
-    SDL_StopTextInput();
+    SDL_StopTextInput(sdl_window);
 }
 
-bool InputManager_IsTextInputActive(void) { return SDL_IsTextInputActive(); }
+bool InputManager_IsTextInputActive(void) { return SDL_TextInputActive(sdl_window); }
 
 const char *InputManager_GetTextInput(void) { return input_manager->text_input; }
 

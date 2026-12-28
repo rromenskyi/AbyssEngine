@@ -152,7 +152,7 @@ The milestones and their order are in [ROADMAP.md](ROADMAP.md). When something l
 
 ## Build and test
 
-Dependencies: CMake 3.20+, Ninja, SDL2, zlib, libarchive, FFmpeg. Local builds on macOS and Linux also
+Dependencies: CMake 3.20+, Ninja, SDL 3.4+, zlib, libarchive, FFmpeg. Local builds on macOS and Linux also
 need `clang-format`.
 
 ```bash
@@ -169,7 +169,7 @@ Pass `--nointro` to skip the intro videos, or `--testmode` to start in the town 
 With `--testmode --host` and `--testmode --join 127.0.0.1` two copies play together on one computer; give each its own
 `HOME`, so that they have different heroes.
 
-Run test programs that draw without a window (`SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`) and with a time limit.
+Run test programs that draw without a window (`SDL_VIDEO_DRIVER=dummy`, `SDL_AUDIO_DRIVER=dummy`) and with a time limit.
 Never block on a running game: start it in the background.
 
 Each push to `main` that changes more than Markdown files becomes a release after the tests pass on all three systems
@@ -186,6 +186,7 @@ with `-DABYSS_BUILD_NUMBER=1` and define `ABYSS_UPDATE_URL` and `ABYSS_UPDATE_PR
 - Put resource paths in `src/common/ResourcePaths.h`, not inline.
 - Treat file contents as untrusted: check sizes, offsets and counts before using them.
 - Keep platform-specific code small and make sure all three supported platforms still have a branch.
+- Most functions of SDL return `true` when they worked. `Draw.h` draws rectangles of whole pixels.
 - Never send the bytes of a struct to another computer. Every change of a message or of the world generators raises
   `SESSION_VERSION` and is described in `docs/PROTOCOL.md`.
 - Do not add compiler warnings or new dependencies without a good reason.

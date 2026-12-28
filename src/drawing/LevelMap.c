@@ -10,6 +10,7 @@
 #include "../types/DataTable.h"
 #include "../types/Palette.h"
 #include "../util/Blur.h"
+#include "Draw.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -491,11 +492,11 @@ static void LevelMap__PlaceOpenGround(LevelMap *map, const TileSource *source, c
         for (int x = 0; x < piece->width; x++) {
             const int      index  = ((top + y) * map->width) + left + x;
             const uint32_t random = LevelMap__Hash(seed + (uint32_t)index + 1);
-            const int      road   = Wilderness_GetRoadTile(Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y),
-                                                           Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y),
-                                                           Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y + 1),
-                                                           Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y + 1));
-            const bool     stone  = road == 0 && random % 40 == 0;
+            const int  road = Wilderness_GetRoadTile(Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y),
+                                                     Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y),
+                                                     Wilderness_IsRoad(wilderness, piece->x + x, piece->y + y + 1),
+                                                     Wilderness_IsRoad(wilderness, piece->x + x + 1, piece->y + y + 1));
+            const bool stone = road == 0 && random % 40 == 0;
             if (!stone || LevelMap__SetFloor(map, source, index, 12, 8 + (int)(random / 40 % 13), random) == NULL) {
                 map->missing += LevelMap__SetFloor(map, source, index, 0, road, random) == NULL;
             }
@@ -1044,7 +1045,7 @@ static void LevelMap__DrawTile(const MapTile *map_tile, int x, int y) {
     const DT1Tile *tile = map_tile->tile;
     const SDL_Rect dest = {x - TILE_HALF_WIDTH + tile->offset_x, y + tile->offset_y, (int)tile->width,
                            (int)tile->height};
-    SDL_RenderCopy(sdl_renderer, map_tile->texture, NULL, &dest);
+    Draw_Texture(map_tile->texture, NULL, &dest);
 }
 
 enum DrawPass { PASS_LOWER_WALLS, PASS_FLOORS, PASS_SHADOWS, PASS_WALLS, PASS_ROOFS, PASS_COUNT };

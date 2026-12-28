@@ -59,14 +59,13 @@ static void Cursor__LoadSharp(void) {
         return;
     }
     // Only the first frame is needed
-    sharp_size = height;
-    sharp_ink  = Cursor__MeasureInk(pixels, width, height);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    sharp_size    = height;
+    sharp_ink     = Cursor__MeasureInk(pixels, width, height);
     sharp_texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, height, height);
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, AbyssConfiguration_GetScaleQuality());
     if (sharp_texture == NULL) {
         LOG_WARN("The sharp cursor cannot be used: %s", SDL_GetError());
     } else {
+        SDL_SetTextureScaleMode(sharp_texture, SDL_SCALEMODE_LINEAR);
         SDL_UpdateTexture(sharp_texture, NULL, pixels, width * 4);
         SDL_SetTextureBlendMode(sharp_texture, SDL_BLENDMODE_BLEND);
     }
@@ -92,7 +91,7 @@ void Cursor_Destroy(void) {
         sharp_texture = NULL;
     }
     if (blank_cursor != NULL) {
-        SDL_FreeCursor(blank_cursor);
+        SDL_DestroyCursor(blank_cursor);
         blank_cursor = NULL;
     }
 }
@@ -107,8 +106,8 @@ void Cursor_HideSystemCursor(void) {
         SDL_SetCursor(blank_cursor);
     }
     // SDL does nothing if it believes that the cursor is hidden already
-    SDL_ShowCursor(SDL_ENABLE);
-    SDL_ShowCursor(SDL_DISABLE);
+    SDL_ShowCursor();
+    SDL_HideCursor();
 }
 
 static bool Cursor__IsMouseInWindow(void) {

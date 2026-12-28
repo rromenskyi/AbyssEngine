@@ -4,6 +4,7 @@
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
 #include "../managers/TouchManager.h"
+#include "Draw.h"
 #include "Label.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,7 +148,7 @@ void ChatPanel_Draw(const ChatPanel *panel) {
         const SDL_Rect back = {TEXT_X - 6, INPUT_Y - 3, 620, LINE_HEIGHT + 4};
         SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xB0);
-        SDL_RenderFillRect(sdl_renderer, &back);
+        Draw_Fill(&back);
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
         Label_Draw(panel->input, TEXT_X, INPUT_Y);
     }
