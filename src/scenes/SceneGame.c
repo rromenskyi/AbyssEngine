@@ -101,7 +101,13 @@
 #define HIRE_LEVEL      8 // Kashya offers rogues to those who are as experienced, or have killed Blood Raven
 #define OFFER_COUNT     3
 
-enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT, NO_PORTAL };
+enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
+
+// Everybody can use all portals. An end is named by a single number: twice that of the player plus the end.
+#define NO_PORTAL       (-1)
+#define PORTAL_ENDS     (SESSION_MAX_PLAYERS * PORTAL_END_COUNT)
+#define PORTAL_SPACE    5    // Subtiles between the portals of two players in the town
+#define PORTAL_INTERVAL 2000 // Milliseconds, for those who came later
 
 enum AreaId {
     AREA_ACT_1,
@@ -186,95 +192,103 @@ typedef struct NamePlate {
     int      loot;
 } NamePlate;
 
+// Connects a place outside with the town
+typedef struct Portal {
+    bool        open;
+    enum AreaId areas[PORTAL_END_COUNT];
+    PathPoint   cells[PORTAL_END_COUNT];
+} Portal;
+
 typedef struct SceneGame {
-    Area           areas[AREA_COUNT];
-    enum AreaId    area; // The hero is in, the next four belong to it
-    LevelMap      *map;
-    Population    *population;
-    Monsters      *monsters;
-    Loot          *loot;
-    Missiles      *missiles;
-    DataTable     *treasures;
-    uint32_t       random;
-    MapObject     *objects; // The population, the monsters, the loot and the hero, sorted by depth
-    size_t         object_capacity;
-    Character     *hero;
-    HeroLook       look; // What the images of the hero show
-    DataTable     *sounds;
-    GameSound      portal_sound;
-    GameSound      travel_sound;
-    GameSound      waypoint_sound;
-    Character     *portal; // Shared by both ends, NULL until one is opened
-    PathPoint      portal_cells[PORTAL_END_COUNT];
-    MapPanel      *map_panel;
-    GameMenu      *menu;
-    HelpPanel     *help;
-    Lights        *lights;
-    enum AreaId    portal_areas[PORTAL_END_COUNT];
-    bool           portal_open;
-    enum PortalEnd found_portal;  // Below the mouse
-    enum PortalEnd wanted_portal; // The hero is walking to
-    int            found_warp;    // The way to another area below the mouse, or NO_WARP
-    int            wanted_warp;   // The hero is walking to, or NO_WARP
-    int            raven;         // Blood Raven in the Burial Grounds, or NOBODY
-    bool           escorted;      // The hireling is on the map
-    bool           promoted;      // The hireling has a new level
-    HeroHireling   offers[OFFER_COUNT];
-    int            offer_level; // Of the hero when they were made, or zero
-    int            stones;      // How many of the Cairn Stones were touched in the right order
-    HeroShape      shape;       // The hero looks like that
-    bool           dashing;     // On the way to another place, faster than walking
-    double         dash_x;      // Where it ends
-    double         dash_y;
-    double         dash_speed;
-    double         dash_time; // Until the next blow on the way, in milliseconds
-    Hit            dash_hit;
-    int            pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
-    bool           in_pass;    // The hero was there at the last update, so it was not entered just now
-    Companions    *companions; // NULL if the hero is alone
-    int            player_count;
-    enum AreaId    entered;      // The area the others know about
-    uint64_t       changes_time; // Since the monsters were sent
-    int            hurt;         // By monsters that another player controls
-    GamePanels    *panels;
-    Dialog        *dialog;
-    unsigned       gossip[PERSON_COUNT]; // How often they were asked
-    Label         *level_label;
-    Label         *help_label;
-    Label         *name_label;
-    Label         *foe_label;
-    Label         *loot_label;
-    int            found; // The loot below the mouse, or NO_LOOT
-    NamePlate      plates[MAX_PLATES];
-    int            plate_count;
-    int            wanted;    // The loot the hero is walking to, or NO_LOOT
-    int            foe;       // The monster below the mouse, or NOBODY
-    int            named_foe; // The monster the label is for, or NOBODY
-    int            victim;    // The monster the hero attacks, or NOBODY
-    PathPoint      victim_cell;
-    bool           attacking;
-    bool           shooting; // The attack is a shot
-    bool           standing; // The hero attacks without walking as long as the button and Shift are held
-    bool           swing;    // At least one such attack is still to come
-    bool           busy;     // The hero attacks or was hit and cannot walk
-    bool           dead;
-    int            skill;   // The hero attacks with, or NO_SKILL
-    bool           casting; // The right mouse button is held and repeats its skill
-    bool           right_was_down;
-    int            hovered; // Whoever is below the mouse, or NOBODY
-    int            named;   // Whoever the name label is for, or NOBODY
-    int            visited; // The stash, chest or trader the hero is walking to, or NOBODY
-    int            trader;  // Whoever the hero talks to or trades with, or NOBODY
-    int            name_x;  // In the world
-    int            name_y;
-    int            level;     // Id of the level the hero is in
-    Walker         walker;    // The hero, in subtiles
-    PathPoint      target;    // The subtile the current path was made for
-    bool           following; // The hero walks to the mouse until the button is released
-    bool           mouse_was_down;
-    bool           escape_was_down;
-    bool           run_was_down;
-    bool           tab_was_down;
+    Area         areas[AREA_COUNT];
+    enum AreaId  area; // The hero is in, the next four belong to it
+    LevelMap    *map;
+    Population  *population;
+    Monsters    *monsters;
+    Loot        *loot;
+    Missiles    *missiles;
+    DataTable   *treasures;
+    uint32_t     random;
+    MapObject   *objects; // The population, the monsters, the loot and the hero, sorted by depth
+    size_t       object_capacity;
+    Character   *hero;
+    HeroLook     look; // What the images of the hero show
+    DataTable   *sounds;
+    GameSound    portal_sound;
+    GameSound    travel_sound;
+    GameSound    waypoint_sound;
+    Character   *portal_image; // Shared by all, NULL until one is opened
+    Portal       portals[SESSION_MAX_PLAYERS];
+    int          slot; // Of the own portal, the number of the player
+    uint64_t     portal_time;
+    MapPanel    *map_panel;
+    GameMenu    *menu;
+    HelpPanel   *help;
+    Lights      *lights;
+    int          found_portal;  // The end below the mouse, or NO_PORTAL
+    int          wanted_portal; // The hero is walking to
+    int          found_warp;    // The way to another area below the mouse, or NO_WARP
+    int          wanted_warp;   // The hero is walking to, or NO_WARP
+    int          raven;         // Blood Raven in the Burial Grounds, or NOBODY
+    bool         escorted;      // The hireling is on the map
+    bool         promoted;      // The hireling has a new level
+    HeroHireling offers[OFFER_COUNT];
+    int          offer_level; // Of the hero when they were made, or zero
+    int          stones;      // How many of the Cairn Stones were touched in the right order
+    HeroShape    shape;       // The hero looks like that
+    bool         dashing;     // On the way to another place, faster than walking
+    double       dash_x;      // Where it ends
+    double       dash_y;
+    double       dash_speed;
+    double       dash_time; // Until the next blow on the way, in milliseconds
+    Hit          dash_hit;
+    int          pulse_times[SKILL_SLOT_COUNT]; // Until auras and buffs do something again, in milliseconds
+    bool         in_pass;                       // The hero was there at the last update, so it was not entered just now
+    Companions  *companions;                    // NULL if the hero is alone
+    int          player_count;
+    enum AreaId  entered;      // The area the others know about
+    uint64_t     changes_time; // Since the monsters were sent
+    int          hurt;         // By monsters that another player controls
+    bool         had_allies;   // The others think so
+    GamePanels  *panels;
+    Dialog      *dialog;
+    unsigned     gossip[PERSON_COUNT]; // How often they were asked
+    Label       *level_label;
+    Label       *help_label;
+    Label       *name_label;
+    Label       *foe_label;
+    Label       *loot_label;
+    int          found; // The loot below the mouse, or NO_LOOT
+    NamePlate    plates[MAX_PLATES];
+    int          plate_count;
+    int          wanted;    // The loot the hero is walking to, or NO_LOOT
+    int          foe;       // The monster below the mouse, or NOBODY
+    int          named_foe; // The monster the label is for, or NOBODY
+    int          victim;    // The monster the hero attacks, or NOBODY
+    PathPoint    victim_cell;
+    bool         attacking;
+    bool         shooting; // The attack is a shot
+    bool         standing; // The hero attacks without walking as long as the button and Shift are held
+    bool         swing;    // At least one such attack is still to come
+    bool         busy;     // The hero attacks or was hit and cannot walk
+    bool         dead;
+    int          skill;   // The hero attacks with, or NO_SKILL
+    bool         casting; // The right mouse button is held and repeats its skill
+    bool         right_was_down;
+    int          hovered; // Whoever is below the mouse, or NOBODY
+    int          named;   // Whoever the name label is for, or NOBODY
+    int          visited; // The stash, chest or trader the hero is walking to, or NOBODY
+    int          trader;  // Whoever the hero talks to or trades with, or NOBODY
+    int          name_x;  // In the world
+    int          name_y;
+    int          level;     // Id of the level the hero is in
+    Walker       walker;    // The hero, in subtiles
+    PathPoint    target;    // The subtile the current path was made for
+    bool         following; // The hero walks to the mouse until the button is released
+    bool         mouse_was_down;
+    bool         escape_was_down;
+    bool         run_was_down;
+    bool         tab_was_down;
 } SceneGame;
 
 static HeroSave current_hero;
@@ -582,6 +596,7 @@ void *Game_Create(void) {
     result->map_panel = MapPanel_Create(PALETTE_ACT_1);
     if (current_network != NULL) {
         result->companions = Companions_Create(PALETTE_ACT_1);
+        result->slot       = Session_GetOwnNumber(Network_GetSession(current_network));
     }
     result->lights = Lights_Create();
 
@@ -715,17 +730,30 @@ static int Game__FindPlateAt(const SceneGame *scene, int x, int y) {
     return NO_LOOT;
 }
 
+static PathPoint Game__GetPortalCell(const SceneGame *scene, int end) {
+    return scene->portals[end / PORTAL_END_COUNT].cells[end % PORTAL_END_COUNT];
+}
+
 static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camera_y) {
     if (scene->found_portal == NO_PORTAL) {
         return;
     }
-    const PathPoint cell = scene->portal_cells[scene->found_portal];
+    const int       player = scene->found_portal / PORTAL_END_COUNT;
+    const PathPoint cell   = Game__GetPortalCell(scene, scene->found_portal);
+    const bool      town   = scene->found_portal % PORTAL_END_COUNT == PORTAL_IN_TOWN;
+    const char     *name   = town ? area_infos[scene->portals[player].areas[PORTAL_OUTSIDE]].name : "Rogue Encampment";
+    char            text[96];
     double          x;
     double          y;
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
-    const char *outside = area_infos[scene->portal_areas[PORTAL_OUTSIDE]].name;
-    Label_SetText(scene->loot_label, scene->found_portal == PORTAL_IN_TOWN ? outside : "Rogue Encampment");
-    Label_Draw(scene->loot_label, (int)x - camera_x, (int)y - camera_y + Character_GetBounds(scene->portal).y - 5);
+    snprintf(text, sizeof(text), "%s", name);
+    if (player != scene->slot && current_network != NULL) {
+        snprintf(text, sizeof(text), "%s (%s)", name,
+                 Session_GetPlayer(Network_GetSession(current_network), player)->hero.name);
+    }
+    Label_SetText(scene->loot_label, text);
+    Label_Draw(scene->loot_label, (int)x - camera_x,
+               (int)y - camera_y + Character_GetBounds(scene->portal_image).y - 5);
 }
 
 static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_y) {
@@ -738,7 +766,8 @@ static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_
 }
 
 static bool Game__IsPortalHere(const SceneGame *scene, int end) {
-    return scene->portal_open && scene->portal_areas[end] == scene->area;
+    const Portal *portal = &scene->portals[end / PORTAL_END_COUNT];
+    return portal->open && scene->portal_image != NULL && portal->areas[end % PORTAL_END_COUNT] == scene->area;
 }
 
 static void Game__DrawMap(const SceneGame *scene) {
@@ -811,10 +840,10 @@ static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
             Game__AddLight(scene, missiles[i].x, missiles[i].y, camera_x, camera_y, MISSILE_LIGHT, 0.5F);
         }
     }
-    for (int i = 0; i < PORTAL_END_COUNT; i++) {
+    for (int i = 0; i < PORTAL_ENDS; i++) {
         if (Game__IsPortalHere(scene, i)) {
-            Game__AddLight(scene, scene->portal_cells[i].x, scene->portal_cells[i].y, camera_x, camera_y, TORCH_LIGHT,
-                           0.7F);
+            const PathPoint cell = Game__GetPortalCell(scene, i);
+            Game__AddLight(scene, cell.x, cell.y, camera_x, camera_y, TORCH_LIGHT, 0.7F);
         }
     }
     Lights_End(scene->lights);
@@ -830,8 +859,8 @@ void Game_Render(void *scene_ref) {
         size_t       count  = items + Missiles_GetCount(scene->missiles);
         const size_t others =
             scene->companions == NULL ? 0 : (size_t)Companions_GetCount(scene->companions, scene->area);
-        if (count + others + PORTAL_END_COUNT + 1 > scene->object_capacity) {
-            scene->object_capacity = (count + others + PORTAL_END_COUNT + 1) * 2;
+        if (count + others + PORTAL_ENDS + 1 > scene->object_capacity) {
+            scene->object_capacity = (count + others + PORTAL_ENDS + 1) * 2;
             free(scene->objects);
             scene->objects = calloc(scene->object_capacity, sizeof(MapObject));
             FAIL_IF_NULL(scene->objects);
@@ -846,13 +875,13 @@ void Game_Render(void *scene_ref) {
             Companions_GetMapObjects(scene->companions, scene->area, scene->objects + count);
             count += others;
         }
-        for (int i = 0; i < PORTAL_END_COUNT; i++) {
+        for (int i = 0; i < PORTAL_ENDS; i++) {
             if (!Game__IsPortalHere(scene, i)) {
                 continue;
             }
-            const PathPoint cell = scene->portal_cells[i];
+            const PathPoint cell = Game__GetPortalCell(scene, i);
             scene->objects[count++] =
-                (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal, false, NULL};
+                (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal_image, false, NULL};
         }
         scene->objects[count++] =
             (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false, Game__DrawHeroShadow};
@@ -911,20 +940,21 @@ static void Game__WalkToMouse(SceneGame *scene) {
     scene->target = target;
 }
 
-static enum PortalEnd Game__FindPortalAt(const SceneGame *scene, int world_x, int world_y) {
-    for (int i = 0; i < PORTAL_END_COUNT; i++) {
+static int Game__FindPortalAt(const SceneGame *scene, int world_x, int world_y) {
+    for (int i = 0; i < PORTAL_ENDS; i++) {
         if (!Game__IsPortalHere(scene, i)) {
             continue;
         }
-        double x;
-        double y;
-        LevelMap_SubtileToWorld(scene->portal_cells[i].x + 0.5, scene->portal_cells[i].y + 0.5, &x, &y);
-        SDL_Rect        bounds  = Character_GetBounds(scene->portal);
+        double          x;
+        double          y;
+        const PathPoint cell = Game__GetPortalCell(scene, i);
+        LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
+        SDL_Rect        bounds  = Character_GetBounds(scene->portal_image);
         const SDL_Point point   = {world_x, world_y};
         bounds.x               += (int)floor(x);
         bounds.y               += (int)floor(y);
         if (SDL_PointInRect(&point, &bounds)) {
-            return (enum PortalEnd)i;
+            return i;
         }
     }
     return NO_PORTAL;
@@ -1540,54 +1570,76 @@ static void Game__UpdateWanted(SceneGame *scene) {
     }
 }
 
-// Connects the place of the hero with the town. An older portal disappears.
-static void Game__OpenPortal(SceneGame *scene) {
-    if (scene->portal == NULL) {
-        scene->portal = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
-        if (scene->portal == NULL) {
-            LOG_ERROR("The portal has no images");
-            GamePanels_ShowMessage(scene->panels, "The portal could not be opened");
-            return;
-        }
+static bool Game__LoadPortalImage(SceneGame *scene) {
+    if (scene->portal_image == NULL) {
+        scene->portal_image = Character_CreateObject(PORTAL_TOKEN, PORTAL_MODE, 0, PORTAL_SPEED, PALETTE_ACT_1);
     }
-    GameSound_Play(&scene->portal_sound);
-    const PathPoint hero                = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
-    const LevelMap *town                = scene->areas[AREA_ACT_1].map;
-    const PathPoint start               = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
-    scene->portal_cells[PORTAL_IN_TOWN] = Game__FindPortalPlace(town, start);
-    scene->portal_areas[PORTAL_IN_TOWN] = AREA_ACT_1;
-    scene->portal_areas[PORTAL_OUTSIDE] = scene->area;
-    scene->portal_cells[PORTAL_OUTSIDE] = Game__FindPortalPlace(scene->map, hero);
-    scene->portal_open                  = true;
-    scene->wanted_portal                = NO_PORTAL;
+    return scene->portal_image != NULL;
 }
 
-static void Game__GoToPortal(SceneGame *scene, enum PortalEnd end) {
+// Connects the place of the hero with the town. An older portal disappears.
+static void Game__OpenPortal(SceneGame *scene) {
+    if (!Game__LoadPortalImage(scene)) {
+        LOG_ERROR("The portal has no images");
+        GamePanels_ShowMessage(scene->panels, "The portal could not be opened");
+        return;
+    }
+    GameSound_Play(&scene->portal_sound);
+    Portal         *portal         = &scene->portals[scene->slot];
+    const PathPoint hero           = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
+    const LevelMap *town           = scene->areas[AREA_ACT_1].map;
+    PathPoint       start          = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
+    start.x                       += ((scene->slot + 1) / 2) * (scene->slot % 2 == 0 ? PORTAL_SPACE : -PORTAL_SPACE);
+    start                          = Game__FindFreeSubtile(town, start); // Not inside of the portal of somebody else
+    portal->cells[PORTAL_IN_TOWN]  = Game__FindPortalPlace(town, start);
+    portal->areas[PORTAL_IN_TOWN]  = AREA_ACT_1;
+    portal->areas[PORTAL_OUTSIDE]  = scene->area;
+    portal->cells[PORTAL_OUTSIDE]  = Game__FindPortalPlace(scene->map, hero);
+    portal->open                   = true;
+    scene->wanted_portal           = NO_PORTAL;
+    scene->portal_time             = PORTAL_INTERVAL; // The others learn about it at once
+}
+
+static void Game__GoToPortal(SceneGame *scene, int end) {
     const PathGrid grid  = LevelMap_GetCollision(scene->map);
     scene->wanted_portal = end;
-    scene->target        = scene->portal_cells[end];
+    scene->target        = Game__GetPortalCell(scene, end);
     Walker_GoTo(&scene->walker, &grid, scene->target);
 }
 
-// Goes through the portal as soon as the hero is close to it. The way back closes it.
+// Goes through the portal as soon as the hero is close to it. The way back of the one who made it closes it.
 static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     if (GamePanels_TakePortal(scene->panels)) {
         Game__OpenPortal(scene);
     }
-    if (scene->portal_open) {
-        Character_Update(scene->portal, delta);
+    if (scene->portal_image != NULL) {
+        Character_Update(scene->portal_image, delta);
     }
     if (scene->wanted_portal == NO_PORTAL || scene->busy) {
         return;
     }
-    const enum PortalEnd end  = scene->wanted_portal;
-    const PathPoint      cell = scene->portal_cells[end];
-    if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
-        const enum PortalEnd other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
-        GameSound_Play(&scene->travel_sound);
-        Game__EnterArea(scene, scene->portal_areas[other], scene->portal_cells[other]);
-        scene->portal_open   = end != PORTAL_IN_TOWN;
+    if (!Game__IsPortalHere(scene, scene->wanted_portal)) { // Somebody has closed it
         scene->wanted_portal = NO_PORTAL;
+        return;
+    }
+    const int       player = scene->wanted_portal / PORTAL_END_COUNT;
+    const int       end    = scene->wanted_portal % PORTAL_END_COUNT;
+    const PathPoint cell   = Game__GetPortalCell(scene, scene->wanted_portal);
+    if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
+        const int         other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
+        const enum AreaId area  = scene->portals[player].areas[other];
+        scene->wanted_portal    = NO_PORTAL;
+        if (!Game__LoadArea(scene, area)) {
+            GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
+            return;
+        }
+        GameSound_Play(&scene->travel_sound);
+        Game__EnterArea(scene, area,
+                        Game__FindFreeSubtile(scene->areas[area].map, scene->portals[player].cells[other]));
+        if (player == scene->slot && end == PORTAL_IN_TOWN) {
+            scene->portals[player].open = false;
+            scene->portal_time          = PORTAL_INTERVAL;
+        }
     } else if (scene->walker.path == NULL) {
         scene->wanted_portal = NO_PORTAL;
         scene->target        = (PathPoint){-1, -1};
@@ -2501,6 +2553,88 @@ static void Game__ReadShots(SceneGame *scene, Message *content) {
     }
 }
 
+// Tells the others who fights for the hero, and where the portal is
+static void Game__SendBelongings(SceneGame *scene, Session *session, uint64_t delta) {
+    AllyRecord allies[ALLY_RECORDS_MAX];
+    Message    content = Session_StartEvent();
+    const int  count   = Monsters_CollectAllies(scene->monsters, allies);
+    for (int i = 0; i < count; i++) {
+        AllyRecord_Write(&content, &allies[i]);
+    }
+    if (count > 0 || scene->had_allies) {
+        Session_SendEvent(session, SESSION_EVENT_ALLIES, scene->area, &content);
+    }
+    scene->had_allies   = count > 0;
+    scene->portal_time += delta;
+    if (scene->portal_time >= PORTAL_INTERVAL) {
+        const Portal *portal = &scene->portals[scene->slot];
+        scene->portal_time   = 0;
+        content              = Session_StartEvent();
+        Message_WriteU8(&content, portal->open);
+        Message_WriteU8(&content, portal->areas[PORTAL_OUTSIDE]);
+        for (int i = 0; i < PORTAL_END_COUNT; i++) {
+            Message_WriteU16(&content, (uint32_t)portal->cells[i].x);
+            Message_WriteU16(&content, (uint32_t)portal->cells[i].y);
+        }
+        Session_SendEvent(session, SESSION_EVENT_PORTAL, 0, &content);
+    }
+}
+
+static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
+    Portal        portal = {.open = Message_ReadU8(content) != 0};
+    const uint8_t area   = Message_ReadU8(content);
+    for (int i = 0; i < PORTAL_END_COUNT; i++) {
+        portal.cells[i].x = Message_ReadU16(content);
+        portal.cells[i].y = Message_ReadU16(content);
+    }
+    if (content->broken || area >= AREA_COUNT || player == scene->slot ||
+        (portal.open && !Game__LoadPortalImage(scene))) {
+        return;
+    }
+    portal.areas[PORTAL_IN_TOWN] = AREA_ACT_1;
+    portal.areas[PORTAL_OUTSIDE] = (enum AreaId)area;
+    if (portal.open && !scene->portals[player].open) {
+        GameSound_Play(&scene->portal_sound);
+    }
+    scene->portals[player] = portal;
+}
+
+static void Game__ReadAllies(SceneGame *scene, int player, Message *content) {
+    AllyRecord allies[ALLY_RECORDS_MAX];
+    int        count = 0;
+    while (count < ALLY_RECORDS_MAX && !Message_IsComplete(content)) {
+        allies[count++] = AllyRecord_Read(content);
+        if (content->broken) {
+            return;
+        }
+    }
+    Monsters_SetGuests(scene->monsters, player, allies, count, Companions_GetCharacter(scene->companions, player));
+}
+
+static void Game__SendWounds(const SceneGame *scene, Session *session) {
+    GuestWound wound;
+    while (Monsters_TakeWound(scene->monsters, &wound)) {
+        Message content = Session_StartEvent();
+        Message_WriteU8(&content, scene->area);
+        Message_WriteU16(&content, (uint32_t)wound.number);
+        Message_WriteU16(&content, (uint32_t)SDL_clamp(wound.damage, 0, UINT16_MAX));
+        Session_SendEvent(session, SESSION_EVENT_WOUND, wound.player, &content);
+    }
+}
+
+// The things of those who went away or are not there any more
+static void Game__ForgetPlayers(SceneGame *scene, const Session *session) {
+    for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+        const SessionPlayer *player = Session_GetPlayer(session, i);
+        if (!player->present || player->pose.area != scene->area) {
+            Monsters_DismissGuests(scene->monsters, i);
+        }
+        if (!player->present && i != scene->slot) {
+            scene->portals[i].open = false;
+        }
+    }
+}
+
 static void Game__ReadMissiles(SceneGame *scene, Message *content) {
     while (!Message_IsComplete(content)) {
         MissileLaunch launch = {.kind = Message_ReadU8(content)};
@@ -2575,6 +2709,20 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
                 scene->hurt += Message_ReadU16(&event.content);
             }
             break;
+        case SESSION_EVENT_WOUND:
+            if (Message_ReadU8(&event.content) == (uint32_t)scene->area) {
+                const int number = Message_ReadU16(&event.content);
+                Monsters_HurtAlly(scene->monsters, number, Message_ReadU16(&event.content));
+            }
+            break;
+        case SESSION_EVENT_ALLIES:
+            if (here) {
+                Game__ReadAllies(scene, event.from, &event.content);
+            }
+            break;
+        case SESSION_EVENT_PORTAL:
+            Game__ReadPortal(scene, event.from, &event.content);
+            break;
         case SESSION_EVENT_SHOTS:
             if (here) {
                 Game__ReadShots(scene, &event.content);
@@ -2598,6 +2746,9 @@ static void Game__LeaveArea(SceneGame *scene, Session *session, enum AreaId area
         Game__SendMonsters(scene, session, area);
     } else {
         Game__SendOrders(scene, session, area); // They are lost if nobody controls the area
+    }
+    if (area != scene->area) {
+        Monsters_DismissGuests(scene->areas[area].monsters, NOBODY);
     }
 }
 
@@ -2624,10 +2775,15 @@ static void Game__UpdateControl(SceneGame *scene, Session *session, uint64_t del
         Monsters_SetRemote(scene->monsters, true);
     }
     scene->changes_time += delta;
-    if (controls && scene->changes_time >= CHANGES_INTERVAL) {
+    if (scene->changes_time >= CHANGES_INTERVAL) {
+        if (controls) {
+            Game__SendMonsters(scene, session, scene->area);
+        }
+        Game__SendBelongings(scene, session, scene->changes_time);
         scene->changes_time = 0;
-        Game__SendMonsters(scene, session, scene->area);
     }
+    Game__SendWounds(scene, session);
+    Game__ForgetPlayers(scene, session);
     if (owner != SESSION_NOBODY) { // Otherwise they wait until somebody can take them
         Game__SendDeeds(scene, session);
     }
@@ -2722,6 +2878,10 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
         Companions_Destroy(&scene->companions);
         for (int i = 0; i < AREA_COUNT; i++) {
             Game__TakeControl(scene, (enum AreaId)i);
+        }
+        Monsters_DismissGuests(scene->monsters, NOBODY);
+        for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+            scene->portals[i].open = scene->portals[i].open && i == scene->slot;
         }
         GamePanels_ShowMessage(scene->panels, "The connection is gone. You go on alone");
     }
@@ -2905,7 +3065,7 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->foe_label);
     Label_Destroy(&scene->name_label);
     Character_Destroy(&scene->hero);
-    Character_Destroy(&scene->portal);
+    Character_Destroy(&scene->portal_image);
     for (int i = 0; i < AREA_COUNT; i++) {
         Population_Destroy(&scene->areas[i].population);
         Monsters_Destroy(&scene->areas[i].monsters);

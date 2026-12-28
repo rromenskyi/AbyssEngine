@@ -17,6 +17,8 @@
 #define MAX_KINDS       12
 #define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
 #define MAX_ORDERS      512
+#define MAX_GUESTS      64
+#define MAX_WOUNDS      32
 #define CATCH_UP_TIME   150.0 // Milliseconds until monsters of others are where they were last seen
 #define JUMP_DISTANCE   10    // Those further away did not walk there
 #define RECORD_UNIT     256.0
@@ -191,7 +193,12 @@ typedef struct Monster {
     double             seen_x; // Where it is according to the player who controls it
     double             seen_y;
     MonsterRecord      sent;
-    bool               fresh; // Nothing was sent yet
+    bool               fresh;   // Nothing was sent yet
+    int                number;  // Of an ally
+    int                variant; // Of its images
+    int                player;  // Whose guest it is
+    bool               guest;
+    bool               known; // Is in the last list of its player
 } Monster;
 
 struct Monsters {
@@ -224,7 +231,12 @@ struct Monsters {
     bool            remote; // Somebody else controls them
     MonsterOrder    orders[MAX_ORDERS];
     int             order_count;
-    int             next_change; // Where to go on looking for changes
+    int             next_change;        // Where to go on looking for changes
+    Monster         guests[MAX_GUESTS]; // Allies of others
+    int             guest_count;
+    int             strange_row; // A guest without images
+    GuestWound      wounds[MAX_WOUNDS];
+    int             wound_count;
 };
 
 static DataTable *Monsters__LoadTable(const char *path) {
@@ -468,6 +480,7 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     result->palette_name = palette_name;
     result->random       = seed;
     result->called_kind  = NOBODY;
+    result->strange_row  = NOBODY;
     result->monsters     = calloc((size_t)MAX_MONSTERS, sizeof(Monster));
     FAIL_IF_NULL(result->monsters);
 
@@ -640,6 +653,7 @@ void Monsters_Destroy(Monsters **monsters) {
         return;
     }
     Monsters_DismissAllies(*monsters);
+    Monsters_DismissGuests(*monsters, NOBODY);
     for (size_t i = 0; i < (*monsters)->count; i++) {
         Walker_Stop(&(*monsters)->monsters[i].walker);
         Character_Destroy(&(*monsters)->monsters[i].character);
@@ -1316,19 +1330,23 @@ static bool Monsters__AddAlly(Monsters *monsters, const Summon *summon, double x
     if (kind == NULL) {
         return false;
     }
-    Monster *ally = &monsters->allies[monsters->ally_count++];
-    *ally         = (Monster){.kind      = kind,
-                              .own_kind  = kind,
-                              .skill     = summon->skill,
-                              .blows     = summon->blows,
-                              .shield    = summon->resistance,
-                              .life      = kind->max_life,
-                              .max_life  = kind->max_life,
-                              .life_time = (uint32_t)summon->milliseconds,
-                              .shot      = summon->shot,
-                              .raising   = NOBODY,
-                              .target    = NOBODY,
-                              .character = Character_Clone(kind->images[Monsters__Random(monsters, 0, MAX_VARIANTS - 1)])};
+    static int last_number = 0;
+    const int  variant     = Monsters__Random(monsters, 0, MAX_VARIANTS - 1);
+    Monster   *ally        = &monsters->allies[monsters->ally_count++];
+    *ally                  = (Monster){.kind      = kind,
+                                       .own_kind  = kind,
+                                       .skill     = summon->skill,
+                                       .blows     = summon->blows,
+                                       .shield    = summon->resistance,
+                                       .life      = kind->max_life,
+                                       .max_life  = kind->max_life,
+                                       .life_time = (uint32_t)summon->milliseconds,
+                                       .shot      = summon->shot,
+                                       .raising   = NOBODY,
+                                       .target    = NOBODY,
+                                       .number    = ++last_number,
+                                       .variant   = variant,
+                                       .character = Character_Clone(kind->images[variant])};
     if (summon->shot == SUMMON_SHOT_MAGE) {
         ally->shot = (SummonShot)Monsters__Random(monsters, SUMMON_SHOT_FIRE, SUMMON_SHOT_POISON);
     }
@@ -1661,6 +1679,14 @@ static void Monsters__UpdateAllies(Monsters *monsters, const PathGrid *grid, uin
 // Returns the closest one that is closer than the given distance, or NULL
 static Monster *Monsters__FindAlly(Monsters *monsters, const Monster *monster, double distance) {
     Monster *result = NULL;
+    for (int i = 0; i < monsters->guest_count; i++) {
+        Monster     *guest = &monsters->guests[i];
+        const double away  = Monsters__GetDistance(guest, monster->walker.x, monster->walker.y);
+        if (guest->state != MONSTER_STATE_DYING && !guest->own_kind->summon.ignored && away < distance) {
+            result   = guest;
+            distance = away;
+        }
+    }
     for (int i = 0; i < monsters->ally_count; i++) {
         Monster     *ally = &monsters->allies[i];
         const double away = Monsters__GetDistance(ally, monster->walker.x, monster->walker.y);
@@ -1704,6 +1730,198 @@ static void Monsters__HurtMonster(Monsters *monsters, Monster *monster, int dama
     Monsters__KillLater(monsters, monster);
 }
 
+int Monsters_CollectAllies(const Monsters *monsters, AllyRecord result[ALLY_RECORDS_MAX]) {
+    int count = 0;
+    for (int i = 0; i < monsters->ally_count && count < ALLY_RECORDS_MAX; i++) {
+        const Monster        *ally   = &monsters->allies[i];
+        const Summon         *summon = &ally->own_kind->summon;
+        const CharacterMotion motion = Character_GetMotion(ally->character);
+        result[count++] =
+            (AllyRecord){.number  = (uint16_t)ally->number,
+                         .row     = (uint16_t)SDL_max(ally->own_kind->id, 0),
+                         .variant = (uint8_t)ally->variant,
+                         .x       = ally->walker.x,
+                         .y       = ally->walker.y,
+                         .mode    = (uint8_t)motion.mode,
+                         .once    = motion.once,
+                         .plays   = motion.plays,
+                         .facing  = motion.facing,
+                         .life    = (uint8_t)SDL_clamp(ally->life * 100 / SDL_max(ally->max_life, 1), 0, 100),
+                         .shadow  = summon->shadow,
+                         .ignored = summon->ignored,
+                         .dying   = ally->state == MONSTER_STATE_DYING,
+                         .dressed = summon->dressed,
+                         .look    = summon->look,
+                         .level   = (uint8_t)SDL_clamp(ally->own_kind->fighter.level, 1, UINT8_MAX),
+                         .defense = (uint32_t)SDL_max(ally->own_kind->fighter.defense, 0)};
+    }
+    return count;
+}
+
+static void Monsters__RemoveGuest(Monsters *monsters, int index) {
+    Monster *guest = &monsters->guests[index];
+    Character_Destroy(&guest->character);
+    for (int i = 0; i < MAX_VARIANTS; i++) {
+        Character_Destroy(&guest->own_kind->images[i]);
+    }
+    free(guest->own_kind);
+    monsters->guest_count--;
+    memmove(guest, guest + 1, (size_t)(monsters->guest_count - index) * sizeof(Monster));
+}
+
+void Monsters_DismissGuests(Monsters *monsters, int player) {
+    for (int i = monsters->guest_count - 1; i >= 0; i--) {
+        if (player == NOBODY || monsters->guests[i].player == player) {
+            Monsters__RemoveGuest(monsters, i);
+        }
+    }
+}
+
+// The images are loaded once for all that look alike
+static MonsterKind *Monsters__CreateGuestKind(const Monsters *monsters, const AllyRecord *record,
+                                              const Character *hero) {
+    MonsterKind *result = calloc(1, sizeof(MonsterKind));
+    FAIL_IF_NULL(result);
+    DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
+    for (int i = 0; i < monsters->guest_count && !record->shadow && result->images[0] == NULL; i++) {
+        const MonsterKind *other = monsters->guests[i].own_kind;
+        if (other->id == record->row && !other->summon.shadow && other->summon.dressed == record->dressed &&
+            (!record->dressed || memcmp(&other->summon.look, &record->look, sizeof(HeroLook)) == 0)) {
+            for (int k = 0; k < MAX_VARIANTS; k++) {
+                result->images[k] = Character_Clone(other->images[k]);
+            }
+        }
+    }
+    for (int i = 0; i < MAX_VARIANTS && record->shadow && hero != NULL; i++) {
+        result->images[i] = Character_Clone(hero);
+        Character_SetMode(result->images[i], CHARACTER_MODE_NEUTRAL);
+    }
+    if (record->dressed && result->images[0] == NULL && record->row < DataTable_GetRowCount(table)) {
+        Monsters__Dress(monsters, result, table, record->row, &record->look);
+    }
+    if (record->row >= DataTable_GetRowCount(table) ||
+        !Monsters__ReadKind(result, table, record->row, monsters->palette_name)) {
+        for (int i = 0; i < MAX_VARIANTS; i++) {
+            Character_Destroy(&result->images[i]);
+        }
+        free(result);
+        result = NULL;
+    } else {
+        result->summon.shadow  = record->shadow;
+        result->summon.ignored = record->ignored;
+        result->summon.dressed = record->dressed;
+        result->summon.look    = record->look;
+    }
+    DataTable_Destroy(&table);
+    return result;
+}
+
+static Monster *Monsters__FindGuest(Monsters *monsters, int player, int number) {
+    for (int i = 0; i < monsters->guest_count; i++) {
+        if (monsters->guests[i].player == player && monsters->guests[i].number == number) {
+            return &monsters->guests[i];
+        }
+    }
+    return NULL;
+}
+
+static Monster *Monsters__AddGuest(Monsters *monsters, int player, const AllyRecord *record, const Character *hero) {
+    if (monsters->guest_count >= MAX_GUESTS || record->row == monsters->strange_row ||
+        (record->shadow && hero == NULL)) {
+        return NULL;
+    }
+    MonsterKind *kind = Monsters__CreateGuestKind(monsters, record, hero);
+    if (kind == NULL) {
+        monsters->strange_row = record->row; // Do not try it again and again
+        return NULL;
+    }
+    Monster *result  = &monsters->guests[monsters->guest_count++];
+    *result          = (Monster){.kind      = kind,
+                                 .own_kind  = kind,
+                                 .player    = player,
+                                 .number    = record->number,
+                                 .guest     = true,
+                                 .raising   = NOBODY,
+                                 .target    = NOBODY,
+                                 .max_life  = 100,
+                                 .character = Character_Clone(kind->images[record->variant % MAX_VARIANTS])};
+    result->walker.x = record->x;
+    result->walker.y = record->y;
+    if (record->shadow) {
+        Character_SetColor(result->character, 0x50, 0x50, 0x70);
+    }
+    return result;
+}
+
+void Monsters_SetGuests(Monsters *monsters, int player, const AllyRecord *records, int count, const Character *hero) {
+    const PathGrid grid = LevelMap_GetCollision(monsters->map);
+    for (int i = 0; i < monsters->guest_count; i++) {
+        monsters->guests[i].known = monsters->guests[i].player != player;
+    }
+    for (int i = 0; i < count; i++) {
+        AllyRecord record = records[i];
+        record.x          = SDL_min(record.x, grid.width - 1);
+        record.y          = SDL_min(record.y, grid.height - 1);
+        Monster   *guest  = Monsters__FindGuest(monsters, player, record.number);
+        const bool changed =
+            guest != NULL && (guest->own_kind->id != record.row ||
+                              memcmp(&guest->own_kind->summon.look, &record.look, sizeof(HeroLook)) != 0);
+        if (changed) { // Wears something else now
+            Monsters__RemoveGuest(monsters, (int)(guest - monsters->guests));
+            guest = NULL;
+        }
+        guest = guest == NULL ? Monsters__AddGuest(monsters, player, &record, hero) : guest;
+        if (guest == NULL || record.mode >= CHARACTER_MODE_COUNT) {
+            continue;
+        }
+        const CharacterMotion motion     = {(CharacterMode)record.mode, record.once, record.plays, record.facing};
+        guest->known                     = true;
+        guest->seen_x                    = record.x;
+        guest->seen_y                    = record.y;
+        guest->life                      = SDL_max(record.life, 1);
+        guest->state                     = record.dying ? MONSTER_STATE_DYING : MONSTER_STATE_IDLE;
+        guest->own_kind->fighter.level   = SDL_max(record.level, 1);
+        guest->own_kind->fighter.defense = (int)record.defense;
+        if (Monsters__GetDistance(guest, record.x, record.y) > JUMP_DISTANCE) {
+            guest->walker.x = record.x;
+            guest->walker.y = record.y;
+        }
+        Character_SetMotion(guest->character, &motion);
+    }
+    for (int i = monsters->guest_count - 1; i >= 0; i--) {
+        if (!monsters->guests[i].known) {
+            Monsters__RemoveGuest(monsters, i);
+        }
+    }
+}
+
+static void Monsters__UpdateGuests(Monsters *monsters, uint64_t delta) {
+    const double part = SDL_min((double)delta / CATCH_UP_TIME, 1);
+    for (int i = 0; i < monsters->guest_count; i++) {
+        Monster *guest   = &monsters->guests[i];
+        guest->walker.x += (guest->seen_x - guest->walker.x) * part;
+        guest->walker.y += (guest->seen_y - guest->walker.y) * part;
+        Character_Update(guest->character, delta);
+    }
+}
+
+bool Monsters_TakeWound(Monsters *monsters, GuestWound *wound) {
+    if (monsters->wound_count == 0) {
+        return false;
+    }
+    *wound = monsters->wounds[--monsters->wound_count];
+    return true;
+}
+
+void Monsters_HurtAlly(Monsters *monsters, int number, int damage) {
+    for (int i = 0; i < monsters->ally_count; i++) {
+        if ((uint16_t)monsters->allies[i].number == number) {
+            Monsters__HurtAlly(monsters, &monsters->allies[i], damage);
+            return;
+        }
+    }
+}
+
 // Those who can be attacked come first, then the closest ones
 static MonsterTarget *Monsters__ChooseTarget(const Monster *monster, MonsterTarget *targets, int count) {
     MonsterTarget *result = &targets[0];
@@ -1734,6 +1952,7 @@ void Monsters_Update(Monsters *monsters, uint64_t delta, MonsterTarget *targets,
     monsters->ally_shot_count = 0;
     monsters->pierced_count   = 0;
     monsters->attraction      = false;
+    Monsters__UpdateGuests(monsters, delta);
     if (monsters->remote) {
         Monsters__Follow(monsters, delta);
         Monsters__UpdateAllies(monsters, &grid, delta);
@@ -1767,7 +1986,11 @@ void Monsters_Update(Monsters *monsters, uint64_t delta, MonsterTarget *targets,
         } else {
             const int damage = Monsters__UpdateOne(monsters, monster, &grid, delta, &ally->kind->fighter,
                                                    ally->walker.x, ally->walker.y);
-            Monsters__HurtAlly(monsters, ally, damage);
+            if (!ally->guest) {
+                Monsters__HurtAlly(monsters, ally, damage);
+            } else if (damage > 0 && monsters->wound_count < MAX_WOUNDS) {
+                monsters->wounds[monsters->wound_count++] = (GuestWound){ally->player, ally->number, damage};
+            }
         }
     }
     Monsters__UpdateAllies(monsters, &grid, delta);
@@ -2257,7 +2480,9 @@ static void Monsters__DrawNothing(void *context, int screen_x, int screen_y) {
 
 size_t Monsters_GetCount(const Monsters *monsters) { return monsters->count; }
 
-size_t Monsters_GetObjectCount(const Monsters *monsters) { return monsters->count + (size_t)monsters->ally_count; }
+size_t Monsters_GetObjectCount(const Monsters *monsters) {
+    return monsters->count + (size_t)monsters->ally_count + (size_t)monsters->guest_count;
+}
 
 void Monsters_GetMapObjects(Monsters *monsters, MapObject *result) {
     for (size_t i = 0; i < monsters->count; i++) {
@@ -2280,11 +2505,19 @@ void Monsters_GetMapObjects(Monsters *monsters, MapObject *result) {
         result[monsters->count + i] =
             (MapObject){ally->walker.x, ally->walker.y, Monsters__Draw, ally->character, false, Monsters__DrawShadow};
     }
+    for (int i = 0; i < monsters->guest_count; i++) {
+        const Monster *guest                               = &monsters->guests[i];
+        result[monsters->count + monsters->ally_count + i] = (MapObject){
+            guest->walker.x, guest->walker.y, Monsters__Draw, guest->character, false, Monsters__DrawShadow};
+    }
 }
 
 int Monsters_GetLight(const Monsters *monsters, int index, double *x, double *y) {
     const int      count   = (int)monsters->count;
-    const Monster *monster = index < count ? &monsters->monsters[index] : &monsters->allies[index - count];
+    const int      allies  = count + monsters->ally_count;
+    const Monster *monster = index < count    ? &monsters->monsters[index]
+                             : index < allies ? &monsters->allies[index - count]
+                                              : &monsters->guests[index - allies];
     *x                     = monster->walker.x;
     *y                     = monster->walker.y;
     return monster->state < MONSTER_STATE_DYING ? monster->kind->light : 0;

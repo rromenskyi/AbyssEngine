@@ -1,6 +1,7 @@
 #ifndef ABYSS_MONSTER_RECORD_H
 #define ABYSS_MONSTER_RECORD_H
 
+#include "HeroLook.h"
 #include "Message.h"
 
 #define MONSTER_RECORD_MAX_INDEX 2048
@@ -32,6 +33,32 @@ typedef struct MonsterRecord {
 void          MonsterRecord_Write(Message *message, const MonsterRecord *record);
 MonsterRecord MonsterRecord_Read(Message *message);
 bool          MonsterRecord_IsSame(const MonsterRecord *a, const MonsterRecord *b);
+
+#define ALLY_RECORDS_MAX 24
+
+// Somebody who fights for a hero, as the other players see it
+typedef struct AllyRecord {
+    uint16_t number; // Of its own as long as it is there
+    uint16_t row;    // In the table of monsters
+    uint8_t  variant;
+    double   x; // In subtiles
+    double   y;
+    uint8_t  mode; // Of the animation, see SessionPose
+    bool     once;
+    uint8_t  plays;
+    uint16_t facing;
+    uint8_t  life;    // In percent
+    bool     shadow;  // Looks like its hero
+    bool     ignored; // Monsters do not attack it
+    bool     dying;
+    bool     dressed; // Wears what the look says
+    HeroLook look;
+    uint8_t  level;
+    uint32_t defense;
+} AllyRecord;
+
+void       AllyRecord_Write(Message *message, const AllyRecord *record);
+AllyRecord AllyRecord_Read(Message *message);
 
 typedef enum MonsterOrderType {
     MONSTER_ORDER_BLOW,

@@ -356,12 +356,27 @@ static void test_format(void) {
     const MonsterRecord read = MonsterRecord_Read(&content);
     assert(MonsterRecord_IsSame(&record, &read) && MonsterOrder_Read(&content).convert_time == 130000);
     assert(Message_IsComplete(&content));
+    AllyRecord ally = {.number  = 1,
+                       .row     = 300,
+                       .variant = 2,
+                       .x       = 5,
+                       .y       = 6,
+                       .mode    = 1,
+                       .life    = 90,
+                       .dressed = true,
+                       .level   = 9,
+                       .defense = 70000};
+    snprintf(ally.look.parts[BODY_PART_HEAD], sizeof(ally.look.parts[0]), "med");
+    AllyRecord_Write(&content, &ally);
+    const AllyRecord friend = AllyRecord_Read(&content);
+    assert(Message_IsComplete(&content) && friend.row == 300 && friend.defense == 70000 && friend.dressed);
+    assert(strcmp(friend.look.parts[BODY_PART_HEAD], "med") == 0);
     for (size_t k = 0; k < content.size; k++) {
         sum = (sum ^ content.data[k]) * 16777619U;
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 2 && sum == 0x8740A9D8U);
+    assert(SESSION_VERSION == 2 && sum == 0x268551A2U);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }

@@ -156,6 +156,21 @@ int    Monsters_CountAllies(const Monsters *monsters, int skill); // Called by t
 double Monsters_GetAllyLife(const Monsters *monsters, int skill); // Of the first one, between 0 and 1. Zero if none
 bool   Monsters_GetAllyPosition(const Monsters *monsters, int index, double *x, double *y); // False if it is dying
 
+// Those who fight for other players. They are only images here, but monsters may attack them.
+int  Monsters_CollectAllies(const Monsters *monsters, AllyRecord result[ALLY_RECORDS_MAX]); // The own ones
+void Monsters_SetGuests(Monsters *monsters, int player, const AllyRecord *records, int count, const Character *hero);
+void Monsters_DismissGuests(Monsters *monsters, int player);
+
+// What monsters did to a guest, its player has to know
+typedef struct GuestWound {
+    int player;
+    int number;
+    int damage;
+} GuestWound;
+
+bool Monsters_TakeWound(Monsters *monsters, GuestWound *wound); // Returns false if there are no more
+void Monsters_HurtAlly(Monsters *monsters, int number, int damage);
+
 // Shots that are aimed at the hero may meet an ally. Returns false if there is none.
 bool Monsters_HurtAllyAt(Monsters *monsters, double x, double y, double radius, int damage);
 

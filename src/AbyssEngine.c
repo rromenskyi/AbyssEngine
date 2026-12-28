@@ -193,9 +193,9 @@ int main(int argc, char **argv) {
 
     AudioManager_DestroySingleton(); // Destroy this first as it reaches into things via threads
     VideoManager_DestroySingleton();
+    Scene_DestroyManager(); // Before what the scenes use
     InputManager_DestroySingleton();
     Label_FinalizeCaches();
-    Scene_DestroyManager();
     Cursor_Destroy();
     Palette_Finalize();
     AbyssConfiguration_DestroySingleton();

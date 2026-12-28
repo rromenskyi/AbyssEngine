@@ -311,12 +311,20 @@ static bool Session__Remember(Session *session, int area, const uint8_t *data, s
 // The host passes events on to those they are for. Returns false if the sender may not do this.
 static bool Session__Route(Session *session, SessionEventType type, int from, int target, const uint8_t *data,
                            size_t size) {
-    if (type == SESSION_EVENT_HURT) {
+    if (type == SESSION_EVENT_HURT || type == SESSION_EVENT_WOUND) {
         if (target < 0 || target >= SESSION_MAX_PLAYERS) {
             return false;
         }
         if (session->players[target].present) {
             Session__GiveEvent(session, target, type, from, target, data, size);
+        }
+        return true;
+    }
+    if (type == SESSION_EVENT_PORTAL) {
+        for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {
+            if (i != from && session->players[i].present) {
+                Session__GiveEvent(session, i, type, from, 0, data, size);
+            }
         }
         return true;
     }
@@ -337,7 +345,7 @@ static bool Session__Route(Session *session, SessionEventType type, int from, in
         if (type == SESSION_EVENT_MONSTERS && !Session__Remember(session, target, data, size)) {
             return false;
         }
-    } else if (type != SESSION_EVENT_MISSILES) {
+    } else if (type != SESSION_EVENT_MISSILES && type != SESSION_EVENT_ALLIES) {
         return false;
     }
     for (int i = 0; i < SESSION_MAX_PLAYERS; i++) {

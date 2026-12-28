@@ -99,6 +99,9 @@ typedef enum SessionEventType {
     SESSION_EVENT_HURT,     // To a player: damage
     SESSION_EVENT_SHOTS,    // To the area: what monsters shoot
     SESSION_EVENT_MISSILES, // To the area: what heroes shoot, only for show
+    SESSION_EVENT_ALLIES,   // To the area: all who fight for the sender
+    SESSION_EVENT_WOUND,    // To a player: what a monster did to one of those
+    SESSION_EVENT_PORTAL,   // To everybody: the town portal of the sender
     SESSION_EVENT_COUNT
 } SessionEventType;
 
@@ -106,7 +109,7 @@ typedef enum SessionEventType {
 typedef struct SessionEvent {
     SessionEventType type;
     int              from;
-    int              target;  // The area, or the own number
+    int              target;  // The area, or the own number. Zero for everybody
     Message          content; // Ready to be read
 } SessionEvent;
 

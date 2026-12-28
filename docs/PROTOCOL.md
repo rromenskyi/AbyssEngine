@@ -17,7 +17,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | Version | Change |
 |---------|--------|
 | 1       | Players see each other: heroes, places, animations, life. Monsters, loot and quests are not shared yet |
-| 2       | Shared monsters: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
+| 2       | Shared monsters, allies and portals: ENTER, OWNER and EVENT, defense in *hero*, safe in *pose* |
 
 ## Roles
 
@@ -44,8 +44,15 @@ All others there show what the owner tells, and send the owner what their hero a
 - Whoever takes over begins the attacks of the monsters again, and carries out own blows that were not sent yet.
 - Whoever leaves the game sends the last changes first, and closes the connection when the host has read them.
 - Two players can use the same corpse if they do it at the same moment.
-- Allies like skeletons and hirelings are not sent yet. Others do not see them, and monsters controlled by another
-  player ignore them.
+- Allies like skeletons and hirelings are controlled by their player, who sends the list of them 10 times per second.
+  Whoever is not in the list is gone. Monsters attack the allies of all players, and their player gets the damage as a
+  WOUND.
+
+## Portals
+
+Each player can have one town portal, and everybody can use all of them. Whoever makes one tells everybody at once and
+then every 2 seconds, so that those who come later learn about it. It closes when the player who made it comes back
+through it, makes another one, or leaves the game.
 
 ## Numbers and texts
 
@@ -98,6 +105,14 @@ until the end of the message.
 | 3    | HURT     | a player             | u8 area where it happened, u16 damage. Ignored in another area |
 | 4    | SHOTS    | everybody in the area | list of position x, y, u16 direction, u16 damage, u16 number in the table of missiles (0 is the fire of shamans), only from the owner |
 | 5    | MISSILES | everybody in the area | list of u8 kind (`MissileKind`), position x, y, u16 direction, position range, u32 milliseconds. They only look like missiles |
+| 6    | ALLIES   | everybody in the area | list of *allies*, all that the sender has there               |
+| 7    | WOUND    | a player             | u8 area, u16 number of the ally, u16 damage                    |
+| 8    | PORTAL   | everybody            | u8 1 if it is open, u8 area outside, then the ends in the town and outside: u16 x, u16 y in subtiles |
+
+**ally**: u16 number of its own, u16 row in the table of monsters, u8 variant of the images, position x, position y, u8
+animation, u8 flags (1 played once, 2 looks like its hero, 4 monsters ignore it, 8 dying, 16 wears something), u8
+counter of animations that were played once, u16 direction, u8 life in percent, u8 level, u32 defense. With flag 16 the
+16 texts of its look follow, as in *hero*.
 
 **record**: u16 number of the monster, position x, position y, u8 state (`MonsterState` in `src/drawing/Monsters.c`), u8
 animation, u8 flags (1 played once, 2 the corpse is gone, 4 it was raised, 8 it came out of a grave, 16 slow), u8 counter of animations that were played once, u16 direction, u16 life (65535 is all), u8 curse, u16 its

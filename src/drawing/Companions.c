@@ -195,3 +195,7 @@ void Companions_DrawNames(Companions *companions, int area, int camera_x, int ca
     }
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
 }
+
+const Character *Companions_GetCharacter(const Companions *companions, int player) {
+    return companions->companions[player].character;
+}
