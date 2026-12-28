@@ -1,5 +1,5 @@
 # Builds and tests everything on three systems. Each push to main also becomes a release that running games find and
-# install, see src/common/Updater.c. The programs are not signed by anybody.
+# install, see src/common/Updater.c. So does starting this by hand for main. The programs are not signed by anybody.
 name: Continuous Integration
 
 on:
@@ -164,7 +164,7 @@ jobs:
     release:
         name: Release
         needs: build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
         permissions:
             contents: write
