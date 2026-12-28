@@ -178,6 +178,8 @@ if (APPLE)
         endif ()
         set_target_properties(AbyssEngine PROPERTIES
                 MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/extra/ios/Info.plist.in"
+                # Xcode replaces the family in the plist by its own setting, which is the iPhone
+                XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
                 MACOSX_BUNDLE_GUI_IDENTIFIER "com.abyssengine.ipad"
         )
         file(GLOB ABYSS_IOS_ICONS "${CMAKE_SOURCE_DIR}/extra/ios/*.png")
