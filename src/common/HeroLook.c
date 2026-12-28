@@ -25,16 +25,44 @@ static void HeroLook__Wear(HeroLook *look, const ItemKind *kind) {
     }
 }
 
-HeroLook HeroLook_Create(const Inventory *inventory) {
+static HeroLook HeroLook__CreateNaked(void) {
     HeroLook result;
     memset(&result, 0, sizeof(result));
     snprintf(result.weapon_class, sizeof(result.weapon_class), "hth"); // Bare hands
     for (int i = 0; i < BODY_PART_COUNT; i++) {
         HeroLook__SetPart(&result, i, "lit");
     }
+    return result;
+}
+
+HeroLook HeroLook_Create(const Inventory *inventory) {
+    HeroLook result = HeroLook__CreateNaked();
     for (int i = 0; i < inventory->count; i++) {
         if (inventory->items[i].saved.place == ITEM_PLACE_EQUIPMENT) {
             HeroLook__Wear(&result, inventory->items[i].kind);
+        }
+    }
+    return result;
+}
+
+HeroLook HeroLook_CreateHireling(const InventoryItem *const *items, int count) {
+    HeroLook result = HeroLook__CreateNaked();
+    HeroLook__SetPart(&result, BODY_PART_LEFT_HAND, "sbw");
+    for (int i = 0; i < count; i++) {
+        const ItemKind *kind = items[i]->kind;
+        if (kind->weapon) {
+            // The images of short bows are called "sb?", all others are long
+            const bool is_short = strncmp(kind->look, "sb", 2) == 0;
+            HeroLook__SetPart(&result, BODY_PART_LEFT_HAND, is_short ? "sbw" : "lbw");
+        } else if (kind->component == BODY_PART_HEAD) {
+            HeroLook__SetPart(&result, BODY_PART_HEAD, "med"); // All helmets look the same
+        } else {
+            HeroLook__Wear(&result, kind);
+        }
+    }
+    for (int i = 0; i < BODY_PART_COUNT; i++) {
+        if (strcmp(result.parts[i], "hvy") == 0) {
+            HeroLook__SetPart(&result, i, "med");
         }
     }
     return result;

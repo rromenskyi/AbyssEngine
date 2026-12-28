@@ -73,8 +73,8 @@ Working:
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
 Not implemented: the Tamoe Highland leads no further, there is
-no tower, and only three quests exist. Hirelings never use Inner Sight, look the same whatever they wear, get
-nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
+no tower, and only three quests exist. Hirelings never use Inner Sight, show heavy
+armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
 everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life
 she has. The special chests of the Mausoleum are missing. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is

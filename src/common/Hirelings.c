@@ -178,6 +178,8 @@ Summon Hirelings_GetSummon(const DataTable *table, const HeroHireling *hireling,
     result.special_hit.min[element] += ELEMENT_DAMAGE + (hireling->level / 2);
     result.special_hit.max[element] += ELEMENT_DAMAGE + ELEMENT_SPREAD + (hireling->level / 2);
     result.special_hit.chill        += cold ? CHILL_TIME : 0;
+    result.dressed                   = true;
+    result.look                      = HeroLook_CreateHireling(items, count);
     result.regeneration              = (double)result.life / HEALING_TIME;
     return result;
 }

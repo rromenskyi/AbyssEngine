@@ -26,4 +26,7 @@ typedef struct HeroLook {
 
 HeroLook HeroLook_Create(const Inventory *inventory);
 
+// There are only two images of each body part of a hireling, and two bows
+HeroLook HeroLook_CreateHireling(const InventoryItem *const *items, int count);
+
 #endif // ABYSS_HERO_LOOK_H

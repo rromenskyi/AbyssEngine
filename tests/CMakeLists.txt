@@ -43,7 +43,7 @@ add_executable(hero_look_test ./HeroLookTest.c ../src/common/HeroLook.c)
 
 add_test(NAME hero_look_test COMMAND $<TARGET_FILE:hero_look_test>)
 
-add_executable(hirelings_test ./HirelingsTest.c ../src/common/Hirelings.c ../src/common/Combat.c
+add_executable(hirelings_test ./HirelingsTest.c ../src/common/Hirelings.c ../src/common/HeroLook.c ../src/common/Combat.c
         ../src/common/ItemProperties.c ../src/types/DataTable.c)
 
 add_test(NAME hirelings_test COMMAND $<TARGET_FILE:hirelings_test>)

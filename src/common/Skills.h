@@ -3,6 +3,7 @@
 
 #include "../types/DataTable.h"
 #include "Combat.h"
+#include "HeroLook.h"
 #include "Inventory.h"
 
 #define NO_SKILL              (-1) // The normal attack
@@ -423,6 +424,8 @@ typedef struct Summon {
     int         special_chance; // In percent
     Hit         special_hit;
     double      regeneration; // Of its life, in points per second
+    bool        dressed;      // Wears what the look says instead of anything
+    HeroLook    look;
 } Summon;
 
 Summon Skills_GetSummon(const Skills *skills, int index, int hero_level); // For skills of that kind

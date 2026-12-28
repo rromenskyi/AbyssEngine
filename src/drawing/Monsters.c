@@ -1096,6 +1096,19 @@ static void Monsters__RemoveAlly(Monsters *monsters, int index) {
     memmove(ally, ally + 1, (size_t)(monsters->ally_count - index) * sizeof(Monster));
 }
 
+// Puts other things on somebody whose look is known. Without images of them everything stays as it was.
+static void Monsters__Dress(const Monsters *monsters, MonsterKind *kind, const DataTable *table, int row,
+                            const HeroLook *look) {
+    HeroLook own = *look;
+    snprintf(own.weapon_class, sizeof(own.weapon_class), "%s", DataTable_GetString(table, row, "BaseW"));
+    Character *image = Character_CreateMonster(DataTable_GetString(table, row, "Code"), &own, monsters->palette_name);
+    for (int i = 0; image != NULL && i < MAX_VARIANTS; i++) {
+        Character_Destroy(&kind->images[i]);
+        kind->images[i] = Character_Clone(image);
+    }
+    Character_Destroy(&image);
+}
+
 // Adds what the skill gives to what the table says
 static void Monsters__Strengthen(MonsterKind *kind, const Summon *summon) {
     Fighter  *fighter        = &kind->fighter;
@@ -1129,6 +1142,13 @@ void Monsters_ImproveAlly(Monsters *monsters, const Summon *summon) {
             continue;
         }
         DataTable *table = Monsters__LoadTable(TABLE_MONSTERS);
+        if (summon->dressed && memcmp(&summon->look, &ally->own_kind->summon.look, sizeof(HeroLook)) != 0) {
+            Monsters__Dress(monsters, ally->own_kind, table, ally->own_kind->id, &summon->look);
+            Character *character = Character_Clone(ally->own_kind->images[0]);
+            Character_CopyState(character, ally->character);
+            Character_Destroy(&ally->character);
+            ally->character = character;
+        }
         if (Monsters__ReadKind(ally->own_kind, table, ally->own_kind->id, monsters->palette_name)) {
             Monsters__Strengthen(ally->own_kind, summon);
             const double part = ally->life / ally->max_life;
@@ -1220,6 +1240,9 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
         for (int variant = 0; found && variant < MAX_VARIANTS; variant++) {
             result->images[variant] = Character_Clone(monsters->allies[i].own_kind->images[variant]);
         }
+    }
+    if (row != DATA_TABLE_NOT_FOUND && summon->dressed) {
+        Monsters__Dress(monsters, result, table, row, &summon->look);
     }
     if (row == DATA_TABLE_NOT_FOUND || !Monsters__ReadKind(result, table, row, monsters->palette_name)) {
         LOG_ERROR("Monster '%s' cannot be called", summon->monster == NULL ? "?" : summon->monster);
