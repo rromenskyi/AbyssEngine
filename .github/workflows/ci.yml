@@ -38,7 +38,7 @@ jobs:
                         program: Release/AbyssEngine.exe
                     -   platform: linux-x64
                         os: ubuntu-22.04 # An old one, so that the program runs on others as well
-                        triplet: x64-linux-release
+                        triplet: x64-linux-abyss
                         options: -G Ninja
                         program: AbyssEngine
                     -   platform: macos-arm64
@@ -156,7 +156,11 @@ jobs:
                             ;;
                         Linux)
                             ldd package/AbyssEngine/AbyssEngine
-                            ! ldd package/AbyssEngine/AbyssEngine | grep -E 'not found|libav|libSDL'
+                            # SDL loads these by itself. Without them there would be no window or no sound.
+                            for library in libX11 libwayland-client libpulse; do
+                                grep -q "$library.so" package/AbyssEngine/AbyssEngine
+                            done
+                            ! ldd package/AbyssEngine/AbyssEngine | grep -E 'not found|libav|libSDL' # The last one decides
                             ;;
                     esac
 
