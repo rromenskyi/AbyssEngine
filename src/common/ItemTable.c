@@ -83,6 +83,13 @@ static bool ItemTable__Load(ItemKind *kind, const DataTable *items, int row, con
     const char *last = strrchr(name, '\n');
     snprintf(kind->name, sizeof(kind->name), "%s", last == NULL ? name : last + 1);
     snprintf(kind->image, sizeof(kind->image), "%s", DataTable_GetString(items, row, "invfile"));
+    const int variants = DataTable_GetInt(types, type_row, "VarInvGfx");
+    for (int i = 0; i < variants && i < ITEM_VARIANTS_MAX; i++) {
+        char column[16];
+        snprintf(column, sizeof(column), "InvGfx%d", i + 1);
+        snprintf(kind->variants[i], sizeof(kind->variants[i]), "%s", DataTable_GetString(types, type_row, column));
+        kind->variant_count += kind->variants[i][0] != '\0' && kind->variant_count == i;
+    }
     snprintf(kind->ground_image, sizeof(kind->ground_image), "%s", DataTable_GetString(items, row, "flippyfile"));
     snprintf(kind->type, sizeof(kind->type), "%s", type);
     kind->sound     = DataTable_GetInt(items, row, "sound");

@@ -21,7 +21,8 @@ typedef struct MagicTables {
 // Whether an item type is the wanted one or belongs to it
 bool ItemMagic_IsOfType(const DataTable *types, const char *type, const char *wanted);
 
-bool ItemMagic_IsPossible(const ItemKind *kind); // It can be worn, or is a jewel
+bool ItemMagic_IsCharm(const ItemKind *kind);    // Works in the backpack, and is always magic
+bool ItemMagic_IsPossible(const ItemKind *kind); // It can be worn, or is a jewel or a charm
 int  ItemMagic_FindClass(const char *code);      // Of a hero, by its three letters. Returns HERO_CLASS_COUNT if unknown
 bool ItemMagic_IsJewelry(const ItemKind *kind);  // Never plain
 

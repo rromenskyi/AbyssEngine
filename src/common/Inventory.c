@@ -158,6 +158,20 @@ static bool Inventory__Join(Inventory *inventory, int from, int to) {
     return true;
 }
 
+const char *Inventory_GetImage(const ItemKind *kind, const HeroItem *item) {
+    if (kind->variant_count == 0 || item->quality == ITEM_QUALITY_NORMAL) {
+        return kind->image;
+    }
+    uint32_t hash = 2166136261U;
+    for (int i = 0; i < item->property_count; i++) {
+        const int fields[] = {(int)item->properties[i].stat, item->properties[i].value};
+        for (int k = 0; k < 2; k++) {
+            hash = (hash ^ (uint32_t)fields[k]) * 16777619U;
+        }
+    }
+    return kind->variants[(hash >> 8) % (uint32_t)kind->variant_count];
+}
+
 bool Inventory_AddToBook(Inventory *inventory, const ItemKind *kind) {
     for (int i = 0; i < inventory->count; i++) {
         InventoryItem *book = &inventory->items[i];

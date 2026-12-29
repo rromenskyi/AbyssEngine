@@ -56,8 +56,12 @@ bool ItemMagic_IsOfType(const DataTable *types, const char *type, const char *wa
     return ItemMagic__IsOfType(types, type, wanted, 0);
 }
 
+bool ItemMagic_IsCharm(const ItemKind *kind) {
+    return strcmp(kind->type, "scha") == 0 || strcmp(kind->type, "mcha") == 0 || strcmp(kind->type, "lcha") == 0;
+}
+
 bool ItemMagic_IsPossible(const ItemKind *kind) {
-    return (kind->slots != 0 && !kind->quiver) || strcmp(kind->type, "jewl") == 0;
+    return (kind->slots != 0 && !kind->quiver) || strcmp(kind->type, "jewl") == 0 || ItemMagic_IsCharm(kind);
 }
 
 int ItemMagic_FindClass(const char *code) {
@@ -70,7 +74,8 @@ int ItemMagic_FindClass(const char *code) {
 }
 
 bool ItemMagic_IsJewelry(const ItemKind *kind) {
-    return strcmp(kind->type, "ring") == 0 || strcmp(kind->type, "amul") == 0 || strcmp(kind->type, "jewl") == 0;
+    return strcmp(kind->type, "ring") == 0 || strcmp(kind->type, "amul") == 0 || strcmp(kind->type, "jewl") == 0 ||
+           ItemMagic_IsCharm(kind);
 }
 
 static int ItemMagic__Roll(int min, int max, uint32_t *random) {

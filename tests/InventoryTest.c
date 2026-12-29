@@ -1,6 +1,7 @@
 #undef NDEBUG
 #include "../src/common/Inventory.h"
 #include <assert.h>
+#include <string.h>
 
 #define ARMS ((1U << EQUIPMENT_SLOT_RIGHT_ARM) | (1U << EQUIPMENT_SLOT_LEFT_ARM))
 
@@ -273,5 +274,24 @@ int main(void) {
     assert(Inventory_AddToBook(&reader, &town_scroll) && reader.items[near_book].saved.quantity == 20);
     assert(!Inventory_AddToBook(&reader, &town_scroll) && reader.items[far_book].saved.quantity < 20);
     assert(reader.count == 2);
+
+    // Every magic item of a kind with several images has one of them, and always the same
+    static const ItemKind charm = {
+        .image = "plain", .variants = {"one", "two", "three"},
+             .variant_count = 3
+    };
+    HeroItem token = {.quality = ITEM_QUALITY_NORMAL, .property_count = 1};
+    int      seen  = 0;
+    assert(strcmp(Inventory_GetImage(&charm, &token), "plain") == 0);
+    token.quality = ITEM_QUALITY_MAGIC;
+    for (int i = 0; i < 50; i++) {
+        token.properties[0].value = i;
+        const char *image         = Inventory_GetImage(&charm, &token);
+        assert(image == Inventory_GetImage(&charm, &token) && strcmp(image, "plain") != 0);
+        for (int k = 0; k < 3; k++) {
+            seen |= strcmp(image, charm.variants[k]) == 0 ? 1 << k : 0;
+        }
+    }
+    assert(seen == 7);
     return 0;
 }

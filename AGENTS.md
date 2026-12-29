@@ -73,6 +73,7 @@ Working:
 - The character panel, with five points for the attributes at each new level
 - A second weapon and shield to swap with
 - Magic and rare items with the affixes of the game files, which count in fights, and identifying them
+- Charms that work in the backpack, and the different images of charms, rings, amulets and jewels
 - Unique items and sets with their bonuses, sockets for gems, runes and jewels, and runewords
 - Requirements of items, durability, and repairs by Charsi
 - Low, superior and ethereal items (`ItemMagic_GetForm` tells what is left of the numbers of the kind), and the name of

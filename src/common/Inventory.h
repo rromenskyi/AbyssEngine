@@ -40,11 +40,15 @@ typedef enum Trader {
     NO_TRADER
 } Trader;
 
+#define ITEM_VARIANTS_MAX 6
+
 // What all items with the same code have in common
 typedef struct ItemKind {
     char     code[HERO_ITEM_CODE_MAX_LENGTH + 1];
     char     name[48];
     char     image[16];
+    char     variants[ITEM_VARIANTS_MAX][16]; // Other images that single items may have instead
+    int      variant_count;
     char     ground_image[16]; // Of it falling to the ground
     char     type[8];
     int      sound;     // Number of the sound it makes, zero if there is none
@@ -143,6 +147,9 @@ void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 
 // Adds an item at the given position, or anywhere if that is not possible. Returns false if there is no room.
 bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
+
+// The image of a single item. It only depends on its properties, so it stays the same.
+const char *Inventory_GetImage(const ItemKind *kind, const HeroItem *item);
 
 // Puts a scroll that was found into a book in the backpack. Returns false if it is something else, or no book has room.
 bool Inventory_AddToBook(Inventory *inventory, const ItemKind *kind);

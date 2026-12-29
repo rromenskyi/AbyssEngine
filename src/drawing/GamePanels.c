@@ -209,8 +209,8 @@ static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
 };
 
 typedef struct ItemImage {
-    const ItemKind *kind;
-    Sprite         *sprite; // NULL if there is no image
+    char    name[16]; // Of the file
+    Sprite *sprite;   // NULL if there is none
 } ItemImage;
 
 // A place for items on the screen
@@ -614,6 +614,12 @@ double GamePanels_TakeHirelingHealing(GamePanels *panels) {
     return result;
 }
 
+// Charms only have to be carried
+static bool GamePanels__IsInUse(const InventoryItem *item) {
+    return item->saved.place == ITEM_PLACE_EQUIPMENT ||
+           (item->saved.place == ITEM_PLACE_BACKPACK && ItemMagic_IsCharm(item->kind));
+}
+
 // Has to be called after everything that changes the hero or the items that are worn
 static void GamePanels__UpdateStats(GamePanels *panels) {
     static const ItemStat stats[HERO_ATTRIBUTE_COUNT] = {ITEM_STAT_STRENGTH, ITEM_STAT_DEXTERITY, ITEM_STAT_VITALITY,
@@ -621,8 +627,8 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     int                   added[HERO_ATTRIBUTE_COUNT];
     for (int i = 0; i < HERO_ITEMS_MAX; i++) {
         const InventoryItem *item = &panels->inventory.items[i];
-        panels->works[i]          = i < panels->inventory.count && item->saved.place == ITEM_PLACE_EQUIPMENT &&
-                           !item->saved.unidentified && !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
+        panels->works[i] = i < panels->inventory.count && GamePanels__IsInUse(item) && !item->saved.unidentified &&
+                           !GamePanels__IsBroken(item) && GamePanels__IsAllowed(panels, i);
     }
     GamePanels__UpdateHirelingState(panels);
     GamePanels__UpdateWorn(panels);
@@ -675,6 +681,18 @@ static void GamePanels__LoadItems(GamePanels *panels) {
         if (kind == NULL || !Inventory_Add(&panels->inventory, kind, &hero->items[i])) {
             LOG_WARN("Item '%s' cannot be shown", hero->items[i].code);
             panels->unknown_items[panels->unknown_count++] = hero->items[i];
+        }
+    }
+}
+
+// Charms had no properties in older versions
+static void GamePanels__RepairCharms(GamePanels *panels) {
+    for (int i = 0; i < panels->inventory.count; i++) {
+        InventoryItem *item = &panels->inventory.items[i];
+        if (ItemMagic_IsCharm(item->kind) && item->saved.quality == ITEM_QUALITY_NORMAL) {
+            ItemMagic_Enchant(&panels->magic, item->kind, SDL_max(panels->hero.level, item->kind->level),
+                              ITEM_QUALITY_MAGIC, &panels->random, &item->saved);
+            panels->changed = true;
         }
     }
 }
@@ -853,6 +871,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         result->changed = true;
         GamePanels__Save(result);
     }
+    GamePanels__RepairCharms(result);
     GamePanels__UpdateStats(result);
     result->life = GamePanels_GetMaxLife(result);
     Stamina_Fill(&result->stamina, GamePanels__GetMaxStamina(result));
@@ -1115,7 +1134,8 @@ void GamePanels_OpenGamble(GamePanels *panels, Trader trader) {
     panels->gambling = true;
     for (int i = 0; i < total; i++) {
         const ItemKind *kind = ItemTable_GetKind(panels->item_table, i);
-        if (!ItemMagic_IsPossible(kind) || !kind->spawnable || kind->socketable || kind->level > level + GAMBLE_AHEAD) {
+        if (!ItemMagic_IsPossible(kind) || !kind->spawnable || kind->socketable || ItemMagic_IsCharm(kind) ||
+            kind->level > level + GAMBLE_AHEAD) {
             continue;
         }
         kinds[count++] = kind;
@@ -2966,19 +2986,20 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
 }
 
 // Images are loaded when they are needed for the first time
-static const Sprite *GamePanels__GetImage(GamePanels *panels, const ItemKind *kind) {
+static const Sprite *GamePanels__GetImage(GamePanels *panels, const char *name) {
     for (int i = 0; i < panels->image_count; i++) {
-        if (panels->images[i].kind == kind) {
+        if (strcmp(panels->images[i].name, name) == 0) {
             return panels->images[i].sprite;
         }
     }
-    ItemImage image = {kind, NULL};
-    char      path[128];
-    snprintf(path, sizeof(path), ITEM_IMAGE_PATH, kind->image);
+    ItemImage image = {.sprite = NULL};
+    snprintf(image.name, sizeof(image.name), "%s", name);
+    char path[128];
+    snprintf(path, sizeof(path), ITEM_IMAGE_PATH, name);
     if (FileManager_FileExists(path)) {
         image.sprite = GamePanels__CreateSprite(path, panels->palette_name);
     } else {
-        LOG_WARN("No image for item '%s'", kind->code);
+        LOG_WARN("No image '%s' for an item", name);
     }
     panels->images = realloc(panels->images, (size_t)(panels->image_count + 1) * sizeof(ItemImage));
     FAIL_IF_NULL(panels->images);
@@ -2990,14 +3011,18 @@ static void GamePanels__DrawFrame(const Sprite *sprite, int frame, int x, int y)
     Sprite_DrawMulti(sprite, (uint8_t)frame, x, y, 1, 1);
 }
 
-static void GamePanels__DrawItem(GamePanels *panels, const ItemKind *kind, int center_x, int center_y) {
-    const Sprite *sprite = GamePanels__GetImage(panels, kind);
+static void GamePanels__DrawImage(GamePanels *panels, const char *name, int center_x, int center_y) {
+    const Sprite *sprite = GamePanels__GetImage(panels, name);
     if (sprite != NULL) {
         int width;
         int height;
         Sprite_GetFrameSize(sprite, 0, &width, &height);
         GamePanels__DrawFrame(sprite, 0, center_x - (width / 2), center_y - (height / 2));
     }
+}
+
+static void GamePanels__DrawItem(GamePanels *panels, const ItemKind *kind, int center_x, int center_y) {
+    GamePanels__DrawImage(panels, kind->image, center_x, center_y);
 }
 
 static void GamePanels__Fill(const SDL_Rect *rect, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
@@ -3439,7 +3464,8 @@ static void GamePanels__DrawItems(GamePanels *panels) {
             const bool unknown = item->saved.unidentified || useless;
             GamePanels__Fill(&area, unknown ? 0xA0 : 0x20, 0x20, unknown ? 0x20 : 0x80, 0x40);
         }
-        GamePanels__DrawItem(panels, item->kind, area.x + (area.w / 2), area.y + (area.h / 2));
+        GamePanels__DrawImage(panels, Inventory_GetImage(item->kind, &item->saved), area.x + (area.w / 2),
+                              area.y + (area.h / 2));
         if (item->saved.socket_count > 0 && spot.place != ITEM_PLACE_BELT) {
             GamePanels__DrawSockets(panels, item, &area);
         }
@@ -3873,7 +3899,11 @@ static void GamePanels__DrawHeldItem(GamePanels *panels, int held, int x, int y)
         }
         GamePanels__Fill(&area, fits ? 0x00 : 0xC0, fits ? 0xA0 : 0x00, 0x00, 0x50);
     }
-    GamePanels__DrawItem(panels, kind, x, y);
+    if (held != NO_ITEM) {
+        GamePanels__DrawImage(panels, Inventory_GetImage(kind, &panels->inventory.items[held].saved), x, y);
+    } else {
+        GamePanels__DrawItem(panels, kind, x, y);
+    }
 }
 
 // The picture with a bar for the life and the name. Returns the place for the next picture.
