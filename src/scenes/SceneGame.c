@@ -10,6 +10,7 @@
 #include "../common/Hirelings.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
+#include "../common/Regions.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
 #include "../common/Treasure.h"
@@ -17,6 +18,7 @@
 #include "../common/Walker.h"
 #include "../common/WeaponSounds.h"
 #include "../common/Wilderness.h"
+#include "../common/World.h"
 #include "../drawing/Button.h"
 #include "../drawing/Character.h"
 #include "../drawing/ChatPanel.h"
@@ -121,74 +123,9 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define PORTAL_SPACE    5    // Subtiles between the portals of two players in the town
 #define PORTAL_INTERVAL 2000 // Milliseconds, for those who came later
 
-enum AreaId {
-    AREA_ACT_1,
-    AREA_DEN,
-    AREA_PLAINS,
-    AREA_CAVE_1,
-    AREA_CAVE_2,
-    AREA_STONY,
-    AREA_PASSAGE_1,
-    AREA_PASSAGE_2,
-    AREA_WOOD,
-    AREA_MARSH,
-    AREA_HOLE_1,
-    AREA_HOLE_2,
-    AREA_TAMOE,
-    AREA_PIT_1,
-    AREA_PIT_2,
-    AREA_TRISTRAM,
-    AREA_GRAVEYARD,
-    AREA_CRYPT,
-    AREA_MAUSOLEUM,
-    AREA_COUNT,
-    NO_AREA
-};
-
-typedef struct AreaInfo {
-    int         level; // Id of the level with the monsters
-    const char *name;
-    const char *unique;                        // A monster everybody finds there, or NULL
-    bool        has_home;                      // It lives where the road ends
-    enum AreaId passes[WILDERNESS_MAX_PASSES]; // The areas behind the edges of the map, in the order of the passes
-    int         waypoint;                      // Its number, or NO_WAYPOINT
-} AreaInfo;
-
-// Entrances and stairs are in the table of levels
-static const AreaInfo area_infos[AREA_COUNT] = {
-    [AREA_ACT_1] = {LEVEL_ID_BLOOD_MOOR,  "Blood Moor",                  NULL,                false, {AREA_PLAINS, NO_AREA, NO_AREA},          0          },
-    [AREA_DEN]   = {LEVEL_ID_DEN_OF_EVIL, "Den of Evil",                 "Corpsefire",        false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_PLAINS] =
-        {LEVEL_ID_COLD_PLAINS, "Cold Plains",                 "Bishibosh",         true,  {AREA_ACT_1, AREA_STONY, AREA_GRAVEYARD}, 1          },
-    [AREA_CAVE_1] = {LEVEL_ID_CAVE_1,      "Cave Level 1",                "Coldcrow",          false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_CAVE_2] = {LEVEL_ID_CAVE_2,      "Cave Level 2",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_STONY]  = {LEVEL_ID_STONY_FIELD, "Stony Field",                 "Rakanishu",         true,  {AREA_PLAINS, NO_AREA, NO_AREA},          2          },
-    [AREA_PASSAGE_1] =
-        {LEVEL_ID_PASSAGE_1,   "Underground Passage Level 1", NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_PASSAGE_2] =
-        {LEVEL_ID_PASSAGE_2,   "Underground Passage Level 2", NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_WOOD]     = {LEVEL_ID_DARK_WOOD,   "Dark Wood",                   "Treehead WoodFist", true,  {AREA_MARSH, NO_AREA, NO_AREA},           3          },
-    [AREA_MARSH]    = {LEVEL_ID_BLACK_MARSH, "Black Marsh",                 NULL,                false, {AREA_WOOD, AREA_TAMOE, NO_AREA},         4          },
-    [AREA_HOLE_1]   = {LEVEL_ID_HOLE_1,      "Hole Level 1",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_HOLE_2]   = {LEVEL_ID_HOLE_2,      "Hole Level 2",                NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_TAMOE]    = {LEVEL_ID_TAMOE,       "Tamoe Highland",              NULL,                false, {AREA_MARSH, NO_AREA, NO_AREA},           NO_WAYPOINT},
-    [AREA_PIT_1]    = {LEVEL_ID_PIT_1,       "Pit Level 1",                 NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_PIT_2]    = {LEVEL_ID_PIT_2,       "Pit Level 2",                 NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_TRISTRAM] = {LEVEL_ID_TRISTRAM,    "Tristram",                    "Griswold",          true,  {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_GRAVEYARD] =
-        {LEVEL_ID_GRAVEYARD,   "Burial Grounds",              NULL,                false, {AREA_PLAINS, NO_AREA, NO_AREA},          NO_WAYPOINT},
-    [AREA_CRYPT]     = {LEVEL_ID_CRYPT,       "Crypt",                       "Bonebreak",         true,  {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-    [AREA_MAUSOLEUM] = {LEVEL_ID_MAUSOLEUM,   "Mausoleum",                   NULL,                false, {NO_AREA, NO_AREA, NO_AREA},              NO_WAYPOINT},
-};
-
-static enum AreaId Game__FindArea(int level) {
-    for (enum AreaId i = 0; i < AREA_COUNT; i++) {
-        if (area_infos[i].level == level) {
-            return i;
-        }
-    }
-    return NO_AREA;
-}
+// Areas have the ids of their levels. The town of the first act is on the map of the Blood Moor.
+#define AREA_COUNT 160
+#define NO_AREA    0
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
 typedef struct Area {
@@ -206,14 +143,15 @@ typedef struct NamePlate {
 
 // Connects a place outside with the town
 typedef struct Portal {
-    bool        open;
-    enum AreaId areas[PORTAL_END_COUNT];
-    PathPoint   cells[PORTAL_END_COUNT];
+    bool      open;
+    int       areas[PORTAL_END_COUNT];
+    PathPoint cells[PORTAL_END_COUNT];
 } Portal;
 
 typedef struct SceneGame {
+    World       *world;
     Area         areas[AREA_COUNT];
-    enum AreaId  area; // The hero is in, the next four belong to it
+    int          area; // The hero is in, the next four belong to it
     LevelMap    *map;
     Population  *population;
     Monsters    *monsters;
@@ -264,7 +202,7 @@ typedef struct SceneGame {
     int16_t      voice[VOICE_PACKET];
     size_t       voice_count;
     int          player_count;
-    enum AreaId  entered;      // The area the others know about
+    int          entered;      // The area the others know about
     uint64_t     changes_time; // Since the monsters were sent
     int          hurt;         // By monsters that another player controls
     bool         had_allies;   // The others think so
@@ -457,16 +395,16 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 }
 
 // Puts what the search for Cain changed into an area that is loaded already
-static void Game__PlaceQuestThings(SceneGame *scene, enum AreaId id) {
+static void Game__PlaceQuestThings(SceneGame *scene, int id) {
     const Area     *area  = &scene->areas[id];
     const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
-    if (id == AREA_ACT_1 && quest >= CAIN_QUEST_RESCUED) {
+    if (id == LEVEL_ID_BLOOD_MOOR && quest >= CAIN_QUEST_RESCUED) {
         Population_AddCain(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
                            PALETTE_ACT_1);
-    } else if (id == AREA_STONY && quest >= CAIN_QUEST_OPENED) {
+    } else if (id == LEVEL_ID_STONY_FIELD && quest >= CAIN_QUEST_OPENED) {
         const PathPoint goal = LevelMap_GetGoal(area->map);
         Population_AddPortal(area->population, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
-    } else if (id == AREA_TRISTRAM) {
+    } else if (id == LEVEL_ID_TRISTRAM) {
         Population_AddPortal(area->population, LevelMap_GetStart(area->map), LEVEL_ID_STONY_FIELD, PALETTE_ACT_1);
         for (int i = 0; quest >= CAIN_QUEST_RESCUED && i < (int)Population_GetCount(area->population); i++) {
             int number;
@@ -477,27 +415,58 @@ static void Game__PlaceQuestThings(SceneGame *scene, enum AreaId id) {
     }
 }
 
-static bool Game__LoadArea(SceneGame *scene, enum AreaId id) {
-    Area           *area = &scene->areas[id];
-    const AreaInfo *info = &area_infos[id];
-    const uint32_t  seed = Game__GetSeed();
+// The way to the town leads to the map it shares with another level
+static int Game__GetAreaOf(int level) { return level == LEVEL_ID_ACT_1_TOWN ? LEVEL_ID_BLOOD_MOOR : level; }
+
+static const char *Game__GetAreaName(const SceneGame *scene, int area) {
+    const LevelInfo *info = World_Find(scene->world, area);
+    return info == NULL ? "" : GameText_Get(info->name, info->name);
+}
+
+// The one of the town belongs to the area with the town
+static int Game__GetWaypoint(const SceneGame *scene, int area) {
+    const LevelInfo *info = World_Find(scene->world, area == LEVEL_ID_BLOOD_MOOR ? LEVEL_ID_ACT_1_TOWN : area);
+    return info == NULL ? NO_WAYPOINT : info->waypoint;
+}
+
+static World *Game__CreateWorld(void) {
+    size_t     size;
+    uint8_t   *data   = FileManager_ReadFile(TABLE_LEVELS, &size);
+    DataTable *levels = DataTable_Parse((const char *)data, size);
+    free(data);
+    data             = FileManager_ReadFile(TABLE_LEVEL_MAZES, &size);
+    DataTable *mazes = DataTable_Parse((const char *)data, size);
+    free(data);
+    FAIL_IF_NULL(levels);
+    FAIL_IF_NULL(mazes);
+    World *result = World_Create(levels, mazes);
+    FAIL_IF_NULL(result);
+    DataTable_Destroy(&mazes);
+    DataTable_Destroy(&levels);
+    return result;
+}
+
+static bool Game__LoadArea(SceneGame *scene, int id) {
+    Area          *area   = &scene->areas[id];
+    const Region  *region = Regions_Find(id);
+    const uint32_t seed   = Game__GetSeed();
     if (area->map != NULL) {
         return true;
     }
-    area->map = LevelMap_Create(PALETTE_ACT_1, info->level, seed);
+    area->map = LevelMap_Create(scene->world, PALETTE_ACT_1, id, seed);
     if (area->map == NULL) {
         return false;
     }
     area->population      = Population_Create(area->map, PALETTE_ACT_1, seed);
     const PathPoint start = LevelMap_IsCave(area->map) ? Game__FindArrival(area->map, LevelMap_GetStart(area->map))
                                                        : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
-    Population_AddChests(area->population, area->map, info->level, start, PALETTE_ACT_1, seed);
-    area->monsters = Monsters_Create(area->map, info->level, start, PALETTE_ACT_1, seed);
-    if (info->unique != NULL) {
+    Population_AddChests(area->population, area->map, id, start, PALETTE_ACT_1, seed);
+    area->monsters = Monsters_Create(area->map, id, start, PALETTE_ACT_1, seed);
+    if (region->unique != NULL) {
         const PathPoint home = LevelMap_GetGoal(area->map);
-        Monsters_AddUnique(area->monsters, info->unique, start, info->has_home ? &home : NULL);
+        Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL);
     }
-    if (id == AREA_GRAVEYARD) {
+    if (id == LEVEL_ID_GRAVEYARD) {
         scene->raven = Monsters_AddBloodRaven(area->monsters, LevelMap_GetGoal(area->map));
     }
     area->loot = Loot_Create(area->map, PALETTE_ACT_1);
@@ -517,7 +486,7 @@ static void Game__ForgetGoals(SceneGame *scene) {
     scene->swing         = false;
 }
 
-static void Game__UseArea(SceneGame *scene, enum AreaId id) {
+static void Game__UseArea(SceneGame *scene, int id) {
     const Area *area  = &scene->areas[id];
     scene->area       = id;
     scene->map        = area->map;
@@ -542,13 +511,13 @@ static void Game__UseArea(SceneGame *scene, enum AreaId id) {
 // Lights the waypoint again if the hero found it in another game
 static void Game__RecallWaypoint(const SceneGame *scene) {
     const int place = Population_FindWaypoint(scene->population);
-    if (place != NOBODY && GamePanels_KnowsWaypoint(scene->panels, area_infos[scene->area].waypoint)) {
+    if (place != NOBODY && GamePanels_KnowsWaypoint(scene->panels, Game__GetWaypoint(scene, scene->area))) {
         Population_LightWaypoint(scene->population, place);
     }
 }
 
 // Those who fight for the hero come along
-static void Game__EnterArea(SceneGame *scene, enum AreaId id, PathPoint place) {
+static void Game__EnterArea(SceneGame *scene, int id, PathPoint place) {
     scene->dashing = false;
     Monsters *old  = scene->monsters;
     Game__UseArea(scene, id);
@@ -648,7 +617,8 @@ void *Game_Create(void) {
     result->loot_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->loot_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_END);
 
-    if (Game__LoadArea(result, AREA_ACT_1)) {
+    result->world = Game__CreateWorld();
+    if (Game__LoadArea(result, LEVEL_ID_BLOOD_MOOR)) {
         result->panels = GamePanels_Create(&current_hero, PALETTE_ACT_1);
         result->look   = GamePanels_GetLook(result->panels);
         result->hero   = Character_CreateHero(current_hero.hero_class, &result->look, PALETTE_ACT_1);
@@ -664,7 +634,7 @@ void *Game_Create(void) {
     result->dialog   = Dialog_Create();
     result->missiles = Missiles_Create(PALETTE_ACT_1);
     result->menu     = GameMenu_Create(PALETTE_ACT_1);
-    Game__UseArea(result, AREA_ACT_1);
+    Game__UseArea(result, LEVEL_ID_BLOOD_MOOR);
     result->random = Game__GetSeed() ^ (uint32_t)time(NULL); // Other loot in every game
     size_t   size;
     uint8_t *data     = FileManager_ReadFile(TABLE_TREASURE, &size);
@@ -676,7 +646,7 @@ void *Game_Create(void) {
     int order[CAIRN_STONES];
     Conversation_GetCairnOrder(Game__GetSeed(), order);
     GamePanels_SetCairnOrder(result->panels, order);
-    Game__PlaceQuestThings(result, AREA_ACT_1);
+    Game__PlaceQuestThings(result, LEVEL_ID_BLOOD_MOOR);
     if (!TouchManager_IsActive()) {
         GamePanels_ShowMessage(result->panels, HELP_HINT); // Disappears soon
     }
@@ -833,10 +803,11 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
     const int       player = scene->found_portal / PORTAL_END_COUNT;
     const PathPoint cell   = Game__GetPortalCell(scene, scene->found_portal);
     const bool      town   = scene->found_portal % PORTAL_END_COUNT == PORTAL_IN_TOWN;
-    const char     *name   = town ? area_infos[scene->portals[player].areas[PORTAL_OUTSIDE]].name : "Rogue Encampment";
-    char            text[96];
-    double          x;
-    double          y;
+    const char     *name =
+        Game__GetAreaName(scene, town ? scene->portals[player].areas[PORTAL_OUTSIDE] : LEVEL_ID_ACT_1_TOWN);
+    char   text[96];
+    double x;
+    double y;
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
     snprintf(text, sizeof(text), "%s", name);
     if (player != scene->slot && current_network != NULL) {
@@ -850,9 +821,9 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
 
 static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_y) {
     if (scene->found_warp != NO_WARP) {
-        const SDL_Rect    bounds = LevelMap_GetWarpBounds(scene->map, scene->found_warp);
-        const enum AreaId area   = Game__FindArea(LevelMap_GetWarpLevel(scene->map, scene->found_warp));
-        Label_SetText(scene->loot_label, area == NO_AREA ? "" : area_infos[area].name);
+        const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map, scene->found_warp);
+        const int      area   = LevelMap_GetWarpLevel(scene->map, scene->found_warp);
+        Label_SetText(scene->loot_label, Game__GetAreaName(scene, area));
         Label_Draw(scene->loot_label, bounds.x + (bounds.w / 2) - camera_x, SDL_max(bounds.y - camera_y, 30));
     }
 }
@@ -1216,8 +1187,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
 }
 
 // Everything that falls goes through here. With others, the host tells everybody including this computer about it.
-static void Game__DropIn(SceneGame *scene, enum AreaId area, const ItemKind *kind, const HeroItem *item, double x,
-                         double y) {
+static void Game__DropIn(SceneGame *scene, int area, const ItemKind *kind, const HeroItem *item, double x, double y) {
     if (current_network == NULL) {
         Loot_Drop(scene->areas[area].loot, kind, item, x, y);
         return;
@@ -1464,7 +1434,7 @@ static void Game__FinishRaven(SceneGame *scene) {
 }
 
 // Lets things of the quest look as if they were used, in an area that is loaded
-static void Game__ActivateThing(const SceneGame *scene, enum AreaId area, ThingUse use, int wanted) {
+static void Game__ActivateThing(const SceneGame *scene, int area, ThingUse use, int wanted) {
     Population *population = scene->areas[area].population;
     for (int i = 0; population != NULL && i < (int)Population_GetCount(population); i++) {
         int number;
@@ -1483,21 +1453,21 @@ static void Game__AdvanceCain(SceneGame *scene, CainQuest stage) {
     GamePanels_SetCainQuest(scene->panels, stage);
     if (stage == CAIN_QUEST_SCROLL) {
         GamePanels_ShowMessage(scene->panels, "The Scroll of Inifuss was found. Akara may be able to read it");
-        Game__ActivateThing(scene, AREA_WOOD, THING_USE_TREE, -1);
+        Game__ActivateThing(scene, LEVEL_ID_DARK_WOOD, THING_USE_TREE, -1);
     } else if (stage == CAIN_QUEST_KEY) {
         GamePanels_ShowMessage(scene->panels, "Akara could read the scroll. Go to the Cairn Stones");
     }
-    if (quest < CAIN_QUEST_OPENED && stage >= CAIN_QUEST_OPENED && scene->areas[AREA_STONY].map != NULL) {
+    if (quest < CAIN_QUEST_OPENED && stage >= CAIN_QUEST_OPENED && scene->areas[LEVEL_ID_STONY_FIELD].map != NULL) {
         scene->stones = 0;
         Dialog_PlayVoice(scene->dialog, "ESOUND_CAIRN_SUCCESS");
-        Game__PlaceQuestThings(scene, AREA_STONY);
+        Game__PlaceQuestThings(scene, LEVEL_ID_STONY_FIELD);
     }
     if (stage == CAIN_QUEST_RESCUED) {
-        Game__ActivateThing(scene, AREA_TRISTRAM, THING_USE_GIBBET, -1);
+        Game__ActivateThing(scene, LEVEL_ID_TRISTRAM, THING_USE_GIBBET, -1);
         Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_GIBBET_DROP");
         Game__Comment(scene, "RESCUE_CAIN");
         GamePanels_ShowMessage(scene->panels, "Cain is free. He waits for you in the Rogue Encampment");
-        Game__PlaceQuestThings(scene, AREA_ACT_1);
+        Game__PlaceQuestThings(scene, LEVEL_ID_BLOOD_MOOR);
     }
 }
 
@@ -1518,27 +1488,27 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
         int order[CAIRN_STONES];
         Conversation_GetCairnOrder(Game__GetSeed(), order);
         for (; scene->stones < stage; scene->stones++) {
-            Game__ActivateThing(scene, AREA_STONY, THING_USE_STONE, order[scene->stones]);
+            Game__ActivateThing(scene, LEVEL_ID_STONY_FIELD, THING_USE_STONE, order[scene->stones]);
         }
     }
 }
 
 static void Game__UpdateQuest(SceneGame *scene) {
-    if (scene->areas[AREA_DEN].monsters != NULL) {
-        GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[AREA_DEN].monsters));
+    if (scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters != NULL) {
+        GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters));
     }
-    if (scene->area == AREA_DEN && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
+    if (scene->area == LEVEL_ID_DEN_OF_EVIL && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
         GamePanels_SetDenQuest(scene->panels, DEN_QUEST_ENTERED);
         Game__Comment(scene, "FIND_DEN");
     }
     const RavenQuest raven = GamePanels_GetRavenQuest(scene->panels);
-    if (scene->area == AREA_GRAVEYARD && raven == RAVEN_QUEST_GIVEN) {
+    if (scene->area == LEVEL_ID_GRAVEYARD && raven == RAVEN_QUEST_GIVEN) {
         GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_ENTERED);
         Game__Comment(scene, "FIND_BURIAL");
     }
     // She may also be killed by heroes who did not talk to Kashya before, and by allies or poison
     if (scene->raven != NOBODY && !scene->raven_dead &&
-        !Monsters_IsAlive(scene->areas[AREA_GRAVEYARD].monsters, scene->raven)) {
+        !Monsters_IsAlive(scene->areas[LEVEL_ID_GRAVEYARD].monsters, scene->raven)) {
         scene->raven_dead = true;
         Game__FinishRaven(scene);
         Game__TellProgress(scene, PROGRESS_RAVEN, 0);
@@ -1548,7 +1518,7 @@ static void Game__UpdateQuest(SceneGame *scene) {
 // The cave may also be cleared by heroes who did not talk to Akara before
 static void Game__CountDenKill(SceneGame *scene) {
     const int left = Monsters_CountAlive(scene->monsters);
-    if (scene->area != AREA_DEN || left > FEW_LEFT) {
+    if (scene->area != LEVEL_ID_DEN_OF_EVIL || left > FEW_LEFT) {
         return;
     }
     if (left == 0) {
@@ -1591,7 +1561,7 @@ static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quant
 }
 
 // Drops what a treasure class gives. Returns the number of things.
-static int Game__DropTreasure(SceneGame *scene, enum AreaId area, const char *name, int level, double x, double y) {
+static int Game__DropTreasure(SceneGame *scene, int area, const char *name, int level, double x, double y) {
     TreasureDrop drops[TREASURE_DROPS_MAX];
     const int    count   = Treasure_Roll(scene->treasures, name, &scene->random, drops);
     int          dropped = 0;
@@ -1613,7 +1583,7 @@ static int Game__DropTreasure(SceneGame *scene, enum AreaId area, const char *na
 }
 
 // Drops the loot of a chest in front of the hero who has opened it
-static void Game__EmptyChest(SceneGame *scene, enum AreaId id, int index) {
+static void Game__EmptyChest(SceneGame *scene, int id, int index) {
     const Area         *area  = &scene->areas[id];
     const PathPoint     chest = Population_GetSubtile(area->population, index);
     const bool          here  = id == scene->area; // The hero may have gone on in the meantime
@@ -1657,7 +1627,7 @@ static void Game__OpenChest(SceneGame *scene, int index) {
 
 // Opens the stash or a chest or starts to talk as soon as the hero is close to it
 static void Game__UseWaypoint(SceneGame *scene) {
-    const int waypoint = area_infos[scene->area].waypoint;
+    const int waypoint = Game__GetWaypoint(scene, scene->area);
     if (!GamePanels_KnowsWaypoint(scene->panels, waypoint)) {
         Population_LightWaypoint(scene->population, Population_FindWaypoint(scene->population));
         GameSound_Play(&scene->waypoint_sound);
@@ -1714,16 +1684,16 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         }
         return false;
     case THING_USE_PORTAL: {
-        const enum AreaId other = Game__FindArea(number);
+        const int other = number;
         if (other == NO_AREA || !Game__LoadArea(scene, other)) {
             GamePanels_ShowMessage(scene->panels, "The portal leads nowhere");
             return false;
         }
         const LevelMap *map   = scene->areas[other].map;
-        const PathPoint place = other == AREA_STONY ? LevelMap_GetGoal(map) : LevelMap_GetStart(map);
+        const PathPoint place = other == LEVEL_ID_STONY_FIELD ? LevelMap_GetGoal(map) : LevelMap_GetStart(map);
         GameSound_Play(&scene->travel_sound);
         Game__EnterArea(scene, other, Game__FindFreeSubtile(map, place));
-        if (other == AREA_TRISTRAM) {
+        if (other == LEVEL_ID_TRISTRAM) {
             Game__Comment(scene, "FIND_TRISTRAM");
         }
         return true;
@@ -1882,12 +1852,12 @@ static void Game__OpenPortal(SceneGame *scene) {
     GameSound_Play(&scene->portal_sound);
     Portal         *portal         = &scene->portals[scene->slot];
     const PathPoint hero           = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
-    const LevelMap *town           = scene->areas[AREA_ACT_1].map;
+    const LevelMap *town           = scene->areas[LEVEL_ID_BLOOD_MOOR].map;
     PathPoint       start          = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
     start.x                       += ((scene->slot + 1) / 2) * (scene->slot % 2 == 0 ? PORTAL_SPACE : -PORTAL_SPACE);
     start                          = Game__FindFreeSubtile(town, start); // Not inside of the portal of somebody else
     portal->cells[PORTAL_IN_TOWN]  = Game__FindPortalPlace(town, start);
-    portal->areas[PORTAL_IN_TOWN]  = AREA_ACT_1;
+    portal->areas[PORTAL_IN_TOWN]  = LEVEL_ID_BLOOD_MOOR;
     portal->areas[PORTAL_OUTSIDE]  = scene->area;
     portal->cells[PORTAL_OUTSIDE]  = Game__FindPortalPlace(scene->map, hero);
     portal->open                   = true;
@@ -1921,9 +1891,9 @@ static void Game__UpdatePortal(SceneGame *scene, uint64_t delta) {
     const int       end    = scene->wanted_portal % PORTAL_END_COUNT;
     const PathPoint cell   = Game__GetPortalCell(scene, scene->wanted_portal);
     if (hypot(cell.x + 0.5 - scene->walker.x, cell.y + 0.5 - scene->walker.y) <= PORTAL_RANGE) {
-        const int         other = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
-        const enum AreaId area  = scene->portals[player].areas[other];
-        scene->wanted_portal    = NO_PORTAL;
+        const int other      = end == PORTAL_IN_TOWN ? PORTAL_OUTSIDE : PORTAL_IN_TOWN;
+        const int area       = scene->portals[player].areas[other];
+        scene->wanted_portal = NO_PORTAL;
         if (!Game__LoadArea(scene, area)) {
             GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
             return;
@@ -1964,14 +1934,14 @@ static void Game__UpdateWarp(SceneGame *scene) {
     if (distance > WARP_LIMIT) {
         return;
     }
-    const enum AreaId other = Game__FindArea(LevelMap_GetWarpLevel(scene->map, wanted));
+    const int other = LevelMap_GetWarpLevel(scene->map, wanted);
     if (other == NO_AREA || !Game__LoadArea(scene, other)) {
         GamePanels_ShowMessage(scene->panels, "The way is blocked");
         return;
     }
     // Come out where the way back begins
     const LevelMap *map  = scene->areas[other].map;
-    const int       back = LevelMap_FindWarp(map, area_infos[scene->area].level);
+    const int       back = LevelMap_FindWarp(map, scene->area);
     Game__EnterArea(scene, other,
                     Game__FindArrival(map, back == NO_WARP ? LevelMap_GetStart(map) : LevelMap_GetWarp(map, back)));
 }
@@ -1982,24 +1952,21 @@ static void Game__UpdateWaypoint(SceneGame *scene) {
         GamePanels_CloseWaypoints(scene->panels); // The hero walks away
     }
     const int waypoint = GamePanels_TakeWaypoint(scene->panels);
-    for (enum AreaId id = AREA_ACT_1; waypoint != NO_WAYPOINT && id < AREA_COUNT; id++) {
-        if (area_infos[id].waypoint != waypoint) {
-            continue;
-        }
-        const int place = Game__LoadArea(scene, id) ? Population_FindWaypoint(scene->areas[id].population) : NOBODY;
-        if (place == NOBODY) {
-            GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
-            return;
-        }
-        const PathPoint cell = Population_GetSubtile(scene->areas[id].population, place);
-        Population_LightWaypoint(scene->areas[id].population, place);
-        GameSound_Play(&scene->travel_sound);
-        Game__EnterArea(scene, id, Game__FindFreeSubtile(scene->areas[id].map, cell));
+    if (waypoint == NO_WAYPOINT) {
         return;
     }
-    if (waypoint != NO_WAYPOINT) {
-        GamePanels_ShowMessage(scene->panels, "This level does not exist yet");
+    const LevelInfo *info = World_FindWaypoint(scene->world, waypoint);
+    const int        id   = info == NULL ? NO_AREA : Game__GetAreaOf(info->id);
+    const int        place =
+        id != NO_AREA && Game__LoadArea(scene, id) ? Population_FindWaypoint(scene->areas[id].population) : NOBODY;
+    if (place == NOBODY) {
+        GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
+        return;
     }
+    const PathPoint cell = Population_GetSubtile(scene->areas[id].population, place);
+    Population_LightWaypoint(scene->areas[id].population, place);
+    GameSound_Play(&scene->travel_sound);
+    Game__EnterArea(scene, id, Game__FindFreeSubtile(scene->areas[id].map, cell));
 }
 
 // Leads the hero to the next wilderness when the edge of the map is reached
@@ -2007,19 +1974,19 @@ static void Game__UpdatePass(SceneGame *scene) {
     const int  pass    = LevelMap_GetPassAt(scene->map, scene->walker.x, scene->walker.y);
     const bool entered = pass != NO_PASS && !scene->in_pass;
     scene->in_pass     = pass != NO_PASS;
-    if (!entered || area_infos[scene->area].passes[pass] == NO_AREA) {
+    if (!entered) {
         return;
     }
-    const enum AreaId other = area_infos[scene->area].passes[pass];
+    const int other = Regions_Find(scene->area)->passes[pass];
+    if (other == NO_AREA) {
+        return;
+    }
     if (!Game__LoadArea(scene, other)) {
         GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
         return;
     }
     const LevelMap *map     = scene->areas[other].map;
-    int             arrival = 0;
-    while (arrival + 1 < WILDERNESS_MAX_PASSES && area_infos[other].passes[arrival] != scene->area) {
-        arrival++;
-    }
+    const int       arrival = SDL_max(Regions_FindPass(other, scene->area), 0);
     Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map, arrival)));
 }
 
@@ -2864,7 +2831,7 @@ static void Game__ReviveHero(SceneGame *scene) {
     Character_SetMode(scene->hero, CHARACTER_MODE_NEUTRAL);
     Monsters_DismissAllies(scene->monsters);
     scene->escorted = false; // The hireling comes back
-    Game__UseArea(scene, AREA_ACT_1);
+    Game__UseArea(scene, LEVEL_ID_BLOOD_MOOR);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
     Label_SetText(scene->help_label, "");
 }
@@ -2922,7 +2889,7 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
 static bool Game__IsSafe(const SceneGame *scene) { return scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN; }
 
 // Tells the others what the monsters do that this computer controls
-static void Game__SendMonsters(const SceneGame *scene, Session *session, enum AreaId area) {
+static void Game__SendMonsters(const SceneGame *scene, Session *session, int area) {
     MonsterRecord records[MONSTER_RECORDS_A_TIME];
     int           count;
     do {
@@ -2955,7 +2922,7 @@ static void Game__SendShot(const SceneGame *scene, const MonsterShot *shot) {
     Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_SHOTS, scene->area, &content);
 }
 
-static void Game__SendOrders(const SceneGame *scene, Session *session, enum AreaId area) {
+static void Game__SendOrders(const SceneGame *scene, Session *session, int area) {
     MonsterOrder order;
     while (Monsters_TakeOrder(scene->areas[area].monsters, &order)) {
         Message content = Session_StartEvent();
@@ -2994,7 +2961,8 @@ static void Game__ReadMonsters(SceneGame *scene, SessionEvent *event) {
             Game__OnKill(scene, record.index);
         }
     }
-    if (old && event->target == AREA_DEN && scene->area == AREA_DEN && Monsters_CountAlive(monsters) == 0) {
+    if (old && event->target == LEVEL_ID_DEN_OF_EVIL && scene->area == LEVEL_ID_DEN_OF_EVIL &&
+        Monsters_CountAlive(monsters) == 0) {
         Game__CountDenKill(scene); // The others were faster
     }
 }
@@ -3053,8 +3021,8 @@ static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
         (portal.open && !Game__LoadPortalImage(scene))) {
         return;
     }
-    portal.areas[PORTAL_IN_TOWN] = AREA_ACT_1;
-    portal.areas[PORTAL_OUTSIDE] = (enum AreaId)area;
+    portal.areas[PORTAL_IN_TOWN] = LEVEL_ID_BLOOD_MOOR;
+    portal.areas[PORTAL_OUTSIDE] = (int)area;
     if (portal.open && !scene->portals[player].open) {
         GameSound_Play(&scene->portal_sound);
     }
@@ -3079,7 +3047,7 @@ static void Game__ReadAllies(SceneGame *scene, int player, Message *content) {
     Monsters_SetGuests(scene->monsters, player, allies, count, Companions_GetCharacter(scene->companions, player));
 }
 
-static void Game__SendWounds(const SceneGame *scene, Session *session, enum AreaId area) {
+static void Game__SendWounds(const SceneGame *scene, Session *session, int area) {
     GuestWound wound;
     while (Monsters_TakeWound(scene->areas[area].monsters, &wound)) {
         Message content = Session_StartEvent();
@@ -3186,15 +3154,15 @@ static void Game__ReadThings(SceneGame *scene, const Session *session, SessionEv
         }
         Population_OpenChest(area->population, index);
         if (!old && number == Session_GetOwnNumber(session)) {
-            Game__EmptyChest(scene, (enum AreaId)event->target, index);
+            Game__EmptyChest(scene, (int)event->target, index);
         }
     }
 }
 
 // Kills in an area that the hero has just left, which this computer still controls
 typedef struct DistantArea {
-    SceneGame  *scene;
-    enum AreaId area;
+    SceneGame *scene;
+    int        area;
 } DistantArea;
 
 static void Game__OnDistantKill(void *context, int monster) {
@@ -3209,7 +3177,7 @@ static void Game__OnDistantKill(void *context, int monster) {
     }
 }
 
-static void Game__Obey(SceneGame *scene, enum AreaId area, const MonsterOrder *order) {
+static void Game__Obey(SceneGame *scene, int area, const MonsterOrder *order) {
     if (area == scene->area) {
         Monsters_Obey(scene->areas[area].monsters, order, Game__OnKill, scene);
     } else {
@@ -3218,7 +3186,7 @@ static void Game__Obey(SceneGame *scene, enum AreaId area, const MonsterOrder *o
 }
 
 // Blows that were not sent yet are for the own monsters now
-static void Game__TakeControl(SceneGame *scene, enum AreaId area) {
+static void Game__TakeControl(SceneGame *scene, int area) {
     MonsterOrder orders[MAX_PENDING];
     int          count    = 0;
     Monsters    *monsters = scene->areas[area].monsters;
@@ -3242,7 +3210,7 @@ static void Game__ReadOrders(SceneGame *scene, Session *session, SessionEvent *e
         Session_SendEvent(session, SESSION_EVENT_ORDERS, event->target, &event->content); // For the next one
         return;
     }
-    const enum AreaId area = (enum AreaId)event->target;
+    const int area = (int)event->target;
     Game__TakeControl(scene, area); // Everything before the orders was read
     while (!Message_IsComplete(&event->content)) {
         const MonsterOrder order = MonsterOrder_Read(&event->content);
@@ -3382,7 +3350,7 @@ static void Game__UpdateEvents(SceneGame *scene, Session *session) {
 }
 
 // The hero is somewhere else now. Whoever stays behind has to know the last things that happened there.
-static void Game__LeaveArea(SceneGame *scene, Session *session, enum AreaId area) {
+static void Game__LeaveArea(SceneGame *scene, Session *session, int area) {
     if (Session_GetOwner(session, area) == Session_GetOwnNumber(session)) {
         Game__TakeControl(scene, area);
         Game__SendMonsters(scene, session, area);
@@ -3536,7 +3504,7 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
         scene->talking = false;
         TouchManager_SetOnline(false);
         for (int i = 0; i < AREA_COUNT; i++) {
-            Game__TakeControl(scene, (enum AreaId)i);
+            Game__TakeControl(scene, (int)i);
             if (scene->areas[i].monsters != NULL) {
                 Monsters_DismissGuests(scene->areas[i].monsters, NOBODY);
             }
@@ -3800,6 +3768,7 @@ void Game_Free(void **scene_ref) {
         Loot_Destroy(&scene->areas[i].loot);
         LevelMap_Destroy(&scene->areas[i].map);
     }
+    World_Destroy(&scene->world);
     Label_Destroy(&scene->level_label);
     Label_Destroy(&scene->help_label);
     Label_Destroy(&scene->waiting_label);

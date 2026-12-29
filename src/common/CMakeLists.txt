@@ -2,7 +2,7 @@ target_sources(${PROJECT_NAME}
         PRIVATE
         AbyssConfiguration.c AbyssConfiguration.h
         AutoMap.c AutoMap.h
-        Cave.c Cave.h
+        Maze.c Maze.h
         Chests.c Chests.h
         Combat.c Combat.h
         Conversation.c Conversation.h
@@ -29,6 +29,7 @@ target_sources(${PROJECT_NAME}
         Network.c Network.h
         PathFinder.c PathFinder.h
         ResourcePaths.h
+        Regions.c Regions.h
         RingBuffer.c RingBuffer.h
         Session.c Session.h
         Shop.c Shop.h

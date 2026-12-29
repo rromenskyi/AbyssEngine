@@ -1,0 +1,21 @@
+#ifndef ABYSS_REGIONS_H
+#define ABYSS_REGIONS_H
+
+#include "Wilderness.h"
+#include <stdbool.h>
+
+// What the tables of the game do not tell about a level
+typedef struct Region {
+    int         level;
+    const char *unique;                        // A monster everybody finds there, or NULL
+    bool        has_home;                      // It lives where the road ends
+    int         passes[WILDERNESS_MAX_PASSES]; // The levels behind the edges of the map, in the order of the passes
+} Region;
+
+// Levels without an entry have no unique monster and no passes. Never returns NULL.
+const Region *Regions_Find(int level);
+
+// The number of the pass that leads from one level to another, or -1
+int Regions_FindPass(int level, int other);
+
+#endif // ABYSS_REGIONS_H

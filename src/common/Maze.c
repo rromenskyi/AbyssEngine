@@ -1,0 +1,174 @@
+#include "Maze.h"
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define DIRECTIONS    4
+#define THEME_ODDS    4 // One of this many rooms is special
+#define MAX_ENTRANCES 4
+#define NO_ROOM       (-1)
+
+#define WEST  ((unsigned)MAZE_EXIT_WEST)
+#define EAST  ((unsigned)MAZE_EXIT_EAST)
+#define SOUTH ((unsigned)MAZE_EXIT_SOUTH)
+#define NORTH ((unsigned)MAZE_EXIT_NORTH)
+
+// One entrance for each direction, the way most kinds have them
+#define SINGLE_ENTRANCES {WEST, EAST, SOUTH, NORTH}
+
+// Numbers of the layouts in the table of level presets
+typedef struct MazeStyle {
+    int      room; // The exits are added to these two
+    int      layouts;
+    int      theme;    // Zero if there are no such rooms
+    int      entrance; // The number of its exits in the list is added
+    int      entrance_layouts;
+    unsigned entrances[MAX_ENTRANCES]; // The exits that the room with the way out can have
+} MazeStyle;
+
+static const MazeStyle styles[MAZE_KIND_COUNT] = {
+    [MAZE_KIND_CAVE]      = {52,   2, 67,  83,   2, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_CRYPT]     = {108,  2, 123, 139,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_BARRACKS]  = {167,  4, 182, 198,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_JAIL]      = {205,  4, 220, 236,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_CATACOMBS] = {257,  4, 272, 288,  1, {WEST | EAST, SOUTH | NORTH, WEST | EAST | SOUTH | NORTH}                             },
+    [MAZE_KIND_SEWER]     = {301,  2, 316, 332,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_TOMB] =
+        {413,  3, 428, 444,  2, {WEST | EAST | SOUTH, WEST | EAST | NORTH, WEST | SOUTH | NORTH, EAST | SOUTH | NORTH}},
+    [MAZE_KIND_LAIR]         = {481,  1, 0,   497,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_DUNGEON]      = {664,  3, 679, 695,  3, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_KURAST_SEWER] = {704,  2, 719, 735,  1, {WEST | SOUTH, EAST | SOUTH, WEST | NORTH, EAST | NORTH}                              },
+    [MAZE_KIND_DURANCE]      = {753,  2, 768, 784,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_ICE]          = {1002, 3, 0,   1018, 1, SINGLE_ENTRANCES                                                                      },
+};
+
+static const int steps[DIRECTIONS][2] = {
+    {-1, 0 },
+    {1,  0 },
+    {0,  1 },
+    {0,  -1}
+};
+
+static int Maze__Random(uint32_t *random, int limit) {
+    *random ^= *random << 13;
+    *random ^= *random >> 17;
+    *random ^= *random << 5;
+    return (int)(*random % (uint32_t)limit);
+}
+
+static int Maze__FindRoom(const Maze *maze, int count, int column, int row) {
+    for (int i = 0; i < count; i++) {
+        if (maze->rooms[i].column == column && maze->rooms[i].row == row) {
+            return i;
+        }
+    }
+    return NO_ROOM;
+}
+
+static int Maze__CompareRooms(const void *left, const void *right) {
+    const MazeRoom *a = left;
+    const MazeRoom *b = right;
+    return a->row != b->row ? a->row - b->row : a->column - b->column;
+}
+
+static bool Maze__AddRoom(Maze *maze, int count, int from, int direction) {
+    const int column = maze->rooms[from].column + steps[direction][0];
+    const int row    = maze->rooms[from].row + steps[direction][1];
+    if (Maze__FindRoom(maze, count, column, row) != NO_ROOM) {
+        return false;
+    }
+    maze->rooms[from].exits |= 1U << direction;
+    // Directions come in pairs of opposites
+    maze->rooms[count] = (MazeRoom){.column = column, .row = row, .exits = 1U << (direction ^ 1)};
+    return true;
+}
+
+static int Maze__CountEntrances(const MazeStyle *style) {
+    int count = 0;
+    while (count < MAX_ENTRANCES && style->entrances[count] != 0) {
+        count++;
+    }
+    return count;
+}
+
+// Gives the first room all of its exits. Returns the number of rooms.
+static int Maze__Begin(Maze *maze, const MazeStyle *style, uint32_t *random) {
+    const unsigned exits = style->entrances[Maze__Random(random, Maze__CountEntrances(style))];
+    int            count = 1;
+    for (int i = 0; i < DIRECTIONS; i++) {
+        count += (exits & (1U << i)) != 0 && Maze__AddRoom(maze, count, 0, i);
+    }
+    return count;
+}
+
+static int Maze__GetDirection(const MazeRoom *room) {
+    int result = 0;
+    while ((room->exits & (1U << result)) == 0) {
+        result++;
+    }
+    return result;
+}
+
+static int Maze__FindEntrance(const MazeStyle *style, unsigned exits) {
+    int result = 0;
+    while (style->entrances[result] != exits) {
+        result++;
+    }
+    return result;
+}
+
+void Maze_Generate(Maze *maze, const MazePlan *plan) {
+    const MazeStyle *style  = &styles[plan->kind];
+    uint32_t         random = plan->seed == 0 ? 1 : plan->seed;
+    for (int i = 0; i < 8; i++) {
+        Maze__Random(&random, 1); // Similar seeds start with similar numbers
+    }
+    memset(maze, 0, sizeof(*maze));
+    int       count  = Maze__Begin(maze, style, &random);
+    const int least  = count + plan->special_count;
+    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
+    maze->room_count = rooms < least ? least : rooms;
+    const int common = maze->room_count - plan->special_count;
+    while (count < maze->room_count) {
+        // The entrance keeps its exits
+        const int others  = count < common ? count : common;
+        const int from    = 1 + Maze__Random(&random, others - 1);
+        count            += Maze__AddRoom(maze, count, from, Maze__Random(&random, DIRECTIONS));
+    }
+
+    int left = 0;
+    int top  = 0;
+    for (int i = 0; i < maze->room_count; i++) {
+        MazeRoom  *room  = &maze->rooms[i];
+        const bool theme = Maze__Random(&random, THEME_ODDS) == 0;
+        room->file       = 1 + Maze__Random(&random, style->layouts);
+        if (i == 0) {
+            room->preset = style->entrance + Maze__FindEntrance(style, room->exits);
+            room->file   = room->file <= style->entrance_layouts ? room->file : 1;
+        } else if (i >= common) {
+            const int special = plan->specials[i - common];
+            room->preset      = special + Maze__GetDirection(room);
+            // There are two of those with a way
+            room->file = special == MAZE_SPECIAL_NEXT || special == MAZE_SPECIAL_DOWN ? room->file : 1;
+        } else if (theme && style->theme != 0) {
+            room->preset = style->theme + (int)room->exits;
+            room->file   = 1;
+        } else {
+            room->preset = style->room + (int)room->exits;
+        }
+        left = room->column < left ? room->column : left;
+        top  = room->row < top ? room->row : top;
+    }
+
+    const int column = -left;
+    const int row    = -top;
+    for (int i = 0; i < maze->room_count; i++) {
+        MazeRoom *room  = &maze->rooms[i];
+        room->column   -= left;
+        room->row      -= top;
+        maze->columns   = room->column >= maze->columns ? room->column + 1 : maze->columns;
+        maze->rows      = room->row >= maze->rows ? room->row + 1 : maze->rows;
+    }
+    qsort(maze->rooms, (size_t)maze->room_count, sizeof(MazeRoom), Maze__CompareRooms);
+    maze->entrance = Maze__FindRoom(maze, maze->room_count, column, row); // It was the first one, at 0, 0
+}

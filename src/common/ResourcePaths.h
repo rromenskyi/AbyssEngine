@@ -42,6 +42,7 @@
 // -- Levels
 #define TILES_PATH          "/data/global/tiles/%s"
 #define TABLE_LEVELS        "/data/global/excel/Levels.txt"
+#define TABLE_LEVEL_MAZES   "/data/global/excel/LvlMaze.txt"
 #define TABLE_LEVEL_TYPES   "/data/global/excel/LvlTypes.txt"
 #define TABLE_LEVEL_WARPS   "/data/global/excel/LvlWarp.txt"
 #define TABLE_LEVEL_PRESETS "/data/global/excel/LvlPrest.txt"

@@ -1,10 +1,11 @@
 // Players with different computers must get the same world from the same seed. If a change of the generators is meant
 // to make other worlds, put the new sums here, and raise SESSION_VERSION.
 #undef NDEBUG
-#include "../src/common/Cave.h"
+#include "../src/common/Maze.h"
 #include "../src/common/Wilderness.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 #define SEEDS      200
 #define MOOR_SUM   0xA4C300C9U
@@ -53,11 +54,14 @@ static void add_wilderness(const Wilderness *w) {
     add_points(&w->goal, 1);
 }
 
-static void add_cave(CaveKind kind, uint32_t seed) {
-    const int cave_special[]  = {CAVE_SPECIAL_DOWN, CAVE_SPECIAL_COLDCROW};
-    const int crypt_special[] = {CAVE_SPECIAL_BONEBREAK, CAVE_SPECIAL_TREASURE};
-    Cave      cave;
-    Cave_Generate(&cave, kind, seed, kind == CAVE_KIND_CAVE ? cave_special : crypt_special, 2);
+static void add_cave(MazeKind kind, uint32_t seed) {
+    const int  cave_special[]  = {MAZE_SPECIAL_DOWN, MAZE_SPECIAL_COLDCROW};
+    const int  crypt_special[] = {MAZE_SPECIAL_BONEBREAK, MAZE_SPECIAL_TREASURE};
+    Maze       cave;
+    const bool plain = kind == MAZE_KIND_CAVE;
+    MazePlan   plan  = {.kind = kind, .rooms = plain ? 7 : 12, .seed = seed, .special_count = 2};
+    memcpy(plan.specials, plain ? cave_special : crypt_special, 2 * sizeof(int));
+    Maze_Generate(&cave, &plan);
     add(cave.room_count);
     add(cave.entrance);
     for (int i = 0; i < cave.room_count; i++) {
@@ -96,11 +100,11 @@ int main(void) {
     }
     check("graves", GRAVES_SUM);
     for (uint32_t seed = 0; seed < SEEDS; seed++) {
-        add_cave(CAVE_KIND_CAVE, seed * 7919U);
+        add_cave(MAZE_KIND_CAVE, seed * 7919U);
     }
     check("cave", CAVE_SUM);
     for (uint32_t seed = 0; seed < SEEDS; seed++) {
-        add_cave(CAVE_KIND_CRYPT, seed * 7919U);
+        add_cave(MAZE_KIND_CRYPT, seed * 7919U);
     }
     check("crypt", CRYPT_SUM);
     return 0;

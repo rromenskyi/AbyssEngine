@@ -68,9 +68,9 @@ add_executable(wilderness_test ./WildernessTest.c ../src/common/Wilderness.c)
 
 add_test(NAME wilderness_test COMMAND $<TARGET_FILE:wilderness_test>)
 
-add_executable(cave_test ./CaveTest.c ../src/common/Cave.c)
+add_executable(maze_test ./MazeTest.c ../src/common/Maze.c)
 
-add_test(NAME cave_test COMMAND $<TARGET_FILE:cave_test>)
+add_test(NAME maze_test COMMAND $<TARGET_FILE:maze_test>)
 
 add_executable(combat_test ./CombatTest.c ../src/common/Combat.c)
 
@@ -147,9 +147,13 @@ endif ()
 add_test(NAME network_test COMMAND $<TARGET_FILE:network_test>)
 set_tests_properties(network_test PROPERTIES TIMEOUT 60)
 
-add_executable(world_test ./WorldTest.c ../src/common/Wilderness.c ../src/common/Cave.c)
+add_executable(world_test ./WorldTest.c ../src/common/Wilderness.c ../src/common/Maze.c)
 
 add_test(NAME world_test COMMAND $<TARGET_FILE:world_test>)
+
+add_executable(regions_test ./RegionsTest.c ../src/common/Regions.c)
+
+add_test(NAME regions_test COMMAND $<TARGET_FILE:regions_test>)
 
 add_executable(level_info_test ./LevelInfoTest.c ../src/common/World.c ../src/types/DataTable.c)
 

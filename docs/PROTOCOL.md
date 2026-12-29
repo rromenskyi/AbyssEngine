@@ -1,4 +1,4 @@
-# Network protocol, version 6
+# Network protocol, version 7
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -22,6 +22,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 4       | Writing and talking to each other: the events 17 and 18 |
 | 5       | Broken connections come back: tickets and counters in HELLO, WELCOME and PING, AWAY and BYE |
 | 6       | How well an item is made, whether it is ethereal and whose name it has in *item*, more stats for items |
+| 7       | Areas have the ids of their levels in the table of the game |
 
 ## Roles
 
@@ -137,7 +138,7 @@ class (up to 3), 16 texts with the look of the body parts (up to 4 each), in the
 `src/common/HeroLook.h`. The looks only consist of letters and digits, as they become parts of file names. Then what matters when the hero is attacked: u32 defense, u8 block, u8 dodge, u8 dodge of
 missiles (all three in percent), u16 damage to attackers, u16 the same in percent of their damage.
 
-**pose**: u8 area (the order of `enum AreaId` in `src/scenes/SceneGame.c`), position x, position y, u8 animation (the
+**pose**: u8 area (the id of the level in the table of the game; the town of the first act belongs to level 2), position x, position y, u8 animation (the
 order of `CharacterMode` in `src/drawing/Character.h`), u8 1 if it is played once and 0 if it repeats, u8 a counter of
 those that were played once, u16 direction (a full circle is 65536), u8 life in percent, u8 1 if the hero cannot be
 attacked.
