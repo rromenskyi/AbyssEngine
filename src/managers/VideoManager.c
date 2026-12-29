@@ -326,7 +326,8 @@ void VideoManager_StopVideo(void) {
 int VideoManager__StreamRead(void *opaque, uint8_t *buf, int buf_size) {
     VideoManager *vm = (VideoManager *)opaque;
 
-    return vm->is_playing ? (int)MpqStream_Read(vm->mpq_stream, buf, 0, buf_size) : 0;
+    const int result = vm->is_playing ? (int)MpqStream_Read(vm->mpq_stream, buf, 0, buf_size) : 0;
+    return result == 0 ? AVERROR_EOF : result; // FFmpeg asks again and again after 0
 }
 
 int64_t VideoManager__StreamSeek(void *opaque, int64_t offset, int whence) {

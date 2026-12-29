@@ -33,7 +33,7 @@ int audio_stream_read_callback(void *opaque, unsigned char *buffer, const int si
     const AudioStream *audio_stream = (AudioStream *)opaque;
 
     const int result = MpqStream_Read(audio_stream->stream, buffer, 0, size);
-    return result;
+    return result == 0 ? AVERROR_EOF : result; // FFmpeg asks again and again after 0
 }
 
 int64_t audio_stream_seek_callback(void *opaque, const int64_t offset, const int whence) {
