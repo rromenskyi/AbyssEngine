@@ -8,7 +8,7 @@
 #include "../common/ResourcePaths.h"
 #include "../types/DCC.h"
 #include "../types/Palette.h"
-#include "../util/Blur.h"
+#include "Detail.h"
 #include "Draw.h"
 #include "Population.h"
 #include <math.h>
@@ -763,15 +763,10 @@ static void Missiles__LoadImage(Image *image, const DCCFrame *frame, bool glows,
     for (size_t i = 0; i < count; i++) {
         pixels[i] = frame->pixels[i] == 0 ? 0 : palette->entries[frame->pixels[i]];
     }
-    Blur_Apply(pixels, frame->width, frame->height, AbyssConfiguration_GetTextureBlur(), true);
     image->bounds  = (SDL_Rect){frame->left, frame->top, frame->width, frame->height};
-    image->texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, frame->width,
-                                       frame->height);
-    if (image->texture == NULL) {
-        LOG_ERROR("Could not create a missile texture: %s", SDL_GetError());
-    } else {
-        SDL_UpdateTexture(image->texture, NULL, pixels, frame->width * (int)sizeof(uint32_t));
-        SDL_SetTextureBlendMode(image->texture, glows ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    image->texture = Detail_CreateTexture(pixels, frame->width, frame->height, true);
+    if (image->texture != NULL && glows) {
+        SDL_SetTextureBlendMode(image->texture, SDL_BLENDMODE_ADD);
     }
     free(pixels);
 }

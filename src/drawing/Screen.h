@@ -4,8 +4,9 @@
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 
-// The picture of the game has 800x600 pixels and is stretched to the window. Texts and the cursor can be drawn with all
-// pixels of the window instead. They still are above everything that was drawn before and below everything after.
+// The picture of the game has 800x600 pixels, or twice as many each way with fine textures, and is stretched to the
+// window. Everybody draws as if it had 800x600. Texts and the cursor can be drawn with all pixels of the window
+// instead. They still are above everything that was drawn before and below everything after.
 
 void Screen_CreateSingleton(void);
 void Screen_DestroySingleton(void);

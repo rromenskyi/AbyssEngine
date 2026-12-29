@@ -56,6 +56,13 @@ endif ()
 
 add_test(NAME hirelings_test COMMAND $<TARGET_FILE:hirelings_test>)
 
+add_executable(enlarge_test ./EnlargeTest.c ../src/util/Enlarge.c)
+if (UNIX)
+    target_link_libraries(enlarge_test m)
+endif ()
+
+add_test(NAME enlarge_test COMMAND $<TARGET_FILE:enlarge_test>)
+
 add_executable(blur_test ./BlurTest.c ../src/util/Blur.c)
 
 add_test(NAME blur_test COMMAND $<TARGET_FILE:blur_test>)

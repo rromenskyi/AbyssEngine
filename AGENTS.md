@@ -82,7 +82,9 @@ Working:
 - Texts and the cursor with all pixels of the window, if the user has an archive with outline fonts. `Screen.c` keeps
   the order of everything that is drawn
 - Fallen shamans that shoot fire and raise the dead
-- Softened images of the map and the characters (`TextureBlur` in `abyss.ini`)
+- A picture with twice the pixels each way, and images that are enlarged along their lines when they are seen for the first
+  time (`src/util/Enlarge.c`, `Detail.c`, `FineTextures` in `abyss.ini`). Tiles are released when the hero leaves the map
+- Softened images of the map and the characters without them (`TextureBlur`)
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 

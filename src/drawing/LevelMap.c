@@ -9,7 +9,7 @@
 #include "../types/DT1.h"
 #include "../types/DataTable.h"
 #include "../types/Palette.h"
-#include "../util/Blur.h"
+#include "Detail.h"
 #include "Draw.h"
 #include <math.h>
 #include <stdlib.h>
@@ -61,7 +61,8 @@ enum Orientation {
 typedef struct MapTile {
     const DT1Tile *tile;
     SDL_Texture   *texture;
-    uint32_t       file; // Bit of its file in the masks of the layouts
+    bool           failed; // There cannot be a texture
+    uint32_t       file;   // Bit of its file in the masks of the layouts
 } MapTile;
 
 // All tiles of a level type
@@ -92,6 +93,7 @@ typedef struct Warp {
 } Warp;
 
 struct LevelMap {
+    const Palette *palette;
     int            level_id; // Zero for the town and the Blood Moor
     int            type;     // Of the tiles
     bool           cave;
@@ -178,12 +180,17 @@ static bool LevelMap__LoadTileSets(TileSets *sets, const DataTable *types, int l
     return sets->tile_count > 0;
 }
 
-static void LevelMap__DestroyTileSets(TileSets *sets) {
+static void LevelMap__ReleaseTextures(TileSets *sets) {
     for (size_t i = 0; sets->tiles != NULL && i < sets->tile_count; i++) {
         if (sets->tiles[i].texture != NULL) {
             SDL_DestroyTexture(sets->tiles[i].texture);
+            sets->tiles[i].texture = NULL;
         }
     }
+}
+
+static void LevelMap__DestroyTileSets(TileSets *sets) {
+    LevelMap__ReleaseTextures(sets);
     for (int i = 0; i < MAX_TILE_SETS; i++) {
         DT1_Destroy(&sets->files[i]);
     }
@@ -212,14 +219,28 @@ static DS1 *LevelMap__LoadLayout(const DataTable *presets, int row, int file_num
     return result;
 }
 
-static void LevelMap__CreateTexture(LevelMap *map, MapTile *map_tile, const Palette *palette) {
+// The images are made when they are drawn for the first time
+static void LevelMap__UseTile(LevelMap *map, const MapTile *map_tile) {
     const DT1Tile *tile = map_tile->tile;
-    if (map_tile->texture != NULL || tile->width == 0) {
+    if (tile->width == 0) {
         return;
     }
+    const int left     = -tile->offset_x;
+    const int right    = tile->offset_x + (int)tile->width - (TILE_HALF_WIDTH * 2);
+    const int top      = tile->roof_height - tile->offset_y;
+    const int bottom   = tile->offset_y + (int)tile->height;
+    map->margin_x      = SDL_max(map->margin_x, SDL_max(left, right));
+    map->margin_top    = SDL_max(map->margin_top, top);
+    map->margin_bottom = SDL_max(map->margin_bottom, bottom);
+}
 
-    const size_t count  = (size_t)tile->width * tile->height;
-    uint32_t    *pixels = malloc(count * sizeof(uint32_t));
+static void LevelMap__CreateTexture(MapTile *map_tile, const Palette *palette) {
+    const DT1Tile *tile  = map_tile->tile;
+    const size_t   count = (size_t)tile->width * tile->height;
+    if (count == 0 || map_tile->failed) {
+        return;
+    }
+    uint32_t *pixels = malloc(count * sizeof(uint32_t));
     FAIL_IF_NULL(pixels);
     for (size_t i = 0; i < count; i++) {
         if (tile->pixels[i] == 0) {
@@ -228,27 +249,10 @@ static void LevelMap__CreateTexture(LevelMap *map, MapTile *map_tile, const Pale
             pixels[i] = tile->orientation == ORIENTATION_SHADOW ? SHADOW_ALPHA : palette->entries[tile->pixels[i]];
         }
     }
-
     // Neighboring tiles have to fit together, so their edges stay as they are
-    Blur_Apply(pixels, (int)tile->width, (int)tile->height, AbyssConfiguration_GetTextureBlur(), false);
-
-    map_tile->texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
-                                          (int)tile->width, (int)tile->height);
-    if (map_tile->texture == NULL) {
-        LOG_ERROR("Could not create a tile texture: %s", SDL_GetError());
-    } else {
-        SDL_UpdateTexture(map_tile->texture, NULL, pixels, (int)(tile->width * sizeof(uint32_t)));
-        SDL_SetTextureBlendMode(map_tile->texture, SDL_BLENDMODE_BLEND);
-    }
+    map_tile->texture = Detail_CreateTexture(pixels, (int)tile->width, (int)tile->height, false);
+    map_tile->failed  = map_tile->texture == NULL;
     free(pixels);
-
-    const int left     = -tile->offset_x;
-    const int right    = tile->offset_x + (int)tile->width - (TILE_HALF_WIDTH * 2);
-    const int top      = tile->roof_height - tile->offset_y;
-    const int bottom   = tile->offset_y + (int)tile->height;
-    map->margin_x      = SDL_max(map->margin_x, SDL_max(left, right));
-    map->margin_top    = SDL_max(map->margin_top, top);
-    map->margin_bottom = SDL_max(map->margin_bottom, bottom);
 }
 
 typedef struct TileSource {
@@ -279,7 +283,7 @@ static MapTile *LevelMap__FindTile(LevelMap *map, const TileSource *source, int 
             if (pass == 0) {
                 total += rarity;
             } else if (position < rarity) {
-                LevelMap__CreateTexture(map, candidate, source->palette);
+                LevelMap__UseTile(map, candidate);
                 return candidate;
             } else {
                 position -= rarity;
@@ -291,7 +295,7 @@ static MapTile *LevelMap__FindTile(LevelMap *map, const TileSource *source, int 
     }
 
     if (first != NULL) {
-        LevelMap__CreateTexture(map, first, source->palette);
+        LevelMap__UseTile(map, first);
     }
     return first;
 }
@@ -966,6 +970,7 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
     FAIL_IF_NULL(result);
 
     const Palette *palette = Palette_Get(palette_name);
+    result->palette        = palette;
     result->town           = level_id != LEVEL_ID_BLOOD_MOOR && World_IsTown(world, level_id);
     bool loaded            = false;
     if (level_id == LEVEL_ID_BLOOD_MOOR) {
@@ -1005,6 +1010,11 @@ void LevelMap_Destroy(LevelMap **map) {
     free((*map)->wilderness_name);
     free(*map);
     *map = NULL;
+}
+
+void LevelMap_ReleaseImages(LevelMap *map) {
+    LevelMap__ReleaseTextures(&map->town_tiles);
+    LevelMap__ReleaseTextures(&map->wilderness_tiles);
 }
 
 int LevelMap_GetLevelAt(const LevelMap *map, double x, double y) {
@@ -1140,42 +1150,57 @@ void LevelMap_WorldToSubtile(double world_x, double world_y, double *x, double *
     *y                      = (sum - difference) / 2;
 }
 
-static void LevelMap__DrawTile(const MapTile *map_tile, int x, int y) {
-    if (map_tile == NULL || map_tile->texture == NULL) {
+// The part of the map that is drawn
+typedef struct View {
+    const Palette *palette;
+    int            width;
+    int            height;
+} View;
+
+static void LevelMap__DrawTile(const View *view, MapTile *map_tile, int x, int y) {
+    if (map_tile == NULL) {
         return;
     }
     const DT1Tile *tile = map_tile->tile;
     const SDL_Rect dest = {x - TILE_HALF_WIDTH + tile->offset_x, y + tile->offset_y, (int)tile->width,
                            (int)tile->height};
-    Draw_Texture(map_tile->texture, NULL, &dest);
+    if (dest.x >= view->width || dest.y >= view->height || dest.x + dest.w <= 0 || dest.y + dest.h <= 0) {
+        return;
+    }
+    if (map_tile->texture == NULL) {
+        LevelMap__CreateTexture(map_tile, view->palette);
+    }
+    if (map_tile->texture != NULL) {
+        Draw_Texture(map_tile->texture, NULL, &dest);
+    }
 }
 
 enum DrawPass { PASS_LOWER_WALLS, PASS_FLOORS, PASS_SHADOWS, PASS_WALLS, PASS_ROOFS, PASS_COUNT };
 
-static void LevelMap__DrawCell(const MapCell *cell, enum DrawPass pass, int x, int y) {
+static void LevelMap__DrawCell(const View *view, const MapCell *cell, enum DrawPass pass, int x, int y) {
     switch (pass) {
     case PASS_LOWER_WALLS:
         for (int i = 0; i < MAX_LAYERS; i++) {
-            LevelMap__DrawTile(cell->lower_walls[i], x, y + TILE_HEIGHT);
+            LevelMap__DrawTile(view, cell->lower_walls[i], x, y + TILE_HEIGHT);
         }
         break;
     case PASS_FLOORS:
         for (int i = 0; i < DS1_MAX_FLOORS; i++) {
-            LevelMap__DrawTile(cell->floors[i], x, y);
+            LevelMap__DrawTile(view, cell->floors[i], x, y);
         }
         break;
     case PASS_SHADOWS:
-        LevelMap__DrawTile(cell->shadow, x, y + TILE_HEIGHT);
+        LevelMap__DrawTile(view, cell->shadow, x, y + TILE_HEIGHT);
         break;
     case PASS_WALLS:
         for (int i = 0; i < MAX_LAYERS; i++) {
-            LevelMap__DrawTile(cell->walls[i], x, y + TILE_HEIGHT);
+            LevelMap__DrawTile(view, cell->walls[i], x, y + TILE_HEIGHT);
         }
         break;
     case PASS_ROOFS:
         for (int i = 0; i < DS1_MAX_WALLS; i++) {
             if (cell->roofs[i] != NULL) {
-                LevelMap__DrawTile(cell->roofs[i], x, y - cell->roofs[i]->tile->roof_height);
+                LevelMap__DrawTile(view, cell->roofs[i], x, y - cell->roofs[i]->tile->roof_height);
             }
         }
         break;
@@ -1234,10 +1259,11 @@ static void LevelMap__DrawObjects(const LevelMap *map, const MapObject *objects,
 
 void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width, int view_height,
                    const MapObject *objects, size_t object_count) {
-    const int left   = world_x - TILE_HALF_WIDTH - map->margin_x;
-    const int right  = world_x + view_width + TILE_HALF_WIDTH + map->margin_x;
-    const int top    = world_y - TILE_HEIGHT - map->margin_bottom;
-    const int bottom = world_y + view_height + map->margin_top;
+    const View view   = {map->palette, view_width, view_height};
+    const int  left   = world_x - TILE_HALF_WIDTH - map->margin_x;
+    const int  right  = world_x + view_width + TILE_HALF_WIDTH + map->margin_x;
+    const int  top    = world_y - TILE_HEIGHT - map->margin_bottom;
+    const int  bottom = world_y + view_height + map->margin_top;
 
     // Rows of equal depth from back to front
     const int first_row = SDL_max(0, LevelMap__FloorDivide(top, TILE_HALF_HEIGHT));
@@ -1263,7 +1289,8 @@ void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width
                 int       tile_y;
                 LevelMap__TileToWorld(x, y, &tile_x, &tile_y);
                 if (tile_x >= left && tile_x <= right) {
-                    LevelMap__DrawCell(&map->cells[(y * map->width) + x], pass, tile_x - world_x, tile_y - world_y);
+                    LevelMap__DrawCell(&view, &map->cells[(y * map->width) + x], pass, tile_x - world_x,
+                                       tile_y - world_y);
                 }
             }
             if (pass == PASS_WALLS) {

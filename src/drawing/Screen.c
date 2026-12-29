@@ -2,6 +2,7 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
+#include "Detail.h"
 #include "Draw.h"
 #include <math.h>
 
@@ -35,6 +36,7 @@ static SDL_Texture *Screen__CreateTarget(int width, int height, SDL_ScaleMode mo
 
 void Screen_CreateSingleton(void) {
     const bool smooth = AbyssConfiguration_GetSmoothing();
+    const int  detail = Detail_GetScale();
     // The colors in the base are already multiplied with their opacity
     const SDL_BlendMode layers =
         SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
@@ -42,7 +44,8 @@ void Screen_CreateSingleton(void) {
     screen.subtract =
         SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_REV_SUBTRACT,
                                    SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
-    screen.base    = Screen__CreateTarget(WIDTH, HEIGHT, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    screen.base =
+        Screen__CreateTarget(WIDTH * detail, HEIGHT * detail, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     screen.layered = screen.base != NULL && SDL_SetTextureBlendMode(screen.base, layers);
     if (!screen.layered) {
         LOG_WARN("Texts cannot be drawn with all pixels of the window");
@@ -93,6 +96,14 @@ static void Screen__UpdateFrame(void) {
 
 float Screen_GetScale(void) { return screen.frame == NULL ? 1 : (float)screen.frame_width / WIDTH; }
 
+// Every target has its own scale
+static void Screen__UseBase(void) {
+    SDL_SetRenderTarget(sdl_renderer, screen.base);
+    if (screen.base != NULL) {
+        SDL_SetRenderScale(sdl_renderer, (float)Detail_GetScale(), (float)Detail_GetScale());
+    }
+}
+
 static void Screen__Clear(SDL_Texture *target) {
     SDL_SetRenderTarget(sdl_renderer, target);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF);
@@ -105,6 +116,7 @@ void Screen_Begin(void) {
         Screen__Clear(screen.frame);
     }
     Screen__Clear(screen.base); // The window itself if there is no base
+    Screen__UseBase();
 }
 
 static SDL_FRect Screen__Stretch(const SDL_FRect *area) {
@@ -137,7 +149,10 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_F
     const SDL_FRect part_dest = Screen__Stretch(&part_area);
     const SDL_FRect dest      = Screen__Stretch(area);
     SDL_SetRenderTarget(sdl_renderer, screen.frame);
-    SDL_RenderTexture(sdl_renderer, screen.base, &part_area, &part_dest);
+    const float     detail      = (float)Detail_GetScale();
+    const SDL_FRect part_source = {part_area.x * detail, part_area.y * detail, part_area.w * detail,
+                                   part_area.h * detail};
+    SDL_RenderTexture(sdl_renderer, screen.base, &part_source, &part_dest);
     if (clipped) {
         const SDL_FRect clip_area  = {(float)clip.x, (float)clip.y, (float)clip.w, (float)clip.h};
         const SDL_FRect clip_dest  = Screen__Stretch(&clip_area);
@@ -148,7 +163,7 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_F
     SDL_SetRenderClipRect(sdl_renderer, NULL);
 
     // A border stays in the base, otherwise the transparent part would shine through at the edges
-    SDL_SetRenderTarget(sdl_renderer, screen.base);
+    Screen__UseBase();
     const SDL_Rect inner = {part.x + 1, part.y + 1, part.w - 2, part.h - 2};
     if (inner.w > 0 && inner.h > 0) {
         SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_NONE);

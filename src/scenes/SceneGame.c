@@ -498,7 +498,10 @@ static void Game__ForgetGoals(SceneGame *scene) {
 }
 
 static void Game__UseArea(SceneGame *scene, int id) {
-    const Area *area  = &scene->areas[id];
+    const Area *area = &scene->areas[id];
+    if (scene->map != NULL && scene->map != area->map) {
+        LevelMap_ReleaseImages(scene->map);
+    }
     scene->area       = id;
     scene->map        = area->map;
     scene->population = area->population;

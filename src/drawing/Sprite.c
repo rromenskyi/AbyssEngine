@@ -3,6 +3,7 @@
 #include "../common/Logging.h"
 #include "../types/DC6.h"
 #include "../types/Palette.h"
+#include "Detail.h"
 #include "Draw.h"
 #include <ctype.h>
 #include <stdlib.h>
@@ -99,9 +100,6 @@ void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name)
         DC6_GetFrameSize(dc6, i, &spr_frame->width, &spr_frame->height);
         DC6_GetFrameOffset(dc6, i, &spr_frame->offset_x, &spr_frame->offset_y);
 
-        spr_frame->texture = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
-                                               (int)spr_frame->width, (int)spr_frame->height);
-
         uint32_t *pixels = malloc((size_t)spr_frame->width * spr_frame->height * 4);
         FAIL_IF_NULL(pixels);
         memset(pixels, 0, (size_t)spr_frame->width * spr_frame->height * 4);
@@ -110,7 +108,8 @@ void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name)
             pixels[idx] = Palette->entries[frame_pixel_data[idx]];
         }
 
-        SDL_UpdateTexture(spr_frame->texture, NULL, pixels, (int)spr_frame->width * 4);
+        // Panels consist of several images that have to fit together
+        spr_frame->texture = Detail_CreateTexture(pixels, (int)spr_frame->width, (int)spr_frame->height, false);
         free(pixels);
     }
 

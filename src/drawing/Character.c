@@ -7,7 +7,7 @@
 #include "../types/COF.h"
 #include "../types/DCC.h"
 #include "../types/Palette.h"
-#include "../util/Blur.h"
+#include "Detail.h"
 #include "Draw.h"
 #include <ctype.h>
 #include <math.h>
@@ -367,16 +367,8 @@ static void Character__ComposeFrame(Frame *frame, const DCCFrame *const *parts, 
         }
     }
 
-    Blur_Apply(pixels, bounds.w, bounds.h, AbyssConfiguration_GetTextureBlur(), true);
-    frame->bounds = bounds;
-    frame->texture =
-        SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC, bounds.w, bounds.h);
-    if (frame->texture == NULL) {
-        LOG_ERROR("Could not create a character texture: %s", SDL_GetError());
-    } else {
-        SDL_UpdateTexture(frame->texture, NULL, pixels, bounds.w * (int)sizeof(uint32_t));
-        SDL_SetTextureBlendMode(frame->texture, SDL_BLENDMODE_BLEND);
-    }
+    frame->bounds  = bounds;
+    frame->texture = Detail_CreateTexture(pixels, bounds.w, bounds.h, true);
     free(pixels);
 }
 

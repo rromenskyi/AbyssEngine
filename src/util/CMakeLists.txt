@@ -3,6 +3,7 @@ target_sources(${PROJECT_NAME}
         BitReader.c BitReader.h
         Blur.c Blur.h
         Crypto.c Crypto.h
+        Enlarge.c Enlarge.h
         Huffman.c Huffman.h
         Implode.c Implode.h
         Mutex.c Mutex.h

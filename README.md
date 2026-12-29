@@ -221,7 +221,15 @@ It can also be written by hand, from the template `content/abyss.ini`.
 
 Set `Smoothing = false` in the `[Graphics]` section for sharp pixels when the window is larger than 800x600.
 
+### Fine textures
+
+The images of the game files are enlarged while the game runs, with smooth lines and sharp outlines. Nothing is written
+to the disk. Set `FineTextures = false` in the `[Graphics]` section of `abyss.ini` for the images as they are, for example
+on a slow computer.
+
 ### Texture blur
+
+This only matters without fine textures.
 
 `TextureBlur` in the `[Graphics]` section of `abyss.ini` sets how soft the map, the hero, the people and the monsters
 look. Panels, items and text always stay sharp.

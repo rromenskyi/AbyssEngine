@@ -57,9 +57,10 @@ typedef struct MapObject {
 
 // Loads a level. The seed picks the layout and the tile variations. The Blood Moor comes with the town. Returns NULL if
 // the level cannot be loaded.
-LevelMap   *LevelMap_Create(const World *world, const char *palette_name, int level_id, uint32_t seed);
-void        LevelMap_Destroy(LevelMap **map);
-int         LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
+LevelMap *LevelMap_Create(const World *world, const char *palette_name, int level_id, uint32_t seed);
+void      LevelMap_Destroy(LevelMap **map);
+void      LevelMap_ReleaseImages(LevelMap *map); // Those of a map nobody looks at. They are made again when it is drawn
+int       LevelMap_GetLevelAt(const LevelMap *map, double x, double y); // Id of the level a subtile belongs to
 const char *LevelMap_GetName(const LevelMap *map, int level_id);
 
 // Entrances and stairs that lead to other levels
