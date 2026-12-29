@@ -23,10 +23,10 @@
 
 typedef struct CharacterKind {
     int         act;
-    uint32_t    id;         // In the map
-    const char *table_name; // In the monster table
-    const char *name;       // Shown to the player, NULL for animals
-    bool        wanders;    // Walks around without a path in the map
+    uint32_t    id;      // In the map
+    const char *token;   // Of the images in the monster table, some people look different in every act
+    const char *name;    // Shown to the player, NULL for animals and those who have nothing to say
+    bool        wanders; // Walks around without a path in the map
 } CharacterKind;
 
 typedef struct ObjectKind {
@@ -40,17 +40,32 @@ typedef struct ObjectKind {
     int         number;
 } ObjectKind;
 
-// TODO: Read the names from the string tables of the game
+// The numbers of people are in no table. Where they stand on the map tells who they are.
 static const CharacterKind character_kinds[] = {
-    {1, 0,  "Gheed",       "Gheed",        false},
-    {1, 1,  "DeckardCain", "Deckard Cain", false},
-    {1, 2,  "Akara",       "Akara",        false},
-    {1, 3,  "chicken",     NULL,           true },
-    {1, 4,  "RogueTown",   "Rogue",        false},
-    {1, 5,  "Kashya",      "Kashya",       false},
-    {1, 7,  "Warriv",      "Warriv",       false},
-    {1, 8,  "Charsi",      "Charsi",       false},
-    {1, 13, "Cow",         NULL,           true },
+    {1, 0,  "GH", "Gheed",        false},
+    {1, 1,  "DC", "Deckard Cain", false},
+    {1, 2,  "PS", "Akara",        false},
+    {1, 3,  "CK", NULL,           true },
+    {1, 4,  "RG", "Rogue",        false},
+    {1, 5,  "RC", "Kashya",       false},
+    {1, 7,  "WA", "Warriv",       false},
+    {1, 8,  "CI", "Charsi",       false},
+    {1, 13, "CW", NULL,           true },
+    {2, 0,  "WX", "Warriv",       false},
+    {2, 1,  "AS", "Atma",         false},
+    {2, 2,  "DR", "Drognan",      false},
+    {2, 3,  "OF", "Fara",         false},
+    {2, 8,  "GR", "Greiz",        false},
+    {2, 9,  "EL", "Elzix",        false},
+    {2, 10, "LY", "Lysander",     false},
+    {2, 11, "MS", "Meshif",       false},
+    {2, 12, "GE", "Geglash",      false},
+    {2, 20, "2D", "Deckard Cain", false},
+    {2, 22, "2M", NULL,           true },
+    {2, 23, "GU", NULL,           true },
+    {2, 24, "JE", "Jerhyn",       false},
+    {2, 25, "M1", NULL,           false},
+    {2, 26, "M2", NULL,           false},
 };
 
 enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED };
@@ -139,7 +154,7 @@ static bool Population__CreateCharacter(Population *population, Entity *entity, 
             kind = &character_kinds[i];
         }
     }
-    const int row = kind == NULL ? DATA_TABLE_NOT_FOUND : DataTable_FindRowByText(monsters, "namco", kind->table_name);
+    const int row = kind == NULL ? DATA_TABLE_NOT_FOUND : DataTable_FindRowByText(monsters, "Code", kind->token);
     if (row == DATA_TABLE_NOT_FOUND) {
         LOG_DEBUG("Unknown character %u on the map", entity->source->id);
         return false;
