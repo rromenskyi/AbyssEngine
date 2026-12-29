@@ -48,5 +48,28 @@ int main(void) {
     for (int i = 0; i < SOUND_MIXER_VOICES; i++) {
         assert((mixer.voices[i].samples == NULL) == (i == 3));
     }
+
+    // A loop starts over, is only there once, follows its volume and is never replaced
+    static int16_t hum[3] = {1000, 2000, 3000};
+    mixer                 = (SoundMixer){0};
+    SoundMixer_Loop(&mixer, hum, 3, 1);
+    for (int i = 0; i < 9; i++) {
+        SoundMixer_Loop(&mixer, hum, 3, 1);
+        assert(SoundMixer_GetSample(&mixer) == 1000 * (1 + (i % 3)));
+    }
+    SoundMixer_Loop(&mixer, hum, 3, 0.5F);
+    assert(SoundMixer_GetSample(&mixer) == 500);
+    for (int i = 0; i <= SOUND_MIXER_VOICES; i++) {
+        SoundMixer_Play(&mixer, sounds[i], 10000, 1);
+    }
+    int loops = 0;
+    for (int i = 0; i < SOUND_MIXER_VOICES; i++) {
+        loops += mixer.voices[i].samples == hum;
+    }
+    assert(loops == 1);
+    SoundMixer_Stop(&mixer, hum);
+    for (int i = 0; i < SOUND_MIXER_VOICES; i++) {
+        assert(mixer.voices[i].samples != hum);
+    }
     return 0;
 }

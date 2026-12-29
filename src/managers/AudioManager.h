@@ -18,6 +18,7 @@ void     AudioManager_DestroySingleton(void);
 void     AudioManager_Update(void);
 void     AudioManager_PlayMusic(const char *path, bool loop);
 void     AudioManager_PlaySound(const char *path, float volume);  // Volume from 0 to 1
+void     AudioManager_LoopSound(const char *path, float volume);  // Goes on until the volume is zero
 uint32_t AudioManager_PlaySpeech(const char *path, float volume); // Interrupts the last one. Returns its length
 void     AudioManager_StopSpeech(void);                           // in milliseconds, or 0
 

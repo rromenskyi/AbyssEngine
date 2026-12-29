@@ -251,6 +251,23 @@ void AudioManager_PlaySound(const char *path, float volume) {
     SDL_UnlockAudioStream(audio_manager->output);
 }
 
+void AudioManager_LoopSound(const char *path, float volume) {
+    if (audio_manager == NULL || !audio_manager->audio_available || path[0] == '\0') {
+        return;
+    }
+    const Sound *sound = AudioManager__GetSound(path);
+    if (sound->samples == NULL) {
+        return;
+    }
+    SDL_LockAudioStream(audio_manager->output);
+    if (volume > 0) {
+        SoundMixer_Loop(&audio_manager->mixer, sound->samples, sound->count, volume);
+    } else {
+        SoundMixer_Stop(&audio_manager->mixer, sound->samples);
+    }
+    SDL_UnlockAudioStream(audio_manager->output);
+}
+
 void AudioManager_StopSpeech(void) {
     if (audio_manager == NULL || audio_manager->speech.samples == NULL) {
         return; // Scenes are destroyed after the sound

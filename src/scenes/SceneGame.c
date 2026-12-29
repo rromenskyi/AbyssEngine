@@ -94,8 +94,12 @@
 #define TELEPORT_SOUND   "ESOUND_SORCERESS_TELEPORT"
 #define SEARCH_SOUND     "ESOUND_BARBARIAN_FINDOBJECT"
 #define HIT_RANGE        2.6
-#define HIDDEN_ROLLS     2 // How often a body or a hiding place may have something
-#define FEW_LEFT         5 // From this number on every kill in the Den of Evil is announced
+#define HIDDEN_ROLLS     2   // How often a body or a hiding place may have something
+#define BODY_ROLLS       50  // Until something falls out
+#define BODY_LUCK        200 // Percent, as if the hero had things for it
+#define FLIES_SOUND      "ESOUND_OBJECT_FLIES_LOOP"
+#define FLIES_RANGE      14 // Subtiles
+#define FEW_LEFT         5  // From this number on every kill in the Den of Evil is announced
 
 #define RING_CODE       "rin"
 #define RING_LEVEL      15
@@ -166,6 +170,7 @@ typedef struct SceneGame {
     GameSound    portal_sound;
     GameSound    travel_sound;
     GameSound    waypoint_sound;
+    GameSound    flies_sound;
     Character   *portal_image; // Shared by all, NULL until one is opened
     Portal       portals[SESSION_MAX_PLAYERS];
     int          slot; // Of the own portal, the number of the player
@@ -677,6 +682,7 @@ void *Game_Create(void) {
     result->portal_sound   = GameSound_Find(result->sounds, PORTAL_SOUND);
     result->travel_sound   = GameSound_Find(result->sounds, TRAVEL_SOUND);
     result->waypoint_sound = GameSound_Find(result->sounds, WAYPOINT_SOUND);
+    result->flies_sound    = GameSound_Find(result->sounds, FLIES_SOUND);
 
     Game__UpdateLevel(result);
     TouchManager_SetQuery(Game__GetTouchPlace, Game__DrawTouchIcon, result);
@@ -1558,12 +1564,12 @@ static void Game__Visit(SceneGame *scene, int index) {
 }
 
 // Some of the things that can be worn are magic
-static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quantity, int level) {
+static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quantity, int level, int more_luck) {
     HeroItem result = {.quantity = quantity};
     if (!ItemMagic_IsPossible(kind)) {
         return result;
     }
-    const int   luck    = GamePanels_GetItemStat(scene->panels, ITEM_STAT_MAGIC_FIND);
+    const int   luck    = GamePanels_GetItemStat(scene->panels, ITEM_STAT_MAGIC_FIND) + more_luck;
     ItemQuality quality = Treasure_RollQuality(level, luck, &scene->random);
     if (quality == ITEM_QUALITY_NORMAL && ItemMagic_IsJewelry(kind)) {
         quality = ITEM_QUALITY_MAGIC;
@@ -1575,7 +1581,8 @@ static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quant
 }
 
 // Drops what a treasure class gives. Returns the number of things.
-static int Game__DropTreasure(SceneGame *scene, int area, const char *name, int level, double x, double y) {
+static int Game__DropTreasure(SceneGame *scene, int area, const char *name, int level, int more_luck, double x,
+                              double y) {
     TreasureDrop drops[TREASURE_DROPS_MAX];
     const int    count   = Treasure_Roll(scene->treasures, name, &scene->random, drops);
     int          dropped = 0;
@@ -1589,7 +1596,7 @@ static int Game__DropTreasure(SceneGame *scene, int area, const char *name, int 
                                       ? Treasure_RollGold(level, drops[i].multiplier, &scene->random) *
                                        (100 + GamePanels_GetItemStat(scene->panels, ITEM_STAT_GOLD_FIND)) / 100
                                       : kind->stack_size;
-        const HeroItem item     = Game__MakeItem(scene, kind, quantity, level);
+        const HeroItem item     = Game__MakeItem(scene, kind, quantity, level, more_luck);
         Game__DropIn(scene, area, kind, &item, x, y);
         dropped++;
     }
@@ -1606,24 +1613,29 @@ static void Game__EmptyChest(SceneGame *scene, int id, int index) {
     const int           level = Population_GetLevel(area->population);
     char                name[CHEST_CLASS_MAX_LENGTH + 1];
     const ContainerKind container = Population_GetContainer(area->population, index);
-    if (container != CONTAINER_CHEST) {
-        // Bodies have what a warrior has, hiding places the things of somebody who casts spells. Our own choice.
+    if (container == CONTAINER_STASH) {
+        // Hiding places have the things of somebody who casts spells. Our own choice.
         int dropped = 0;
-        snprintf(name, sizeof(name), "Act %d %s A", LevelMap_GetAct(area->map),
-                 container == CONTAINER_BODY ? "H2H" : "Cast");
+        snprintf(name, sizeof(name), "Act %d Cast A", LevelMap_GetAct(area->map));
         for (int i = 0; i < HIDDEN_ROLLS; i++) {
-            dropped += Game__DropTreasure(scene, id, name, level, x, y);
+            dropped += Game__DropTreasure(scene, id, name, level, 0, x, y);
         }
         if (dropped == 0) {
             GamePanels_ShowMessage(scene->panels, "There is nothing left");
         }
         return;
     }
+    if (container == CONTAINER_BODY) {
+        // Bodies still have the good things of a warrior, in addition to what is in chests. Our own choice, too.
+        snprintf(name, sizeof(name), "Act %d H2H A", LevelMap_GetAct(area->map));
+        for (int i = 0; i < BODY_ROLLS && Game__DropTreasure(scene, id, name, level, BODY_LUCK, x, y) == 0; i++) {
+        }
+    }
     if (!Chests_FindTreasure(scene->treasures, LevelMap_GetAct(area->map), level, name)) {
         LOG_WARN("There is no treasure for chests of level %d", level);
         return;
     }
-    if (Game__DropTreasure(scene, id, name, level, x, y) == 0) {
+    if (Game__DropTreasure(scene, id, name, level, 0, x, y) == 0 && container == CONTAINER_CHEST) {
         GamePanels_ShowMessage(scene->panels, "The chest is empty");
     }
 }
@@ -2037,7 +2049,7 @@ static void Game__OnKill(void *context, int monster) {
     const bool drops = !Monsters_IsRemote(scene->monsters) && !Monsters_WasRaised(scene->monsters, monster);
     if (drops) {
         Game__DropTreasure(scene, scene->area, Monsters_GetTreasure(scene->monsters, monster),
-                           Monsters_GetLevel(scene->monsters, monster), x, y);
+                           Monsters_GetLevel(scene->monsters, monster), 0, x, y);
     }
     if (current_network != NULL && (scene->dead || hypot(x - scene->walker.x, y - scene->walker.y) > SHARE_DISTANCE)) {
         Game__CountDenKill(scene);
@@ -2579,7 +2591,7 @@ static bool Game__SearchCorpse(SceneGame *scene, const SkillCast *cast) {
     }
     const int level = Monsters_GetLevel(scene->monsters, corpse);
     if (info->id == SKILL_FIND_ITEM) {
-        Game__DropTreasure(scene, scene->area, Monsters_GetTreasure(scene->monsters, corpse), level, x, y);
+        Game__DropTreasure(scene, scene->area, Monsters_GetTreasure(scene->monsters, corpse), level, 0, x, y);
         return true;
     }
     char      code[4] = "rvs";
@@ -3185,7 +3197,7 @@ static void Game__OnDistantKill(void *context, int monster) {
     if (!Monsters_WasRaised(monsters, monster)) {
         Monsters_GetPosition(monsters, monster, &x, &y);
         Game__DropTreasure(distant->scene, distant->area, Monsters_GetTreasure(monsters, monster),
-                           Monsters_GetLevel(monsters, monster), x, y);
+                           Monsters_GetLevel(monsters, monster), 0, x, y);
     }
 }
 
@@ -3532,6 +3544,13 @@ static void Game__UpdateNetwork(SceneGame *scene, uint64_t delta) {
 }
 
 // Without the host nothing can be decided. Returns whether the game stands still until the host is back.
+// They get louder close to a body
+static void Game__UpdateFlies(const SceneGame *scene) {
+    const double distance = Population_GetBodyDistance(scene->population, scene->walker.x, scene->walker.y);
+    const double near     = distance < FLIES_RANGE ? 1 - (distance / FLIES_RANGE) : 0;
+    AudioManager_LoopSound(scene->flies_sound.path, scene->flies_sound.volume * (float)near);
+}
+
 static bool Game__IsWaiting(const SceneGame *scene) {
     return current_network != NULL && scene->panels != NULL && Session_IsWaiting(Network_GetSession(current_network));
 }
@@ -3684,6 +3703,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateLevel(scene);
     }
     Population_Update(scene->population, step);
+    Game__UpdateFlies(scene);
     Loot_Update(scene->loot, step);
 
     // Nobody is attacked in the town
@@ -3768,6 +3788,7 @@ void Game_Free(void **scene_ref) {
             SDL_Delay(GOODBYE_STEP);
         }
     }
+    AudioManager_LoopSound(scene->flies_sound.path, 0);
     GamePanels_Destroy(&scene->panels);
     Dialog_Destroy(&scene->dialog);
     Walker_Stop(&scene->walker);

@@ -495,6 +495,17 @@ static Entity *Population__AddEntity(Population *population) {
     return entities;
 }
 
+double Population_GetBodyDistance(const Population *population, double x, double y) {
+    double result = INFINITY;
+    for (size_t i = 0; i < population->count; i++) {
+        const Entity *entity = &population->entities[i];
+        if (entity->chest && entity->container == CONTAINER_BODY) {
+            result = fmin(result, hypot(entity->walker.x - x, entity->walker.y - y));
+        }
+    }
+    return result;
+}
+
 void Population_AddPortal(Population *population, PathPoint cell, int level_id, const char *palette_name) {
     DataTable *objects   = Population__LoadTable(TABLE_OBJECTS);
     const int  row       = DataTable_FindRow(objects, "Id", PORTAL_TABLE_ID);

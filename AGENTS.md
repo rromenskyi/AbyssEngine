@@ -48,7 +48,7 @@ Working:
   Warriv finds them for heroes who have reached the first level of each kind
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
-- Bodies, loose rocks and hidden stashes with small treasures
+- Loose rocks and hidden stashes with small treasures, and bodies with better ones than chests. Flies buzz around them
 - A list of the keys on H (`HelpPanel.c`, new keys belong there)
 - Voices of monsters and allies when they attack, are hit and die
 - Shadows of everybody who stands, and a menu on Esc that stops the game
