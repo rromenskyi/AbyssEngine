@@ -21,8 +21,23 @@
 #define SET_BONUS_MODS    5
 #define SOCKET_CHANCE     4 // One of so many plain items has some
 #define GEM_MODS          3
-#define RUNEWORD_MODS     6
-#define RUNEWORD_TYPES    6
+#define TICKS_PER_SECOND  25
+#define LOW_WORDS         (ITEM_GRADE_COUNT - ITEM_GRADE_LOW)
+
+// Our own numbers
+#define LOW_CHANCE      24 // Percent, less for stronger monsters
+#define LOW_CHANCE_MIN  5
+#define SUPERIOR_CHANCE 12
+#define ETHEREAL_CHANCE 4
+#define LOW_PART        70 // Percent of the damage and the defense of others
+#define LOW_DURABILITY  40
+#define ETHEREAL_PART   140
+#define ETHEREAL_LIFE   60
+#define ETHEREAL_EASE   8 // Points of strength and dexterity
+#define CAST_CHANCE     5 // If the table has none
+#define CAST_CHANCE_MAX 95
+#define RUNEWORD_MODS   6
+#define RUNEWORD_TYPES  6
 
 static bool ItemMagic__IsOfType(const DataTable *types, const char *type, const char *wanted, int depth) {
     if (type[0] == '\0' || depth > MAX_TYPE_DEPTH) {
@@ -69,6 +84,9 @@ static void ItemMagic__Change(HeroItem *item, ItemStat stat, int param, int valu
            (item->properties[index].stat != stat || item->properties[index].param != param)) {
         index++;
     }
+    if (ItemStat_IsCast(stat)) {
+        index = item->property_count; // These cannot be added up
+    }
     if (index >= ITEM_PROPERTIES_MAX) {
         return;
     }
@@ -88,6 +106,18 @@ static bool ItemMagic__AddCharges(HeroItem *item, int skill, int charges, int le
     item->charge_level = level < 1 ? 1 : (level > HERO_SKILL_LEVEL_MAX ? HERO_SKILL_LEVEL_MAX : level);
     item->max_charges  = charges < 1 ? DEFAULT_CHARGES : (charges > MAX_CHARGES ? MAX_CHARGES : charges);
     item->charges      = item->max_charges;
+    return true;
+}
+
+// Skills that work by themselves have to work without the hero doing anything
+static bool ItemMagic__AddCast(HeroItem *item, ItemStat stat, int skill, int chance, int level) {
+    const SkillKind kind  = Skills_GetKind(skill);
+    const int       often = chance < 1 ? CAST_CHANCE : (chance > CAST_CHANCE_MAX ? CAST_CHANCE_MAX : chance);
+    const int       high  = level < 1 ? 1 : (level > ITEM_CHARGE_LEVEL_MAX ? ITEM_CHARGE_LEVEL_MAX : level);
+    if (kind != SKILL_KIND_MISSILE && kind != SKILL_KIND_PLACE && kind != SKILL_KIND_AREA && kind != SKILL_KIND_CURSE) {
+        return false;
+    }
+    ItemMagic__Change(item, stat, skill, (often * ITEM_CAST_CHANCE) + high);
     return true;
 }
 
@@ -113,6 +143,15 @@ bool ItemMagic_AddProperty(HeroItem *item, const char *code, const char *param, 
             }
             return true;
         }
+    }
+    if (strcmp(code, "dmg-pois") == 0) {
+        ItemMagic__Change(item, ITEM_STAT_MIN_POISON, 0, min);
+        ItemMagic__Change(item, ITEM_STAT_MAX_POISON, 0, max);
+        ItemMagic__Change(item, ITEM_STAT_POISON_TIME, 0, number);
+        return true;
+    }
+    if (ItemStat_IsCast(ItemStat_Find(code))) {
+        return ItemMagic__AddCast(item, ItemStat_Find(code), number, min, max);
     }
     if (strcmp(code, "charged") == 0) {
         return ItemMagic__AddCharges(item, number, min, max);
@@ -480,7 +519,127 @@ int ItemMagic_GetMaxDurability(const ItemKind *kind, const HeroItem *item) {
         percent += property->stat == ITEM_STAT_DURABILITY_PERCENT ? property->value : 0;
         more    += property->stat == ITEM_STAT_DURABILITY ? property->value : 0;
     }
-    return kind->durability <= 0 ? 0 : (kind->durability * percent / 100) + more;
+    const int durability = ItemMagic_GetForm(kind, item).durability;
+    return durability <= 0 ? 0 : (durability * percent / 100) + more;
+}
+
+static int ItemMagic__Scale(int value, int percent) {
+    const int result = value * percent / 100;
+    return value > 0 && result < 1 ? 1 : result;
+}
+
+ItemKind ItemMagic_GetForm(const ItemKind *kind, const HeroItem *item) {
+    ItemKind  result  = *kind;
+    const int part    = item->ethereal ? ETHEREAL_PART : (item->grade >= ITEM_GRADE_LOW ? LOW_PART : 100);
+    const int life    = item->ethereal ? ETHEREAL_LIFE : (item->grade >= ITEM_GRADE_LOW ? LOW_DURABILITY : 100);
+    const int ease    = item->ethereal ? ETHEREAL_EASE : 0;
+    int      *parts[] = {&result.min_damage, &result.max_damage, &result.min_throw, &result.max_throw, &result.defense};
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        *parts[i] = ItemMagic__Scale(*parts[i], part);
+    }
+    result.durability         = ItemMagic__Scale(result.durability, life);
+    result.required_strength  = result.required_strength > ease ? result.required_strength - ease : 0;
+    result.required_dexterity = result.required_dexterity > ease ? result.required_dexterity - ease : 0;
+    return result;
+}
+
+// The columns of the table of superior items, the most special ones first
+static const char *ItemMagic__GetSuperiorColumn(const MagicTables *tables, const ItemKind *kind) {
+    static const char *const columns[][2] = {
+        {"shld", "shield" },
+        {"scep", "scepter"},
+        {"wand", "wand"   },
+        {"staf", "staff"  },
+        {"miss", "bow"    },
+        {"thro", "thrown" },
+        {"boot", "boots"  },
+        {"glov", "gloves" },
+        {"belt", "belt"   },
+        {"armo", "armor"  },
+        {"weap", "weapon" }
+    };
+    for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); i++) {
+        if (ItemMagic_IsOfType(tables->types, kind->type, columns[i][0])) {
+            return columns[i][1];
+        }
+    }
+    return NULL;
+}
+
+static void ItemMagic__MakeSuperior(const MagicTables *tables, const ItemKind *kind, uint32_t *random, HeroItem *item) {
+    const DataTable *table  = tables->superior;
+    const char      *column = table == NULL ? NULL : ItemMagic__GetSuperiorColumn(tables, kind);
+    int              result = DATA_TABLE_NOT_FOUND;
+    uint32_t         count  = 0;
+    for (int row = 0; column != NULL && row < DataTable_GetRowCount(table); row++) {
+        if (DataTable_GetInt(table, row, column) != 0 && ItemMagic__Works(table, row) &&
+            Combat_Random(random, ++count) == 0) {
+            result = row;
+        }
+    }
+    if (result == DATA_TABLE_NOT_FOUND) {
+        return;
+    }
+    item->grade = ITEM_GRADE_SUPERIOR;
+    for (int i = 1; i <= 2; i++) {
+        const char *code = ItemMagic__GetMod(table, result, i, "code");
+        if (code[0] != '\0') {
+            ItemMagic_AddProperty(item, code, ItemMagic__GetMod(table, result, i, "param"),
+                                  (int)strtol(ItemMagic__GetMod(table, result, i, "min"), NULL, 10),
+                                  (int)strtol(ItemMagic__GetMod(table, result, i, "max"), NULL, 10), random);
+        }
+    }
+}
+
+void ItemMagic_SetForm(const MagicTables *tables, const ItemKind *kind, int level, uint32_t *random, HeroItem *item) {
+    if (!ItemMagic_IsPossible(kind) || ItemMagic_IsJewelry(kind) || (!kind->weapon && kind->defense <= 0)) {
+        return;
+    }
+    if (item->quality == ITEM_QUALITY_NORMAL && item->title[0] == '\0') {
+        const int bad  = LOW_CHANCE - (level / 2) > LOW_CHANCE_MIN ? LOW_CHANCE - (level / 2) : LOW_CHANCE_MIN;
+        const int roll = (int)Combat_Random(random, 100);
+        if (roll < bad) {
+            item->grade        = (ItemGrade)(ITEM_GRADE_LOW + (int)Combat_Random(random, LOW_WORDS));
+            item->socket_count = 0;
+        } else if (roll < bad + SUPERIOR_CHANCE) {
+            ItemMagic__MakeSuperior(tables, kind, random, item);
+        }
+    }
+    // Sets have to last, and what never breaks would only be better
+    item->ethereal = item->grade < ITEM_GRADE_LOW && item->quality != ITEM_QUALITY_SET &&
+                     ItemMagic_GetMaxDurability(kind, item) > 0 && Combat_Random(random, 100) < ETHEREAL_CHANCE;
+}
+
+void ItemMagic_DescribeName(const MagicTables *tables, const ItemKind *kind, const HeroItem *item, char *text,
+                            size_t size) {
+    static const char *const words[LOW_WORDS] = {"Crude", "Cracked", "Damaged", "Low Quality"};
+    const bool               known            = !item->unidentified && item->title[0] != '\0';
+    const char              *word             = "";
+    if (item->grade == ITEM_GRADE_SUPERIOR) {
+        word = tables->translate == NULL ? "Superior" : tables->translate("Hiquality", "Superior");
+    } else if (item->grade >= ITEM_GRADE_LOW) {
+        const int row = item->grade - ITEM_GRADE_LOW;
+        word          = tables->low != NULL && row < DataTable_GetRowCount(tables->low)
+                            ? ItemMagic__GetName(tables, tables->low, row, "Name")
+                            : words[row];
+    }
+    snprintf(text, size, "%s%s%s%s%s", item->maker, item->maker[0] == '\0' ? "" : "'s ", known ? "" : word,
+             known || word[0] == '\0' ? "" : " ", known ? item->title : kind->name);
+}
+
+void ItemMagic_AddPoison(const HeroItem *item, double *min, double *max, int *milliseconds) {
+    int parts[3] = {0, 0, 0};
+    for (int i = 0; i < item->property_count; i++) {
+        const int part = (int)item->properties[i].stat - ITEM_STAT_MIN_POISON;
+        if (part >= 0 && part < 3) {
+            parts[part] += item->properties[i].value;
+        }
+    }
+    const double ticks  = parts[2] > 0 ? parts[2] : TICKS_PER_SECOND;
+    const int    time   = (int)(ticks * 1000 / TICKS_PER_SECOND);
+    *min               += parts[0] * ticks / 256;
+    *max               += (parts[1] > parts[0] ? parts[1] : parts[0]) * ticks / 256;
+    *milliseconds       = parts[0] + parts[1] > 0 && time > *milliseconds ? time : *milliseconds;
 }
 
 void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item) {

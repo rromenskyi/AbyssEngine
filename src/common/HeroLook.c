@@ -45,22 +45,43 @@ HeroLook HeroLook_Create(const Inventory *inventory) {
     return result;
 }
 
-HeroLook HeroLook_CreateHireling(const InventoryItem *const *items, int count) {
-    HeroLook result = HeroLook__CreateNaked();
-    HeroLook__SetPart(&result, BODY_PART_LEFT_HAND, "sbw");
+static const char *HeroLook__GetHeld(HirelingKind hireling, const ItemKind *kind) {
+    if (hireling <= HIRELING_KIND_COLD) {
+        // The images of short bows are called "sb?", all others are long
+        return kind == NULL || strncmp(kind->look, "sb", 2) == 0 ? "sbw" : "lbw";
+    }
+    if (hireling <= HIRELING_KIND_AIM) {
+        return kind == NULL || strcmp(kind->type, "pole") == 0 ? "glv" : "spr";
+    }
+    return "lsd";
+}
+
+HeroLook HeroLook_CreateHireling(HirelingKind hireling, const InventoryItem *const *items, int count) {
+    const bool rogue     = hireling <= HIRELING_KIND_COLD;
+    const bool wolf      = hireling >= HIRELING_KIND_WOLF_FIRE && hireling <= HIRELING_KIND_WOLF_LIGHTNING;
+    const bool barbarian = hireling == HIRELING_KIND_BARBARIAN;
+    const int  hand      = rogue ? BODY_PART_LEFT_HAND : BODY_PART_RIGHT_HAND;
+    HeroLook   result    = HeroLook__CreateNaked();
+    HeroLook__SetPart(&result, hand, HeroLook__GetHeld(hireling, NULL));
+    if (wolf) {
+        HeroLook__SetPart(&result, BODY_PART_SHIELD, "buc");
+    } else if (barbarian) {
+        HeroLook__SetPart(&result, BODY_PART_HEAD, "");
+        HeroLook__SetPart(&result, BODY_PART_LEFT_HAND, "");
+    }
     for (int i = 0; i < count; i++) {
         const ItemKind *kind = items[i]->kind;
         if (kind->weapon) {
-            // The images of short bows are called "sb?", all others are long
-            const bool is_short = strncmp(kind->look, "sb", 2) == 0;
-            HeroLook__SetPart(&result, BODY_PART_LEFT_HAND, is_short ? "sbw" : "lbw");
+            HeroLook__SetPart(&result, hand, HeroLook__GetHeld(hireling, kind));
         } else if (kind->component == BODY_PART_HEAD) {
-            HeroLook__SetPart(&result, BODY_PART_HEAD, "med"); // All helmets look the same
+            HeroLook__SetPart(&result, BODY_PART_HEAD, barbarian ? "ghm" : "med"); // All helmets look the same
+        } else if (kind->component == BODY_PART_SHIELD) {
+            HeroLook__SetPart(&result, BODY_PART_SHIELD, kind->height > 2 ? "kit" : "buc");
         } else {
             HeroLook__Wear(&result, kind);
         }
     }
-    for (int i = 0; i < BODY_PART_COUNT; i++) {
+    for (int i = 0; i < BODY_PART_COUNT && !barbarian; i++) {
         if (strcmp(result.parts[i], "hvy") == 0) {
             HeroLook__SetPart(&result, i, "med");
         }

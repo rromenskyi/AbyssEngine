@@ -416,6 +416,15 @@ int Skills_GetLevel(const Skills *skills, int index) {
     return skills->levels[index] + skills->bonus[index] + more;
 }
 
+bool Skills_FindInfo(const DataTable *table, int id, SkillInfo *info) {
+    const int row = DataTable_FindRow(table, "Id", id);
+    if (row == DATA_TABLE_NOT_FOUND) {
+        return false;
+    }
+    Skills__LoadInfo(info, table, row);
+    return true;
+}
+
 void Skills_SetBorrowed(Skills *skills, const DataTable *table, const SkillCharges *items, int count) {
     // Keep the chosen ones, although their places may change
     const int left  = skills->left >= skills->count ? skills->infos[skills->left].id : 0;

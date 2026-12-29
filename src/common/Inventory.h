@@ -90,9 +90,12 @@ typedef struct InventoryItem {
 
 // Everything a hero owns. Start with an empty (zeroed) one.
 typedef struct Inventory {
+    HirelingKind  hireling; // Who wears the things in that place
     InventoryItem items[HERO_ITEMS_MAX];
     int           count;
 } Inventory;
+
+bool Inventory_IsForHireling(HirelingKind hireling, const ItemKind *kind, int slot);
 
 // These return the index of an item or NO_ITEM. For equipment, x is the slot.
 int Inventory_FindAt(const Inventory *inventory, ItemPlace place, int x, int y);

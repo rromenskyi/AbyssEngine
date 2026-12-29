@@ -330,7 +330,9 @@ typedef struct Skills {
     int       hotkeys[HERO_HOTKEY_COUNT];
 } Skills;
 
-SkillKind Skills_GetKind(int id); // SKILL_KIND_MISSING if it does not work yet
+SkillKind Skills_GetKind(int id);
+bool      Skills_FindInfo(const DataTable *table, int id,
+                          SkillInfo *info); // For a skill of anybody // SKILL_KIND_MISSING if it does not work yet
 void      Skills_Load(Skills *skills, const DataTable *table, const HeroSave *hero);
 void      Skills_Store(const Skills *skills, HeroSave *hero);
 int       Skills_Find(const Skills *skills, int id);

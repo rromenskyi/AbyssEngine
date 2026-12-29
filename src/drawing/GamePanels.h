@@ -87,9 +87,11 @@ const ItemKind *GamePanels_TakeDropped(GamePanels *panels, HeroItem *item); // T
 SDL_Color       GamePanels_GetColor(const HeroItem *item);                  // For its name
 
 // What magic items do. The first one returns the sum of everything that is worn.
-int                GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
-int                GamePanels_ReduceBlow(const GamePanels *panels, int damage); // Returns what is left
-int                GamePanels_ReduceFire(const GamePanels *panels, int damage);
+int GamePanels_GetItemStat(const GamePanels *panels, ItemStat stat);
+int GamePanels_ReduceBlow(const GamePanels *panels, int damage);        // Returns what is left
+int GamePanels_ReduceFire(GamePanels *panels, int damage);              // A part may heal instead
+int GamePanels_RollCast(GamePanels *panels, ItemStat stat, int *level); // The id of a skill that works now, or zero
+const DataTable   *GamePanels_GetSkillTable(const GamePanels *panels);
 const MagicTables *GamePanels_GetMagic(const GamePanels *panels);
 void               GamePanels_WearWeapon(GamePanels *panels);             // After a blow that hit
 void               GamePanels_WearArmor(GamePanels *panels);              // After a blow of a monster
@@ -142,6 +144,10 @@ bool   GamePanels_TakeHirelingChange(GamePanels *panels);           // True once
 double GamePanels_TakeHirelingHealing(GamePanels *panels);          // What potions gave since the last time
 const DataTable *GamePanels_GetHirelingTable(const GamePanels *panels);
 const char      *GamePanels_GetHirelingName(const HeroHireling *hireling);
+
+// The smith puts the name of the hero on the item that is clicked next
+void GamePanels_StartNaming(GamePanels *panels);
+int  GamePanels_GetNamePrice(const GamePanels *panels);
 
 int GamePanels_IdentifyAll(GamePanels *panels); // Returns how many there were
 

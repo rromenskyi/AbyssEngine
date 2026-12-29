@@ -61,6 +61,7 @@ Dialog *Dialog_Create(void) {
         [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"                 },
         [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"    },
         [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"         },
+        [DIALOG_CHOICE_NAME]         = {"",                "your name on an item"   },
         [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"                  },
     };
     Dialog *result = calloc(1, sizeof(Dialog));

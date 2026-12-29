@@ -54,7 +54,10 @@ Levels start to matter, and classes start to play differently.
 - [x] Sockets, gems, runes and runewords
 - [x] Durability and repairs
 - [x] Gambling
-- [ ] Gold in the stash, and the cost of death
+- [x] Low, superior and ethereal items, and names on them
+- [x] Crushing blows, open wounds, poison and skills that items start
+- [x] Gold in the stash
+- [ ] The cost of death
 
 **Done when** a magic item can be found, identified, worn and felt in a fight.
 
@@ -72,6 +75,7 @@ Levels start to matter, and classes start to play differently.
 - [ ] The remaining monsters of the act
 - [x] Hirelings of the first act
 - [x] Equipment of hirelings
+- [x] Hirelings of the other acts, hired from Warriv until those acts exist
 - [ ] Andariel, and the journey to the east
 
 **Done when** a new hero can play from the first step in the town to the death of Andariel.

@@ -43,6 +43,8 @@ Working:
   their graves, and the quest of Kashya
 - Rogues who follow the hero for gold, or as the reward for Blood Raven. They shoot, learn, are saved with the hero and
   come back from the dead. They use bows, armor and helmets from the hero, and healing potions (`src/common/Hirelings.c`; on the map they are allies like those of skills)
+- Guards of Act II with an aura for the hero, Iron Wolves of Act III and barbarians of Act V. Until those acts exist,
+  Warriv finds them for heroes who have reached the first level of each kind
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Bodies, loose rocks and hidden stashes with small treasures
@@ -68,6 +70,10 @@ Working:
 - Magic and rare items with the affixes of the game files, which count in fights, and identifying them
 - Unique items and sets with their bonuses, sockets for gems, runes and jewels, and runewords
 - Requirements of items, durability, and repairs by Charsi
+- Low, superior and ethereal items (`ItemMagic_GetForm` tells what is left of the numbers of the kind), and the name of
+  the hero on an item, which Charsi writes for gold
+- Crushing blows, open wounds, poison, fear, blindness, absorbed fire and skills that start by themselves on items
+- Gold in the stash, as much as the level allows
 - Items that add to skills, or that have charges of a skill of any class
 - Darkness in the cave, with light around the hero, fires, portals and missiles
 - Trading with Akara, Gheed and Charsi, with the wares and prices of the game files, and gambling with Gheed
@@ -81,7 +87,8 @@ Working:
 
 Not implemented: The Tamoe Highland leads no further, there is
 no tower, and only three quests exist. Hirelings never use Inner Sight, show heavy
-armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out; their prices, how fast they learn and the damage of their special arrows are our own choice. So is
+armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out. The men are silent, and Jab is one hard blow of a guard. Their prices, how fast they learn, their auras and the damage of their arrows, spells and hard blows are our own
+choice. So is
 everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life
 she has. The special chests of the Mausoleum are missing. Corpsefire has none of his special
 abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
@@ -89,13 +96,13 @@ cleared, all of its monsters come back. The rules that arrange the wilderness an
 come from the game files. Rogues cannot be talked to. The level at which they
 offer better items is our own choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around, equipped, dropped,
 picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is no need for them,
-because what they are for does not exist yet. A town portal is gone when the game is left. Gold can be collected and
-spent, but not put into the stash. Affixes with an effect that does not exist yet are never used, and unique items tell
-how many of their properties do not work, like open wounds,
-crushing blows, poison and skills that start by themselves;
+because what they are for does not exist yet. A town portal is gone when the game is left. Affixes with an effect that does not exist yet are never used, and unique items tell
+how many of their properties do not work, like shorter poison, magic arrows and
+everything about stamina;
 the ones that work are in `src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have
 sockets is our own choice, and so are the wear of items, the cost of repairs and the size of lights. Items with charges
-cannot be recharged. Low and superior quality do not exist. Shops neither sell magic
+cannot be recharged. How often items are low, superior or ethereal, what a crushing blow takes, how much open wounds
+bleed and the price of a name are our own choice, and items only start skills that shoot, hit an area or curse. Shops neither sell magic
 items, except for gambling, nor take them back into stock. What lies on the ground is gone when the game is left. The amount of gold in a pile is our own approximation. The
 number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
 open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,

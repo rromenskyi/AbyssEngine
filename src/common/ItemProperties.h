@@ -1,6 +1,7 @@
 #ifndef ABYSS_ITEM_PROPERTIES_H
 #define ABYSS_ITEM_PROPERTIES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 // What magic items can change
@@ -69,8 +70,53 @@ typedef enum ItemStat {
     ITEM_STAT_DURABILITY,
     ITEM_STAT_DURABILITY_PERCENT,
     ITEM_STAT_INDESTRUCTIBLE,
-    ITEM_STAT_REQUIREMENTS, // Percent, less than zero makes them lower
-    ITEM_STAT_MISSING,      // Properties of unique items that do not work yet
+    ITEM_STAT_REQUIREMENTS,  // Percent, less than zero makes them lower
+    ITEM_STAT_CRUSHING_BLOW, // Chances of blows
+    ITEM_STAT_OPEN_WOUNDS,
+    ITEM_STAT_MIN_POISON, // In parts of 256 for each tick
+    ITEM_STAT_MAX_POISON,
+    ITEM_STAT_POISON_TIME, // In ticks
+    ITEM_STAT_IGNORE_DEFENSE,
+    ITEM_STAT_DEFENSE_CUT, // Percent of the defense of the target
+    ITEM_STAT_BLINDS,
+    ITEM_STAT_FREEZES,
+    ITEM_STAT_SCARES, // Parts of 128
+    ITEM_STAT_SLOWS,
+    ITEM_STAT_PIERCE,
+    ITEM_STAT_DEMON_DAMAGE,
+    ITEM_STAT_DEMON_ATTACK,
+    ITEM_STAT_LIGHTNING_THORNS,
+    ITEM_STAT_MISSILE_DEFENSE,
+    ITEM_STAT_MELEE_DEFENSE,
+    ITEM_STAT_MAX_FIRE_RESISTANCE,
+    ITEM_STAT_MAX_COLD_RESISTANCE,
+    ITEM_STAT_MAX_LIGHTNING_RESISTANCE,
+    ITEM_STAT_MAX_POISON_RESISTANCE,
+    ITEM_STAT_MAX_ALL_RESISTANCES,
+    ITEM_STAT_ABSORB_FIRE, // Points
+    ITEM_STAT_ABSORB_FIRE_PERCENT,
+    ITEM_STAT_REPAIRS,
+    ITEM_STAT_REPLENISHES,
+    ITEM_STAT_CAST_ON_HIT, // The parameter is the id of the skill, the value a hundred times the chance plus the level
+    ITEM_STAT_CAST_ON_ATTACK,
+    ITEM_STAT_CAST_WHEN_HIT,
+    ITEM_STAT_VITALITY_PER_LEVEL, // These are in eighths, too
+    ITEM_STAT_DEFENSE_PERCENT_PER_LEVEL,
+    ITEM_STAT_DAMAGE_PERCENT_PER_LEVEL,
+    ITEM_STAT_ATTACK_PERCENT_PER_LEVEL,
+    ITEM_STAT_DOUBLE_DAMAGE_PER_LEVEL,
+    ITEM_STAT_GOLD_FIND_PER_LEVEL,
+    ITEM_STAT_MAGIC_FIND_PER_LEVEL,
+    ITEM_STAT_THORNS_PER_LEVEL,
+    ITEM_STAT_FIRE_RESISTANCE_PER_LEVEL,
+    ITEM_STAT_COLD_RESISTANCE_PER_LEVEL,
+    ITEM_STAT_LIGHTNING_RESISTANCE_PER_LEVEL,
+    ITEM_STAT_POISON_RESISTANCE_PER_LEVEL,
+    ITEM_STAT_UNDEAD_DAMAGE_PER_LEVEL,
+    ITEM_STAT_UNDEAD_ATTACK_PER_LEVEL,
+    ITEM_STAT_DEMON_DAMAGE_PER_LEVEL,
+    ITEM_STAT_ABSORB_FIRE_PER_LEVEL,
+    ITEM_STAT_MISSING, // Properties of unique items that do not work yet
     ITEM_STAT_COUNT
 } ItemStat;
 
@@ -80,6 +126,9 @@ typedef struct ItemProperty {
     int      param; // Only some of them have one
 } ItemProperty;
 
+#define ITEM_CAST_CHANCE 100 // How the chance and the level of a skill are put together
+
+bool        ItemStat_IsCast(ItemStat stat);  // Uses a skill by itself
 const char *ItemStat_GetCode(ItemStat stat); // As in the tables of the game
 ItemStat    ItemStat_Find(const char *code); // Returns ITEM_STAT_COUNT for everything that does not work yet
 // The stat that a stat for each level adds to, or ITEM_STAT_COUNT

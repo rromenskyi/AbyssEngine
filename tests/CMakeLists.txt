@@ -48,7 +48,11 @@ add_executable(hero_look_test ./HeroLookTest.c ../src/common/HeroLook.c)
 add_test(NAME hero_look_test COMMAND $<TARGET_FILE:hero_look_test>)
 
 add_executable(hirelings_test ./HirelingsTest.c ../src/common/Hirelings.c ../src/common/HeroLook.c ../src/common/Combat.c
-        ../src/common/ItemProperties.c ../src/types/DataTable.c)
+        ../src/common/ItemProperties.c ../src/common/ItemMagic.c ../src/common/Skills.c ../src/common/Inventory.c
+        ../src/types/DataTable.c)
+if (UNIX)
+    target_link_libraries(hirelings_test m)
+endif ()
 
 add_test(NAME hirelings_test COMMAND $<TARGET_FILE:hirelings_test>)
 
@@ -126,13 +130,13 @@ target_compile_definitions(game_folder_test PRIVATE NO_LOGGING)
 add_test(NAME game_folder_test COMMAND $<TARGET_FILE:game_folder_test>)
 
 add_executable(session_test ./SessionTest.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c)
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/ItemProperties.c)
 
 add_test(NAME session_test COMMAND $<TARGET_FILE:session_test>)
 
 # With real connections inside of this computer
 add_executable(network_test ./NetworkTest.c ../src/common/Network.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/ItemProperties.c
         ../src/util/Socket.c)
 if (WIN32)
     target_link_libraries(network_test ws2_32)

@@ -27,6 +27,7 @@
 #define HERO_FILE_HEADER    "abyss-hero 1"
 #define MAX_DIRECTORY_LEN   4096
 #define HERO_GOLD_MAX       (HERO_LEVEL_MAX * HERO_GOLD_PER_LEVEL)
+#define STASH_GOLD_MAX      (HERO_STASH_GOLD + (HERO_LEVEL_MAX * HERO_STASH_GOLD_GAIN))
 #define MAX_PATH_LEN        (MAX_DIRECTORY_LEN + 300)
 
 typedef struct HeroList {
@@ -59,7 +60,11 @@ static const char *const raven_quest_names[RAVEN_QUEST_COUNT] = {
 };
 
 static const char *const hireling_kind_names[HIRELING_KIND_COUNT] = {
-    [HIRELING_KIND_FIRE] = "fire", [HIRELING_KIND_COLD] = "cold"};
+    [HIRELING_KIND_FIRE] = "fire",       [HIRELING_KIND_COLD] = "cold",
+    [HIRELING_KIND_PRAYER] = "prayer",   [HIRELING_KIND_DEFIANCE] = "guard",
+    [HIRELING_KIND_AIM] = "aim",         [HIRELING_KIND_WOLF_FIRE] = "wfire",
+    [HIRELING_KIND_WOLF_COLD] = "wcold", [HIRELING_KIND_WOLF_LIGHTNING] = "wbolt",
+    [HIRELING_KIND_BARBARIAN] = "barb"};
 
 static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
     [CAIN_QUEST_UNKNOWN] = "unknown",   [CAIN_QUEST_GIVEN] = "given",   [CAIN_QUEST_SCROLL] = "scroll",
@@ -132,6 +137,9 @@ static void HeroSave__WriteMagic(FILE *file, const HeroItem *item) {
     if (item->origin != 0 || item->required_level != 0 || item->wear != 0) {
         fprintf(file, "itemstate=%d %d %d\n", item->origin, item->required_level, item->wear);
     }
+    if (item->grade != ITEM_GRADE_NORMAL || item->ethereal || item->maker[0] != '\0') {
+        fprintf(file, "itemform=%d %d %s\n", item->grade, item->ethereal, item->maker);
+    }
     if (item->socket_count > 0) {
         fprintf(file, "sockets=%d\n", item->socket_count);
     }
@@ -161,7 +169,7 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     }
     fprintf(file, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0], hero->attributes[1],
             hero->attributes[2], hero->attributes[3]);
-    fprintf(file, "secondset=%d\n", hero->second_set);
+    fprintf(file, "secondset=%d\nstashgold=%d\n", hero->second_set, hero->stash_gold);
     fprintf(file, "skills=%d\n", hero->skill_count);
     for (int i = 0; i < hero->skill_count; i++) {
         fprintf(file, "skill=%d %d\n", hero->skills[i].id, hero->skills[i].level);
@@ -317,6 +325,19 @@ static bool HeroSave__ParseItemDetail(const char *key, const char *text, HeroSav
         return sscanf(text, "%d %d %d", &item->origin, &item->required_level, &item->wear) == 3 && item->origin >= 0 &&
                item->wear >= 0;
     }
+    if (strcmp(key, "itemform") == 0) {
+        int grade;
+        int ethereal;
+        int length = 0;
+        if (sscanf(text, "%d %d %n", &grade, &ethereal, &length) != 2 || length == 0 || grade < 0 ||
+            grade >= ITEM_GRADE_COUNT || (text[length] != '\0' && !HeroSave_IsNameValid(&text[length]))) {
+            return false;
+        }
+        item->grade    = (ItemGrade)grade;
+        item->ethereal = ethereal != 0;
+        snprintf(item->maker, sizeof(item->maker), "%s", &text[length]);
+        return true;
+    }
     if (strcmp(key, "sockets") == 0) {
         item->socket_count = (int)strtol(text, NULL, 10);
         return item->socket_count >= 0 && item->socket_count <= ITEM_SOCKETS_MAX;
@@ -438,6 +459,9 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
         } else if (strcmp(line, "gold") == 0) {
             const long gold = strtol(value, NULL, 10);
             hero->gold      = gold < 0 ? 0 : (int)(gold > HERO_GOLD_MAX ? HERO_GOLD_MAX : gold);
+        } else if (strcmp(line, "stashgold") == 0) {
+            const long gold  = strtol(value, NULL, 10);
+            hero->stash_gold = gold < 0 ? 0 : (int)(gold > STASH_GOLD_MAX ? STASH_GOLD_MAX : gold);
         } else if (strcmp(line, "skillpoints") == 0) {
             const long points  = strtol(value, NULL, 10);
             hero->skill_points = points < 0 ? 0 : (int)(points > HERO_SKILL_POINT_MAX ? HERO_SKILL_POINT_MAX : points);
@@ -485,8 +509,8 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             valid = HeroSave__ParseItem(value, hero);
         } else if (strcmp(line, "magic") == 0) {
             valid = HeroSave__ParseMagic(value, hero);
-        } else if (strcmp(line, "itemstate") == 0 || strcmp(line, "sockets") == 0 || strcmp(line, "gem") == 0 ||
-                   strcmp(line, "charges") == 0) {
+        } else if (strcmp(line, "itemstate") == 0 || strcmp(line, "itemform") == 0 || strcmp(line, "sockets") == 0 ||
+                   strcmp(line, "gem") == 0 || strcmp(line, "charges") == 0) {
             valid = HeroSave__ParseItemDetail(line, value, hero);
         } else if (strcmp(line, "property") == 0) {
             valid = HeroSave__ParseProperty(value, hero);

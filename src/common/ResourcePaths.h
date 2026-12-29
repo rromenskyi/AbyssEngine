@@ -62,6 +62,9 @@
 #define TABLE_HIRELINGS           "/data/global/excel/Hireling.txt"
 #define PANEL_HIRELING            "/data/global/ui/PANEL/NpcInv.dc6"
 #define HIRELING_PORTRAIT         "/data/global/ui/HIREABLES/rogueicon.dc6"
+#define HIRELING_PORTRAIT_GUARD   "/data/global/ui/HIREABLES/act2hireableicon.dc6"
+#define HIRELING_PORTRAIT_WOLF    "/data/global/ui/HIREABLES/act3hireableicon.dc6"
+#define HIRELING_PORTRAIT_BARB    "/data/global/ui/HIREABLES/barbhirable_icon.dc6"
 
 // -- Items and heroes
 #define ITEM_IMAGE_PATH      "/data/global/items/%s.dc6"
@@ -76,6 +79,8 @@
 #define TABLE_SETS           "/data/global/excel/SetItems.txt"
 #define TABLE_GEMS           "/data/global/excel/Gems.txt"
 #define TABLE_RUNEWORDS      "/data/global/excel/Runes.txt"
+#define TABLE_SUPERIOR       "/data/global/excel/QualityItems.txt"
+#define TABLE_LOW_QUALITY    "/data/global/excel/LowQualityItems.txt"
 #define PANEL_SOCKET         "/data/global/ui/PANEL/gemsocket.dc6"
 #define TABLE_RARE_SUFFIXES  "/data/global/excel/RareSuffix.txt"
 #define TABLE_ITEM_TYPES     "/data/global/excel/itemtypes.txt"

@@ -1,4 +1,4 @@
-# Network protocol, version 5
+# Network protocol, version 6
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -21,6 +21,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 3       | Shared items, chests and quests: the events 9 to 16, damage to attackers in *ally* |
 | 4       | Writing and talking to each other: the events 17 and 18 |
 | 5       | Broken connections come back: tickets and counters in HELLO, WELCOME and PING, AWAY and BYE |
+| 6       | How well an item is made, whether it is ethereal and whose name it has in *item*, more stats for items |
 
 ## Roles
 
@@ -172,7 +173,7 @@ The host closes the connection of clients that send kinds 1, 11, 13, 14 or 16. T
 GONE, OPEN and OPENED is the area.
 
 **item**: u32 id, u16 x and u16 y in subtiles, text code in the item tables, u32 quantity, u8 quality (`ItemQuality`),
-u8 1 if it is not identified, text title, u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in
+u8 1 if it is not identified, u8 grade (`ItemGrade`), u8 1 if it is ethereal, text name of the hero on it, text title, u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in
 them, a text with the code of each gem, u16 skill with charges, u8 its level, u16 charges, u16 most charges, u8 number of
 properties, for each of them u16 stat (`ItemStat`), u32 value and u32 parameter (both with a sign).
 Items with values that a saved hero could not have are refused.

@@ -21,15 +21,29 @@ static bool Inventory__IsGrid(ItemPlace place) { return place == ITEM_PLACE_BACK
 
 static bool Inventory__IsArm(int slot) { return slot == EQUIPMENT_SLOT_RIGHT_ARM || slot == EQUIPMENT_SLOT_LEFT_ARM; }
 
-// Rogues use bows, body armor and helmets, but none that are made for a class. They know the bows of Amazons.
-static bool Inventory__IsForHireling(const ItemKind *kind, int slot) {
-    if (slot == EQUIPMENT_SLOT_RIGHT_ARM) {
-        return kind->weapon && strcmp(kind->ammunition, "bowq") == 0;
+// Nobody uses what is made for a class, except for the bows of Amazons, which rogues know
+bool Inventory_IsForHireling(HirelingKind hireling, const ItemKind *kind, int slot) {
+    const bool common = kind->hero_class == HERO_CLASS_COUNT;
+    if (slot == EQUIPMENT_SLOT_HEAD || slot == EQUIPMENT_SLOT_TORSO) {
+        return common;
     }
-    return (slot == EQUIPMENT_SLOT_HEAD || slot == EQUIPMENT_SLOT_TORSO) && kind->hero_class == HERO_CLASS_COUNT;
+    if (slot == EQUIPMENT_SLOT_LEFT_ARM) {
+        return common && hireling >= HIRELING_KIND_WOLF_FIRE && hireling <= HIRELING_KIND_WOLF_LIGHTNING &&
+               !kind->weapon && !kind->quiver;
+    }
+    if (slot != EQUIPMENT_SLOT_RIGHT_ARM || !kind->weapon) {
+        return false;
+    }
+    if (hireling <= HIRELING_KIND_COLD) {
+        return strcmp(kind->ammunition, "bowq") == 0;
+    }
+    if (hireling <= HIRELING_KIND_AIM) {
+        return common && (strcmp(kind->type, "spea") == 0 || strcmp(kind->type, "pole") == 0);
+    }
+    return common && strcmp(kind->type, "swor") == 0 && !kind->two_handed;
 }
 
-static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y) {
+static bool Inventory__Fits(const Inventory *inventory, const ItemKind *kind, ItemPlace place, int x, int y) {
     const int width  = Inventory__IsGrid(place) ? kind->width : 1;
     const int height = Inventory__IsGrid(place) ? kind->height : 1;
     if (x < 0 || y < 0 || x > place_columns[place] - width || y > place_rows[place] - height) {
@@ -39,7 +53,7 @@ static bool Inventory__Fits(const ItemKind *kind, ItemPlace place, int x, int y)
         return kind->beltable && kind->width == 1 && kind->height == 1;
     }
     if ((place == ITEM_PLACE_SECOND_SET && !Inventory__IsArm(x)) ||
-        (place == ITEM_PLACE_HIRELING && !Inventory__IsForHireling(kind, x))) {
+        (place == ITEM_PLACE_HIRELING && !Inventory_IsForHireling(inventory->hireling, kind, x))) {
         return false;
     }
     return Inventory__IsGrid(place) || place == ITEM_PLACE_HAND || (kind->slots & (1U << x)) != 0;
@@ -147,7 +161,8 @@ static bool Inventory__Join(Inventory *inventory, int from, int to) {
 int Inventory_FindReceiver(const Inventory *inventory, ItemPlace place, int x, int y) {
     const int held  = Inventory_FindHeld(inventory);
     int       other = NO_ITEM;
-    if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y) ||
+    if (held == NO_ITEM || place == ITEM_PLACE_HAND ||
+        !Inventory__Fits(inventory, inventory->items[held].kind, place, x, y) ||
         Inventory__CountInTheWay(inventory, inventory->items[held].kind, place, x, y, &other) != 1) {
         return NO_ITEM;
     }
@@ -157,7 +172,8 @@ int Inventory_FindReceiver(const Inventory *inventory, ItemPlace place, int x, i
 
 bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
     const int held = Inventory_FindHeld(inventory);
-    if (held == NO_ITEM || place == ITEM_PLACE_HAND || !Inventory__Fits(inventory->items[held].kind, place, x, y)) {
+    if (held == NO_ITEM || place == ITEM_PLACE_HAND ||
+        !Inventory__Fits(inventory, inventory->items[held].kind, place, x, y)) {
         return false;
     }
     int       other = NO_ITEM;
@@ -178,7 +194,8 @@ bool Inventory_PutDown(Inventory *inventory, ItemPlace place, int x, int y) {
 static bool Inventory__AddAt(Inventory *inventory, const ItemKind *kind, const HeroItem *item, ItemPlace place, int x,
                              int y) {
     int other;
-    if (!Inventory__Fits(kind, place, x, y) || Inventory__CountInTheWay(inventory, kind, place, x, y, &other) > 0) {
+    if (!Inventory__Fits(inventory, kind, place, x, y) ||
+        Inventory__CountInTheWay(inventory, kind, place, x, y, &other) > 0) {
         return false;
     }
     InventoryItem *added = &inventory->items[inventory->count++];
@@ -233,7 +250,7 @@ bool Inventory_Equip(Inventory *inventory, int index) {
     int                 other  = NO_ITEM;
     for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
         const int count = Inventory__CountInTheWay(inventory, item.kind, ITEM_PLACE_EQUIPMENT, i, 0, &other);
-        if (Inventory__Fits(item.kind, ITEM_PLACE_EQUIPMENT, i, 0) && (slot == NO_ITEM || count < fewest)) {
+        if (Inventory__Fits(inventory, item.kind, ITEM_PLACE_EQUIPMENT, i, 0) && (slot == NO_ITEM || count < fewest)) {
             slot   = i;
             fewest = count;
         }

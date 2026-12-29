@@ -13,6 +13,8 @@ typedef struct MagicTables {
     const DataTable *sets;
     const DataTable *gems;
     const DataTable *runewords;
+    const DataTable *superior;                                        // What makes plain items better
+    const DataTable *low;                                             // Words for bad ones
     const char *(*translate)(const char *name, const char *fallback); // Names in the tables are keys of texts
 } MagicTables;
 
@@ -49,6 +51,19 @@ HeroItem ItemMagic_PreviewGem(const MagicTables *tables, const ItemKind *gem_kin
 // for the whole set.
 void        ItemMagic_GetSetBonus(const MagicTables *tables, const HeroItem *const *worn, int count, HeroItem *bonus);
 const char *ItemMagic_GetSetName(const MagicTables *tables, const HeroItem *item);
-int         ItemMagic_GetMaxDurability(const ItemKind *kind, const HeroItem *item); // Zero if it never breaks
+// How well an item is made: plain ones are bad or superior at times, and many kinds can be ethereal. Call it last.
+void ItemMagic_SetForm(const MagicTables *tables, const ItemKind *kind, int level, uint32_t *random, HeroItem *item);
+
+// The kind as this very item has it, without its properties
+ItemKind ItemMagic_GetForm(const ItemKind *kind, const HeroItem *item);
+
+// "Ann's Superior Sword"
+void ItemMagic_DescribeName(const MagicTables *tables, const ItemKind *kind, const HeroItem *item, char *text,
+                            size_t size);
+
+// Adds the poison of an item: all of its damage, and the milliseconds it takes if that is longer
+void ItemMagic_AddPoison(const HeroItem *item, double *min, double *max, int *milliseconds);
+
+int ItemMagic_GetMaxDurability(const ItemKind *kind, const HeroItem *item); // Zero if it never breaks
 
 #endif // ABYSS_ITEM_MAGIC_H

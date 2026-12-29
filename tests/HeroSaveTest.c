@@ -77,7 +77,14 @@ int main(void) {
     hero.right_skill  = 229;
     hero.hotkeys[7]   = 225;
     hero.items[0]     = (HeroItem){.code = "jav", .place = ITEM_PLACE_EQUIPMENT, .x = 3, .quantity = 60};
-    hero.items[1]     = (HeroItem){.code = "hp1", .place = ITEM_PLACE_STASH, .x = 5, .y = 7};
+    hero.items[1]     = (HeroItem){.code     = "hp1",
+                                   .place    = ITEM_PLACE_STASH,
+                                   .x        = 5,
+                                   .y        = 7,
+                                   .grade    = ITEM_GRADE_LOW,
+                                   .ethereal = true,
+                                   .maker    = "Bob"};
+    hero.stash_gold   = 777;
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
     free(heroes);
     heroes = HeroSave_List(&count);
@@ -95,6 +102,8 @@ int main(void) {
     for (int i = 0; i < 2; i++) {
         const HeroItem *item = &heroes[0].items[i];
         assert(strcmp(item->code, hero.items[i].code) == 0 && item->place == hero.items[i].place);
+        assert(item->grade == hero.items[i].grade && item->ethereal == hero.items[i].ethereal);
+        assert(strcmp(item->maker, hero.items[i].maker) == 0 && heroes[0].stash_gold == 777);
         assert(item->x == hero.items[i].x && item->y == hero.items[i].y && item->quantity == hero.items[i].quantity);
     }
     free(heroes);

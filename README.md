@@ -122,7 +122,7 @@ player leaves, the others go on alone. Do not open the port to the internet, the
 | `C` or `A`           | Character and attributes                                      |
 | `W`                  | Swap to the other weapon and shield                           |
 | `S`                  | Skill tree                                                    |
-| `O`                  | Things of the hireling. A right click on her picture does the same |
+| `O`                  | Things of the hireling. A right click on the picture does the same |
 | `Tab`                | Automap                                                       |
 | `1` - `4`            | Drink a potion from the belt                                  |
 | `I` or `B`           | Inventory                                                     |

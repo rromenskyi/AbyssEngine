@@ -62,6 +62,7 @@
 #define WARP_LIMIT       10  // The way may end a bit earlier
 #define MIN_REGION       500 // Smaller places without a way out are not entered
 #define SHOT_RANGE       25
+#define CAST_SIGHT       12 // Of skills that answer a blow
 #define AIM_RANGE        20 // In which buttons find somebody to fight
 #define AIM_AHEAD        8  // Without anybody, in front of the hero
 #define AIM_SCALE        4  // How much further than the finger the hero aims
@@ -245,6 +246,7 @@ typedef struct SceneGame {
     bool         escorted; // The hireling is on the map
     bool         promoted; // The hireling has a new level
     HeroHireling offers[OFFER_COUNT];
+    Person       offer_agent;
     int          offer_level; // Of the hero when they were made, or zero
     int          stones;      // How many of the Cairn Stones were touched in the right order
     HeroShape    shape;       // The hero looks like that
@@ -781,7 +783,7 @@ static void Game__DrawLootName(SceneGame *scene, int index, int camera_x, int ca
     } else {
         const HeroItem *item = Loot_GetItem(scene->loot, index);
         color                = GamePanels_GetColor(item);
-        snprintf(text, sizeof(text), "%s", item->title[0] == '\0' || item->unidentified ? kind->name : item->title);
+        ItemMagic_DescribeName(GamePanels_GetMagic(scene->panels), kind, item, text, sizeof(text));
     }
     Label_SetText(scene->loot_label, text);
     const int width = Label_GetWidth(scene->loot_label) + 8;
@@ -1147,6 +1149,26 @@ static ThingUse Game__GetUse(const SceneGame *scene, int index) {
     return Population_GetUse(scene->population, index, &number);
 }
 
+// Kashya has the rogues. Warriv knows those who travel with his caravan, until the hero gets to where they live.
+static Person Game__GetAgent(const HeroHireling *hireling) {
+    return Hirelings_GetOrigin(hireling->kind) == HIRELING_ORIGIN_ROGUES ? PERSON_KASHYA : PERSON_WARRIV;
+}
+
+// Lists the kinds that would follow somebody with the level of the hero. The list may be NULL.
+static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
+    int result = 0;
+    for (int i = HIRELING_KIND_PRAYER; i < HIRELING_KIND_COUNT; i++) {
+        if (Hirelings_GetFirstLevel(GamePanels_GetHirelingTable(scene->panels), (HirelingKind)i) <=
+            GamePanels_GetHeroLevel(scene->panels)) {
+            if (kinds != NULL) {
+                kinds[result] = (HirelingKind)i;
+            }
+            result++;
+        }
+    }
+    return result;
+}
+
 static void Game__OpenDialog(SceneGame *scene, int index) {
     const Person person = Game__GetPerson(scene, index);
     unsigned choices = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
@@ -1162,12 +1184,13 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
                                   GamePanels_GetRavenQuest(scene->panels), &line)) {
         choices |= 1U << DIALOG_CHOICE_RAVEN;
     }
-    if (person == PERSON_KASHYA) {
+    if (person == PERSON_KASHYA || person == PERSON_WARRIV) {
         const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
         const bool          known    = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
                            GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
-        choices |= known ? 1U << DIALOG_CHOICE_HIRE : 0;
-        if (hireling->name != 0 && hireling->dead) {
+        const bool travels  = Game__CountTravellers(scene, NULL) > 0;
+        choices            |= (person == PERSON_WARRIV ? travels : known) ? 1U << DIALOG_CHOICE_HIRE : 0;
+        if (hireling->name != 0 && hireling->dead && Game__GetAgent(hireling) == person) {
             char text[64];
             snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
                      GamePanels_GetHirelingName(hireling), Hirelings_GetRevivalPrice(hireling));
@@ -1178,6 +1201,12 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     if (Game__GetTrader(scene, index) != NO_TRADER) {
         choices |= 1U << DIALOG_CHOICE_TRADE;
         choices |= Game__GetTrader(scene, index) == TRADER_GHEED ? 1U << DIALOG_CHOICE_GAMBLE : 0;
+    }
+    if (Game__GetTrader(scene, index) == TRADER_CHARSI) {
+        char text[64];
+        snprintf(text, sizeof(text), "your name on an item: %d", GamePanels_GetNamePrice(scene->panels));
+        Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_NAME, text);
+        choices |= 1U << DIALOG_CHOICE_NAME;
     }
     if (person == PERSON_CAIN) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
@@ -1219,28 +1248,31 @@ static void Game__GiveRing(SceneGame *scene) {
     }
 }
 
-// Kashya always knows the same rogues until the hero learns something or hires one of them
-static void Game__OpenOffers(SceneGame *scene) {
-    static const char *const arrows[HIRELING_KIND_COUNT][2] = {
-        [HIRELING_KIND_FIRE] = {"strhirespecial1", "Fire Arrow"},
-        [HIRELING_KIND_COLD] = {"strhirespecial2", "Cold Arrow"}
-    };
+// They always know the same ones until the hero learns something or hires one of them
+static void Game__OpenOffers(SceneGame *scene, Person agent) {
     const DataTable *table   = GamePanels_GetHirelingTable(scene->panels);
     const int        level   = GamePanels_GetHeroLevel(scene->panels);
     unsigned         choices = 1U << DIALOG_CHOICE_LEAVE;
+    HirelingKind     kinds[HIRELING_KIND_COUNT];
+    const int        count = Game__CountTravellers(scene, kinds);
+    const bool       fresh = scene->offer_level != level || scene->offer_agent != agent;
     for (int i = 0; i < OFFER_COUNT; i++) {
         HeroHireling *offer = &scene->offers[i];
         char          text[96];
-        if (scene->offer_level != level) {
+        if (fresh && agent == PERSON_WARRIV) {
+            const int pick = (int)Combat_Random(&scene->random, (uint32_t)count);
+            *offer         = Hirelings_RollKind(table, kinds[pick], level, &scene->random);
+        } else if (fresh) {
             *offer = Hirelings_Roll(table, level, &scene->random);
         }
         snprintf(text, sizeof(text), "%s, level %d, %s: %d", GamePanels_GetHirelingName(offer), offer->level,
-                 GameText_Get(arrows[offer->kind][0], arrows[offer->kind][1]), Hirelings_GetPrice(table, offer));
+                 Hirelings_GetTrade(offer->kind), Hirelings_GetPrice(table, offer));
         Dialog_SetChoiceText(scene->dialog, (DialogChoice)(DIALOG_CHOICE_OFFER_1 + i), text);
         choices |= 1U << (DIALOG_CHOICE_OFFER_1 + i);
     }
     scene->offer_level = level;
-    Dialog_Open(scene->dialog, Conversation_GetName(PERSON_KASHYA), choices);
+    scene->offer_agent = agent;
+    Dialog_Open(scene->dialog, Conversation_GetName(agent), choices);
 }
 
 // Takes the place of the one before
@@ -1268,7 +1300,8 @@ static void Game__UpdateHireling(SceneGame *scene) {
         scene->escorted     = Monsters_Summon(scene->monsters, &summon, place, NULL);
     } else if (Monsters_CountAllies(scene->monsters, HIRELING_SKILL) == 0) {
         char text[96];
-        snprintf(text, sizeof(text), "%s has died. Kashya can bring her back", GamePanels_GetHirelingName(hireling));
+        snprintf(text, sizeof(text), "%s has died. %s can help", GamePanels_GetHirelingName(hireling),
+                 Conversation_GetName(Game__GetAgent(hireling)));
         GamePanels_ShowMessage(scene->panels, text);
         GamePanels_LoseHireling(scene->panels);
         scene->escorted = false;
@@ -1335,7 +1368,7 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
         }
         break;
     case DIALOG_CHOICE_HIRE:
-        Game__OpenOffers(scene);
+        Game__OpenOffers(scene, person);
         return;
     case DIALOG_CHOICE_REVIVE: {
         const HeroHireling hireling = *GamePanels_GetHireling(scene->panels);
@@ -1369,6 +1402,10 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
             Game__GiveRing(scene);
         }
         break;
+    case DIALOG_CHOICE_NAME:
+        Dialog_Close(scene->dialog);
+        GamePanels_StartNaming(scene->panels);
+        return;
     case DIALOG_CHOICE_IDENTIFY: {
         char      text[64];
         const int count = GamePanels_IdentifyAll(scene->panels);
@@ -1549,6 +1586,7 @@ static HeroItem Game__MakeItem(SceneGame *scene, const ItemKind *kind, int quant
     }
     ItemMagic_Enchant(GamePanels_GetMagic(scene->panels), kind, level, quality, &scene->random, &result);
     ItemMagic_AddSockets(kind, &scene->random, &result);
+    ItemMagic_SetForm(GamePanels_GetMagic(scene->panels), kind, level, &scene->random, &result);
     return result;
 }
 
@@ -2349,6 +2387,8 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
     }
 }
 
+static void Game__CastByItem(SceneGame *scene, ItemStat stat);
+
 // Returns who was hit, or NOBODY
 static int Game__Strike(SceneGame *scene, const Hit *hit, int count, int targets) {
     double x;
@@ -2394,6 +2434,7 @@ static int Game__Strike(SceneGame *scene, const Hit *hit, int count, int targets
         const ItemKind *weapon = Game__IsKick(scene) ? NULL : GamePanels_GetWeapon(scene->panels);
         Game__PlayNoise(scene, WeaponSounds_GetImpact(weapon));
         GamePanels_WearWeapon(scene->panels);
+        Game__CastByItem(scene, ITEM_STAT_CAST_ON_HIT);
     }
     if (scene->skill != NO_SKILL) {
         const SkillInfo *info = &GamePanels_GetSkills(scene->panels)->infos[scene->skill];
@@ -2607,7 +2648,8 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
         if (shot <= SHOT_EMPTY) {
             return;
         }
-        cast.bolt = shot == SHOT_BOLT;
+        cast.bolt    = shot == SHOT_BOLT;
+        cast.hit.far = true;
     }
     Summon summon = {0};
     if (info->kind == SKILL_KIND_SUMMON) {
@@ -2641,6 +2683,7 @@ static void Game__UseSkill(SceneGame *scene, const Fighter *hero) {
 // The moment in which an attack hits or an arrow leaves the bow
 static void Game__FinishAttack(SceneGame *scene) {
     const Fighter hero = GamePanels_GetFighter(scene->panels); // Before the last arrow is gone
+    Game__CastByItem(scene, ITEM_STAT_CAST_ON_ATTACK);
     if (scene->skill != NO_SKILL) {
         Game__UseSkill(scene, &hero);
         return;
@@ -2674,6 +2717,7 @@ static void Game__FinishAttack(SceneGame *scene) {
         double y;
         Game__GetAim(scene, &x, &y);
         Character_LookAt(scene->hero, x, y);
+        hit.far = true;
         Missiles_Shoot(scene->missiles, shot == SHOT_BOLT ? MISSILE_BOLT : MISSILE_ARROW, 1, 0, &hit, scene->walker.x,
                        scene->walker.y, x, y);
     }
@@ -2748,6 +2792,41 @@ static void Game__UpdateFight(SceneGame *scene) {
     }
 }
 
+// Skills of items work by themselves, at the monster or around the hero
+static void Game__CastByItem(SceneGame *scene, ItemStat stat) {
+    int       level;
+    const int id = GamePanels_RollCast(scene->panels, stat, &level);
+    SkillInfo info;
+    if (id == 0 || scene->level == LEVEL_ID_ACT_1_TOWN ||
+        !Skills_FindInfo(GamePanels_GetSkillTable(scene->panels), id, &info)) {
+        return;
+    }
+    const Fighter      hero    = GamePanels_GetFighter(scene->panels);
+    const SkillBonuses bonuses = GamePanels_GetBonuses(scene->panels);
+    SkillCast          cast    = {.info     = &info,
+                                  .level    = level,
+                                  .hit      = Skills_GetHit(&info, level, &hero, &bonuses),
+                                  .x        = scene->walker.x,
+                                  .y        = scene->walker.y,
+                                  .missiles = scene->missiles,
+                                  .monsters = scene->monsters,
+                                  .random   = &scene->random,
+                                  .on_kill  = Game__OnKill,
+                                  .context  = scene};
+    if (stat == ITEM_STAT_CAST_WHEN_HIT) { // Whoever is close did it
+        const int foe = Monsters_FindNear(scene->monsters, cast.x, cast.y, CAST_SIGHT);
+        if (foe == NOBODY) {
+            return;
+        }
+        Monsters_GetPosition(scene->monsters, foe, &cast.target_x, &cast.target_y);
+    } else {
+        Game__GetAim(scene, &cast.target_x, &cast.target_y);
+        cast.target_x += cast.x;
+        cast.target_y += cast.y;
+    }
+    SkillEffects_Cast(&cast);
+}
+
 static void Game__HurtHero(SceneGame *scene, int damage) {
     if (damage == 0 || scene->dead) {
         return;
@@ -2769,9 +2848,12 @@ static void Game__HurtHero(SceneGame *scene, int damage) {
         Game__PlayHero(scene, CHARACTER_MODE_DEATH);
         Label_SetText(scene->help_label, TouchManager_IsActive() ? "You have died. Touch the screen: return to the town"
                                                                  : "You have died. Esc: return to the town");
-    } else if (Combat_IsStaggering(damage, GamePanels_GetMaxLife(scene->panels))) {
-        scene->attacking = false;
-        Game__PlayHero(scene, CHARACTER_MODE_GET_HIT);
+    } else {
+        Game__CastByItem(scene, ITEM_STAT_CAST_WHEN_HIT);
+        if (Combat_IsStaggering(damage, GamePanels_GetMaxLife(scene->panels))) {
+            scene->attacking = false;
+            Game__PlayHero(scene, CHARACTER_MODE_GET_HIT);
+        }
     }
 }
 

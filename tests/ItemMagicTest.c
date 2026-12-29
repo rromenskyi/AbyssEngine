@@ -54,6 +54,65 @@ static int find(const HeroItem *item, ItemStat stat) {
     return 0;
 }
 
+// How well things are made
+static void test_form(const DataTable *types) {
+    DataTable     *superior  = parse("mod1code\tmod1param\tmod1min\tmod1max\tmod2code\tarmor\tweapon\n"
+                                     "dmg%\t0\t5\t15\t\t0\t1\nac%\t0\t5\t15\t\t1\t0\nnot-yet\t0\t1\t1\t\t0\t1\n");
+    const ItemKind sword     = {.code              = "swd",
+                                .name              = "Sword",
+                                .type              = "dagg",
+                                .slots             = 1,
+                                .weapon            = true,
+                                .min_damage        = 10,
+                                .max_damage        = 20,
+                                .durability        = 50,
+                                .required_strength = 30,
+                                .max_sockets       = 2};
+    MagicTables    tables    = {.types = types, .superior = superior};
+    uint32_t       random    = 7;
+    int            counts[3] = {0, 0, 0};
+    char           text[96];
+    for (int i = 0; i < 3000; i++) {
+        HeroItem item = {.socket_count = 1};
+        ItemMagic_SetForm(&tables, &sword, 1 + (i % 40), &random, &item);
+        const ItemKind form  = ItemMagic_GetForm(&sword, &item);
+        counts[0]           += item.grade == ITEM_GRADE_SUPERIOR;
+        counts[1]           += item.grade >= ITEM_GRADE_LOW;
+        counts[2]           += item.ethereal;
+        assert(item.grade < ITEM_GRADE_COUNT &&
+               (item.grade < ITEM_GRADE_LOW || (item.socket_count == 0 && !item.ethereal)));
+        const int bonus = find(&item, ITEM_STAT_DAMAGE_PERCENT);
+        assert(item.grade == ITEM_GRADE_SUPERIOR ? bonus >= 5 && bonus <= 15 : bonus == 0);
+        if (item.ethereal) {
+            assert(form.max_damage > 20 && form.required_strength < 30 &&
+                   ItemMagic_GetMaxDurability(&sword, &item) < 50);
+        } else {
+            assert(item.grade >= ITEM_GRADE_LOW ? form.max_damage < 20 && form.durability < 50 : form.max_damage == 20);
+        }
+    }
+    assert(counts[0] > 100 && counts[1] > counts[0] / 2 && counts[2] > 20 && counts[2] < 300);
+    HeroItem item = {.grade = ITEM_GRADE_SUPERIOR, .maker = "Ann"};
+    ItemMagic_DescribeName(&tables, &sword, &item, text, sizeof(text));
+    assert(strcmp(text, "Ann's Superior Sword") == 0);
+    item = (HeroItem){.quality = ITEM_QUALITY_RARE, .title = "Some Tooth", .unidentified = true};
+    ItemMagic_DescribeName(&tables, &sword, &item, text, sizeof(text));
+    assert(strcmp(text, "Sword") == 0);
+
+    // Poison comes with its time, and skills are not added up
+    double min  = 0;
+    double max  = 0;
+    int    time = 0;
+    item        = (HeroItem){0};
+    assert(ItemMagic_AddProperty(&item, "dmg-pois", "75", 256, 512, &random));
+    ItemMagic_AddPoison(&item, &min, &max, &time);
+    assert(min == 75 && max == 150 && time == 3000);
+    assert(ItemMagic_AddProperty(&item, "hit-skill", "36", 10, 5, &random)); // Fire Bolt
+    assert(ItemMagic_AddProperty(&item, "hit-skill", "36", 0, 7, &random));
+    assert(find(&item, ITEM_STAT_CAST_ON_HIT) == (10 * ITEM_CAST_CHANCE) + 5 && item.property_count == 5);
+    assert(!ItemMagic_AddProperty(&item, "hit-skill", "98", 10, 5, &random)); // Auras need a hero who wants them
+    DataTable_Destroy(&superior);
+}
+
 int main(void) {
     DataTable        *types    = parse(type_text);
     DataTable        *prefixes = parse(prefix_text);
@@ -194,6 +253,7 @@ int main(void) {
     DataTable_Destroy(&words);
     DataTable_Destroy(&suffixes);
     DataTable_Destroy(&prefixes);
+    test_form(types);
     DataTable_Destroy(&types);
     return 0;
 }

@@ -14,6 +14,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define CRUSH_PART      22 // Percent of the life that a crushing blow takes, our own numbers like the following ones
+#define CRUSH_UNIQUE    10
+#define WOUND_DAMAGE    8 // Of open wounds, and for each level of the one who hits
+#define WOUND_GAIN      2.5
+#define WOUND_TIME      7000 // Milliseconds
+#define FREEZE_TIME     1500
+#define BLIND_TIME      4000
+#define FRIGHT_TIME     3000
+#define EFFECT_RADIUS   0.5 // Subtiles, so that only one feels it
 #define MAX_KINDS       12
 #define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
 #define MAX_ORDERS      512
@@ -126,6 +135,7 @@ typedef struct MonsterKind {
     bool          shaman;
     bool          unique;
     bool          undead;
+    bool          demon;
     bool          raven; // Walks around while she shoots, and calls the dead
     int           fire;  // Number of her other missile
     int           min_fire;
@@ -379,6 +389,7 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
     }
     kind->coward = strcmp(DataTable_GetString(table, row, "Type"), "Fallen") == 0;
     kind->shaman = strcmp(DataTable_GetString(table, row, "Type"), "FallenShaman") == 0;
+    kind->demon  = DataTable_GetInt(table, row, "eDemon") != 0;
     kind->undead = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
     kind->light  = DataTable_GetInt(table, row, "Light");
     for (int i = 0; i < ELEMENT_COUNT; i++) {
@@ -803,11 +814,12 @@ static void Monsters__Shoot(Monsters *monsters, const Monster *monster, const Fi
     } else if (kind->shaman) {
         damage = SDL_max(Monsters__Random(monsters, fighter.min_damage, fighter.max_damage) * SPELL_DAMAGE, 1);
     } else {
-        Fighter aim        = *target;
-        aim.dodge          = target->avoid;
-        fighter.min_damage = kind->min_shot;
-        fighter.max_damage = kind->max_shot;
-        damage             = Combat_Strike(&fighter, &aim, &monsters->random);
+        Fighter aim         = *target;
+        aim.dodge           = target->avoid;
+        aim.defense        += target->missile_defense;
+        fighter.min_damage  = kind->min_shot;
+        fighter.max_damage  = kind->max_shot;
+        damage              = Combat_Strike(&fighter, &aim, &monsters->random);
     }
     damage = Monsters__Weaken(monster, damage);
     if (monsters->shot_count < MAX_SHOTS) {
@@ -1050,7 +1062,9 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         }
         // The hero may have stepped back in the meantime
         if (Character_TakeAction(monster->character) && hero != NULL && distance <= monster->kind->reach + 1) {
-            result = Combat_Strike(&monster->kind->fighter, hero, &monsters->random);
+            Fighter aim  = *hero;
+            aim.defense += hero->melee_defense;
+            result       = Combat_Strike(&monster->kind->fighter, &aim, &monsters->random);
             const int back =
                 hero->thorns + (result * (hero->thorns_percent + Monsters__GetCurse(monster, CURSE_MAIDEN)) / 100);
             if (result > 0 && back > 0) {
@@ -1499,6 +1513,8 @@ static void Monsters__ShootForHero(Monsters *monsters, Monster *ally) {
     }
 }
 
+static bool Monsters__IsLucky(Monsters *monsters, int percent);
+
 static void Monsters__StrikeForHero(Monsters *monsters, Monster *ally) {
     if (ally->target == NOBODY || !Monsters_IsAlive(monsters, ally->target)) {
         return;
@@ -1512,7 +1528,10 @@ static void Monsters__StrikeForHero(Monsters *monsters, Monster *ally) {
     if (summon->aura <= 0) { // Otherwise the magic belongs to the aura
         hit = summon->hit;
     }
-    hit.fighter          = ally->kind->fighter;
+    hit.fighter = ally->kind->fighter;
+    if (summon->special_chance > 0 && Monsters__IsLucky(monsters, summon->special_chance)) {
+        hit = summon->special_hit;
+    }
     hit.weapon           = true;
     const double damage  = Monsters_Hit(monsters, ally->target, &hit);
     monsters->healing   += damage * summon->life_part / 100;
@@ -2242,6 +2261,20 @@ static void Monsters__TakeBlow(Monsters *monsters, Monster *monster, const Monst
     }
 }
 
+static bool Monsters__IsLucky(Monsters *monsters, int percent) {
+    return percent > 0 && Monsters__Random(monsters, 0, 99) < percent;
+}
+
+// Takes a part of the life that is left, so it is best against those who have a lot of it
+static double Monsters__Crush(Monsters *monsters, const Monster *monster, const Hit *hit,
+                              const int resistances[ELEMENT_COUNT]) {
+    if (!Monsters__IsLucky(monsters, hit->crush)) {
+        return 0;
+    }
+    const int part = (monster->kind->unique ? CRUSH_UNIQUE : CRUSH_PART) / (hit->far ? 2 : 1);
+    return monster->life * part * (100 - SDL_clamp(resistances[ELEMENT_PHYSICAL], -100, 100)) / 10000.0;
+}
+
 double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
     Monster *monster = &monsters->monsters[index];
     if (!Monsters_IsAlive(monsters, index) || (hit->undead_only && !monster->kind->undead)) {
@@ -2267,11 +2300,30 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         against.fighter.min_damage    += against.fighter.min_damage * hit->undead_damage / 100;
         against.fighter.max_damage    += against.fighter.max_damage * hit->undead_damage / 100;
     }
-    const double damage = Combat_Hit(&against, &target, resistances, &monsters->random);
+    if (monster->kind->demon) {
+        against.fighter.attack_rating += hit->demon_attack;
+        against.fighter.min_damage    += against.fighter.min_damage * hit->demon_damage / 100;
+        against.fighter.max_damage    += against.fighter.max_damage * hit->demon_damage / 100;
+    }
+    target.defense -= target.defense * SDL_clamp(hit->defense_cut, 0, 100) / 100;
+    if (hit->ignores_defense && !monster->kind->unique) {
+        target.defense = 0;
+    }
+    double damage = Combat_Hit(&against, &target, resistances, &monsters->random);
     if (hit->weapon && damage <= 0) {
         return 0;
     }
-    const double poison = Combat_GetPoison(&against, resistances, &monsters->random);
+    double poison      = Combat_GetPoison(&against, resistances, &monsters->random);
+    int    poison_time = hit->poison_time > 0 ? hit->poison_time : POISON_TIME;
+    if (hit->weapon) {
+        damage += Monsters__Crush(monsters, monster, hit, resistances);
+        if (Monsters__IsLucky(monsters, hit->wounds)) {
+            poison      += WOUND_DAMAGE + (hit->fighter.level * WOUND_GAIN);
+            poison_time  = SDL_max(poison_time, WOUND_TIME);
+        }
+    }
+    const int stun =
+        hit->weapon && Monsters__IsLucky(monsters, hit->freeze) ? SDL_max(hit->stun, FREEZE_TIME) : hit->stun;
     const double result = damage > 0 ? damage : (poison > 0 ? 1 : 0);
     if (result <= 0) {
         return 0;
@@ -2284,9 +2336,9 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
                                .y            = monsters->hero_y,
                                .damage       = SDL_max(damage, 0),
                                .poison       = poison,
-                               .poison_time  = (uint32_t)(hit->poison_time > 0 ? hit->poison_time : POISON_TIME),
+                               .poison_time  = (uint32_t)poison_time,
                                .chill        = (uint32_t)hit->chill,
-                               .stun         = (uint32_t)hit->stun,
+                               .stun         = (uint32_t)stun,
                                .push         = hit->push,
                                .convert_time = converts ? (uint32_t)hit->convert_time : 0};
     if (hit->weapon) {
@@ -2297,6 +2349,15 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         monster->life = SDL_max(monster->life - blow.damage, 1); // Until the next record tells the truth
     } else {
         Monsters__TakeBlow(monsters, monster, &blow);
+    }
+    if (hit->weapon && Monsters_IsAlive(monsters, index)) {
+        const Circle here = {monster->walker.x, monster->walker.y, EFFECT_RADIUS};
+        if (Monsters__IsLucky(monsters, hit->blind)) {
+            Monsters_Curse(monsters, here, CURSE_BLIND, 100, BLIND_TIME);
+        }
+        if (Monsters__IsLucky(monsters, hit->scare)) {
+            Monsters_Scare(monsters, here, FRIGHT_TIME);
+        }
     }
     return result;
 }

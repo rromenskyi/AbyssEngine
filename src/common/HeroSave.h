@@ -22,6 +22,8 @@
 #define ITEM_CHARGE_LEVEL_MAX (HERO_SKILL_LEVEL_MAX * 2)
 #define HERO_HOTKEY_COUNT     8
 #define HERO_GOLD_PER_LEVEL   10000 // What a hero can carry
+#define HERO_STASH_GOLD       50000 // What the stash holds, and more with each level
+#define HERO_STASH_GOLD_GAIN  25000
 
 #define HERO_ITEM_CODE_MAX_LENGTH 4
 
@@ -56,6 +58,14 @@ typedef enum ItemQuality {
     ITEM_QUALITY_COUNT
 } ItemQuality;
 
+// How well plain items are made. There are several words for bad ones.
+typedef enum ItemGrade {
+    ITEM_GRADE_NORMAL,
+    ITEM_GRADE_SUPERIOR,
+    ITEM_GRADE_LOW, // And the following ones
+    ITEM_GRADE_COUNT = ITEM_GRADE_LOW + 4
+} ItemGrade;
+
 typedef struct HeroItem {
     char         code[HERO_ITEM_CODE_MAX_LENGTH + 1]; // Its name in the item tables of the game
     ItemPlace    place;
@@ -63,6 +73,9 @@ typedef struct HeroItem {
     int          y;
     int          quantity;
     ItemQuality  quality;
+    ItemGrade    grade;
+    bool         ethereal;                         // Better than others, but cannot be repaired
+    char         maker[HERO_NAME_MAX_LENGTH + 1];  // The hero whose name is on it, or empty
     bool         unidentified;                     // Its properties do not work yet
     char         title[ITEM_TITLE_MAX_LENGTH + 1]; // Only magic items have one
     int          origin;         // Row in the table of unique items, or of sets times ten plus the number of the part
@@ -119,9 +132,20 @@ typedef enum RavenQuest {
     RAVEN_QUEST_COUNT
 } RavenQuest;
 
-typedef enum HirelingKind { HIRELING_KIND_FIRE, HIRELING_KIND_COLD, HIRELING_KIND_COUNT } HirelingKind;
+typedef enum HirelingKind {
+    HIRELING_KIND_FIRE, // Rogues of the first act
+    HIRELING_KIND_COLD,
+    HIRELING_KIND_PRAYER, // Guards of the second act with their auras
+    HIRELING_KIND_DEFIANCE,
+    HIRELING_KIND_AIM,
+    HIRELING_KIND_WOLF_FIRE, // Iron Wolves of the third act
+    HIRELING_KIND_WOLF_COLD,
+    HIRELING_KIND_WOLF_LIGHTNING,
+    HIRELING_KIND_BARBARIAN, // Of the fifth act
+    HIRELING_KIND_COUNT
+} HirelingKind;
 
-#define HIRELING_NAME_COUNT 41
+#define HIRELING_NAME_COUNT 67 // Most kinds have less
 #define HIRELING_MAX_LEVEL  99
 
 // Somebody who follows the hero for gold
@@ -144,6 +168,7 @@ typedef struct HeroSave {
     int          level;
     int64_t      experience;
     int          gold;
+    int          stash_gold;
     DenQuest     den_quest;
     CainQuest    cain_quest;
     RavenQuest   raven_quest;

@@ -18,6 +18,9 @@ void ItemRecord_Write(Message *message, const ItemRecord *record) {
     Message_WriteU32(message, ItemRecord__Clamp(item->quantity, MAX_QUANTITY));
     Message_WriteU8(message, item->quality);
     Message_WriteU8(message, item->unidentified);
+    Message_WriteU8(message, item->grade);
+    Message_WriteU8(message, item->ethereal);
+    Message_WriteText(message, item->maker);
     Message_WriteText(message, item->title);
     Message_WriteU32(message, (uint32_t)item->origin);
     Message_WriteU8(message, ItemRecord__Clamp(item->required_level, HERO_LEVEL_MAX));
@@ -64,6 +67,9 @@ ItemRecord ItemRecord_Read(Message *message) {
     const uint32_t quantity = Message_ReadU32(message);
     const uint8_t  quality  = Message_ReadU8(message);
     item->unidentified      = Message_ReadU8(message) != 0;
+    const uint8_t grade     = Message_ReadU8(message);
+    item->ethereal          = Message_ReadU8(message) != 0;
+    Message_ReadText(message, item->maker, sizeof(item->maker));
     Message_ReadText(message, item->title, sizeof(item->title));
     item->origin         = (int)Message_ReadU32(message);
     item->required_level = Message_ReadU8(message);
@@ -71,10 +77,13 @@ ItemRecord ItemRecord_Read(Message *message) {
     item->socket_count   = Message_ReadU8(message);
     item->gem_count      = Message_ReadU8(message);
     bool valid = ItemRecord__IsCode(item->code) && ItemRecord__IsTitle(item->title) && quantity <= MAX_QUANTITY &&
-                 quality < ITEM_QUALITY_COUNT && item->required_level <= HERO_LEVEL_MAX && wear <= MAX_WEAR &&
-                 item->socket_count <= ITEM_SOCKETS_MAX && item->gem_count <= item->socket_count && item->origin >= 0;
+                 quality < ITEM_QUALITY_COUNT && grade < ITEM_GRADE_COUNT &&
+                 (item->maker[0] == '\0' || HeroSave_IsNameValid(item->maker)) &&
+                 item->required_level <= HERO_LEVEL_MAX && wear <= MAX_WEAR && item->socket_count <= ITEM_SOCKETS_MAX &&
+                 item->gem_count <= item->socket_count && item->origin >= 0;
     item->quantity = (int)quantity;
     item->quality  = valid ? (ItemQuality)quality : ITEM_QUALITY_NORMAL;
+    item->grade    = valid ? (ItemGrade)grade : ITEM_GRADE_NORMAL;
     item->wear     = (int)wear;
     for (int i = 0; valid && i < item->gem_count; i++) {
         Message_ReadText(message, item->gems[i], sizeof(item->gems[i]));

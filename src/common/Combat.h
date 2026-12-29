@@ -16,6 +16,8 @@ typedef struct Fighter {
     int avoid;          // The same for missiles
     int thorns;         // What a blow costs the attacker
     int thorns_percent; // The same as a part of its damage
+    int melee_defense;  // Further defense against blows, and against missiles
+    int missile_defense;
 } Fighter;
 
 typedef enum Element {
@@ -50,6 +52,16 @@ typedef struct Hit {
     bool    undead_only;
     int     undead_damage; // Percent that are added to the damage of the weapon against the undead
     int     undead_attack;
+    int     demon_damage; // The same for demons
+    int     demon_attack;
+    bool    far;    // Of a missile, crushing blows are weaker then
+    int     crush;  // Chance to take a part of the life that is left, in percent
+    int     wounds; // Chance that the target bleeds, in percent
+    int     blind;  // Chance that it sees nobody, in percent
+    int     scare;  // Chance that it runs away, in percent
+    int     freeze; // Chance that it cannot move for a moment, in percent
+    bool    ignores_defense;
+    int     defense_cut; // Percent of the defense that does not help
 } Hit;
 
 uint32_t Combat_Random(uint32_t *state, uint32_t limit);                      // Below the limit, which is not zero

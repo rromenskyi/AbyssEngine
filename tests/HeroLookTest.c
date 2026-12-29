@@ -45,7 +45,7 @@ int main(void) {
     assert(strcmp(look.parts[BODY_PART_RIGHT_SHOULDER], "lit") == 0);
 
     // Hirelings have fewer images
-    look = HeroLook_CreateHireling(NULL, 0);
+    look = HeroLook_CreateHireling(HIRELING_KIND_FIRE, NULL, 0);
     assert(strcmp(look.weapon_class, "hth") == 0);
     assert(strcmp(look.parts[BODY_PART_HEAD], "lit") == 0 && strcmp(look.parts[BODY_PART_TORSO], "lit") == 0);
     assert(strcmp(look.parts[BODY_PART_LEFT_HAND], "sbw") == 0);
@@ -55,14 +55,28 @@ int main(void) {
         .look = "sbb", .component = BODY_PART_LEFT_HAND, .weapon = true, .weapon_class = "bow"};
     const InventoryItem  things[] = {{.kind = &helm}, {.kind = &armor}, {.kind = &long_bow}, {.kind = &short_bow}};
     const InventoryItem *worn[]   = {&things[0], &things[1], &things[2]};
-    look                          = HeroLook_CreateHireling(worn, 3);
+    look                          = HeroLook_CreateHireling(HIRELING_KIND_FIRE, worn, 3);
     assert(strcmp(look.weapon_class, "hth") == 0);
     assert(strcmp(look.parts[BODY_PART_HEAD], "med") == 0 && strcmp(look.parts[BODY_PART_TORSO], "med") == 0);
     assert(strcmp(look.parts[BODY_PART_RIGHT_SHOULDER], "lit") == 0);
     assert(strcmp(look.parts[BODY_PART_LEFT_SHOULDER], "med") == 0);
     assert(strcmp(look.parts[BODY_PART_LEFT_HAND], "lbw") == 0);
     worn[2] = &things[3];
-    look    = HeroLook_CreateHireling(worn, 3);
+    look    = HeroLook_CreateHireling(HIRELING_KIND_FIRE, worn, 3);
     assert(strcmp(look.parts[BODY_PART_LEFT_HAND], "sbw") == 0);
+    static const ItemKind spear      = {.look = "pik", .type = "spea", .weapon = true};
+    static const ItemKind big_shield = {.look = "kit", .component = BODY_PART_SHIELD, .height = 3};
+    const InventoryItem   others[]   = {{.kind = &spear}, {.kind = &big_shield}, {.kind = &helm}};
+    worn[0]                          = &others[0];
+    look                             = HeroLook_CreateHireling(HIRELING_KIND_AIM, worn, 1);
+    assert(strcmp(look.parts[BODY_PART_RIGHT_HAND], "spr") == 0);
+    worn[0] = &others[1];
+    look    = HeroLook_CreateHireling(HIRELING_KIND_WOLF_COLD, worn, 1);
+    assert(strcmp(look.parts[BODY_PART_SHIELD], "kit") == 0 && strcmp(look.parts[BODY_PART_RIGHT_HAND], "lsd") == 0);
+    look = HeroLook_CreateHireling(HIRELING_KIND_BARBARIAN, worn, 0);
+    assert(look.parts[BODY_PART_HEAD][0] == '\0');
+    worn[0] = &others[2];
+    look    = HeroLook_CreateHireling(HIRELING_KIND_BARBARIAN, worn, 1);
+    assert(strcmp(look.parts[BODY_PART_HEAD], "ghm") == 0);
     return 0;
 }

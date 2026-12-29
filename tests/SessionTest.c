@@ -384,7 +384,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 5 && sum == 0x09EF38E5U);
+    assert(SESSION_VERSION == 6 && sum == 0x9FFBEC7AU);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -501,13 +501,23 @@ static ItemRecord create_item(void) {
 }
 
 static void test_item_records(void) {
-    ItemRecord record  = create_item();
-    Message    content = Session_StartEvent();
+    ItemRecord record    = create_item();
+    Message    content   = Session_StartEvent();
+    record.item.ethereal = true;
+    record.item.grade    = ITEM_GRADE_SUPERIOR;
+    snprintf(record.item.maker, sizeof(record.item.maker), "Ann");
     ItemRecord_Write(&content, &record);
     const ItemRecord same = ItemRecord_Read(&content);
     assert(Message_IsComplete(&content) && strcmp(same.item.title, "Sharp Sword") == 0 && same.item.origin == 12);
     assert(same.item.properties[0].value == -25 && same.item.properties[1].param == 3);
     assert(strcmp(same.item.gems[0], "r07") == 0 && same.item.quality == ITEM_QUALITY_RARE);
+    assert(same.item.ethereal && same.item.grade == ITEM_GRADE_SUPERIOR && strcmp(same.item.maker, "Ann") == 0);
+    snprintf(record.item.maker, sizeof(record.item.maker), "a b\n"); // No name of a hero
+    content = Session_StartEvent();
+    ItemRecord_Write(&content, &record);
+    ItemRecord_Read(&content);
+    assert(content.broken);
+    record.item.maker[0] = '\0';
     snprintf(record.item.title, sizeof(record.item.title), "a\nitem=xyz"); // Must not get into a save file
     content = Session_StartEvent();
     ItemRecord_Write(&content, &record);

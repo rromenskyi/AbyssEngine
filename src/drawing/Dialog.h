@@ -13,6 +13,7 @@ typedef enum DialogChoice {
     DIALOG_CHOICE_TRADE,
     DIALOG_CHOICE_GAMBLE,
     DIALOG_CHOICE_IDENTIFY,
+    DIALOG_CHOICE_NAME, // This one, too
     DIALOG_CHOICE_HIRE,
     DIALOG_CHOICE_REVIVE, // This one and the offers need a text
     DIALOG_CHOICE_OFFER_1,
