@@ -9,6 +9,7 @@
 #include "../managers/InputManager.h"
 #include "SceneHeroList.h"
 #include "SceneMainMenu.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

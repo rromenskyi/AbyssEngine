@@ -2,6 +2,7 @@
 #include "../common/AbyssConfiguration.h"
 #include "../common/Globals.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 #define MAX_TEXT_INPUT_LENGTH 100

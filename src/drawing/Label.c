@@ -5,6 +5,7 @@
 #include "Draw.h"
 #include "Screen.h"
 #include "SharpFont.h"
+#include <stdio.h>
 
 struct Label {
     DC6             *DC6;

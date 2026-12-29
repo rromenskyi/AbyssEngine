@@ -4,6 +4,7 @@
 #include "../managers/InputManager.h"
 #include "Label.h"
 #include "Sprite.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
