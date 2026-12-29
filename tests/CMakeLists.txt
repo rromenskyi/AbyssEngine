@@ -130,13 +130,15 @@ target_compile_definitions(game_folder_test PRIVATE NO_LOGGING)
 add_test(NAME game_folder_test COMMAND $<TARGET_FILE:game_folder_test>)
 
 add_executable(session_test ./SessionTest.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/ItemProperties.c)
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c
+        ../src/common/ItemProperties.c)
 
 add_test(NAME session_test COMMAND $<TARGET_FILE:session_test>)
 
 # With real connections inside of this computer
 add_executable(network_test ./NetworkTest.c ../src/common/Network.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/ItemProperties.c
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c
+        ../src/common/ItemProperties.c
         ../src/util/Socket.c)
 if (WIN32)
     target_link_libraries(network_test ws2_32)

@@ -108,6 +108,15 @@ int main(void) {
     }
     free(heroes);
 
+    // Every kind of hireling comes back
+    for (int i = 0; i < HIRELING_KIND_COUNT; i++) {
+        hero.hireling = (HeroHireling){1 + i, (HirelingKind)i, 30, 5, false};
+        assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
+        heroes = HeroSave_List(&count);
+        assert(count == 1 && (int)heroes[0].hireling.kind == i && heroes[0].hireling.name == 1 + i);
+        free(heroes);
+    }
+
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nhireling=99 fire 3 0 0\n");
     assert(count_heroes() == 0);
 

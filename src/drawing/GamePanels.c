@@ -160,31 +160,31 @@ typedef struct ButtonInfo {
 } ButtonInfo;
 
 static const ButtonInfo button_infos[BUTTON_COUNT] = {
-    [BUTTON_RUN]             = {{255, 571, 16, 20},  "Run/Walk",                           0,  false},
-    [BUTTON_MENU]            = {{392, 561, 15, 24},  "Mini Panel",                         0,  false},
-    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48},  "Left Skill",                         0,  false},
-    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48},  "Right Skill",                        0,  false},
-    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32},  "Close",                              0,  false},
-    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32},  "Close",                              0,  false},
-    [BUTTON_CLOSE_SKILLS]    = {{0, 0, 0, 0},        "Close",                              0,  false}, // Its place depends on the page
-    [BUTTON_CLOSE_CHARACTER] = {{0, 0, 0, 0},        "Close",                              0,  false}, // The panel knows its place
-    [BUTTON_NEW_STATS]       = {{206, 562, 30, 30},  "New Stats",                          0,  false},
-    [BUTTON_NEW_SKILLS]      = {{563, 562, 30, 30},  "New Skill",                          0,  false},
-    [BUTTON_FIRST_SET]       = {{417, 84, 30, 19},   "Swap Weapons (W)",                   0,  false},
-    [BUTTON_SECOND_SET]      = {{452, 84, 30, 19},   "Swap Weapons (W)",                   0,  false},
-    [BUTTON_FIRST_SHIELD]    = {{648, 84, 30, 19},   "Swap Weapons (W)",                   0,  false},
-    [BUTTON_SECOND_SHIELD]   = {{683, 84, 30, 19},   "Swap Weapons (W)",                   0,  false},
-    [BUTTON_REPAIR]          = {{300, 445, 32, 32},  "Repair",                             18, false},
-    [BUTTON_PUT_GOLD]        = {{95, 455, 100, 30},  "Put all gold into the stash",        0,  false},
-    [BUTTON_TAKE_GOLD]       = {{205, 455, 100, 30}, "Take as much gold as you can carry", 0,  false},
-    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32},  "Close",                              0,  false},
-    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20},  "Character (C)",                      0,  false},
-    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20},  "Inventory (I)",                      2,  false},
-    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20},  "Skill Tree (S)",                     4,  false},
-    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20},  "Automap (Tab)",                      8,  false},
-    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20},  "Message Log",                        10, true },
-    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20},  "Quest Log (Q)",                      12, false},
-    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20},  "Game Menu (Esc)",                    14, false},
+    [BUTTON_RUN]             = {{255, 571, 16, 20},  "Run/Walk",         0,  false},
+    [BUTTON_MENU]            = {{392, 561, 15, 24},  "Mini Panel",       0,  false},
+    [BUTTON_LEFT_SKILL]      = {{117, 552, 48, 48},  "Left Skill",       0,  false},
+    [BUTTON_RIGHT_SKILL]     = {{635, 552, 48, 48},  "Right Skill",      0,  false},
+    [BUTTON_CLOSE_INVENTORY] = {{418, 445, 32, 32},  "Close",            0,  false},
+    [BUTTON_CLOSE_STASH]     = {{353, 445, 32, 32},  "Close",            0,  false},
+    [BUTTON_CLOSE_SKILLS]    = {{0, 0, 0, 0},        "Close",            0,  false}, // Its place depends on the page
+    [BUTTON_CLOSE_CHARACTER] = {{0, 0, 0, 0},        "Close",            0,  false}, // The panel knows its place
+    [BUTTON_NEW_STATS]       = {{206, 562, 30, 30},  "New Stats",        0,  false},
+    [BUTTON_NEW_SKILLS]      = {{563, 562, 30, 30},  "New Skill",        0,  false},
+    [BUTTON_FIRST_SET]       = {{417, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
+    [BUTTON_SECOND_SET]      = {{452, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
+    [BUTTON_FIRST_SHIELD]    = {{648, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
+    [BUTTON_SECOND_SHIELD]   = {{683, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
+    [BUTTON_REPAIR]          = {{300, 445, 32, 32},  "Repair",           18, false},
+    [BUTTON_PUT_GOLD]        = {{95, 455, 100, 30},  "Store Gold",       0,  false},
+    [BUTTON_TAKE_GOLD]       = {{205, 455, 100, 30}, "Take Gold",        0,  false},
+    [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32},  "Close",            0,  false},
+    [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20},  "Character (C)",    0,  false},
+    [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20},  "Inventory (I)",    2,  false},
+    [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20},  "Skill Tree (S)",   4,  false},
+    [BUTTON_MINI_MAP]        = {{390, 522, 20, 20},  "Automap (Tab)",    8,  false},
+    [BUTTON_MINI_MESSAGES]   = {{411, 522, 20, 20},  "Message Log",      10, true },
+    [BUTTON_MINI_QUESTS]     = {{432, 522, 20, 20},  "Quest Log (Q)",    12, false},
+    [BUTTON_MINI_OPTIONS]    = {{453, 522, 20, 20},  "Game Menu (Esc)",  14, false},
 };
 
 static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = "Armor",
@@ -381,7 +381,8 @@ static void GamePanels__LoadLayout(GamePanels *panels) {
     }
     const int hireling_row = DataTable_FindRowByText(table, "class", "Hireling2");
     for (int i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {
-        if (i == EQUIPMENT_SLOT_HEAD || i == EQUIPMENT_SLOT_TORSO || i == EQUIPMENT_SLOT_RIGHT_ARM) {
+        if (i == EQUIPMENT_SLOT_HEAD || i == EQUIPMENT_SLOT_TORSO || i == EQUIPMENT_SLOT_RIGHT_ARM ||
+            i == EQUIPMENT_SLOT_LEFT_ARM) {
             panels->hireling_slots[i] = GamePanels__ReadSlot(table, hireling_row, slot_columns[i]);
         }
     }
@@ -2000,6 +2001,7 @@ static void GamePanels__StartIdentifying(GamePanels *panels, int index) {
         GamePanels__ShowMessage(panels, "The book is empty");
     } else {
         panels->identifier = index;
+        panels->naming     = false;
         panels->right      = RIGHT_INVENTORY;
         GamePanels__ShowMessage(panels,
                                 TouchManager_IsActive() ? "Touch the item to identify" : "Click the item to identify");
@@ -2253,8 +2255,9 @@ void GamePanels_StartNaming(GamePanels *panels) {
         GamePanels__ShowMessage(panels, "You do not have enough gold");
         return;
     }
-    panels->naming = true;
-    panels->right  = RIGHT_INVENTORY;
+    panels->naming     = true;
+    panels->identifier = NO_ITEM;
+    panels->right      = RIGHT_INVENTORY;
     GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch the item that gets your name"
                                                             : "Click the item that gets your name");
 }
@@ -2265,6 +2268,10 @@ static void GamePanels__NameItem(GamePanels *panels, int index) {
     if (item == NULL || item->saved.unidentified || item->saved.maker[0] != '\0' ||
         (!item->kind->weapon && item->kind->defense <= 0)) {
         GamePanels__ShowMessage(panels, "This cannot get a name");
+        return;
+    }
+    if (panels->hero.gold < GamePanels_GetNamePrice(panels)) { // It may be in the stash by now
+        GamePanels__ShowMessage(panels, "You do not have enough gold");
         return;
     }
     char text[ITEM_TITLE_MAX_LENGTH + HERO_NAME_MAX_LENGTH + 8];
@@ -2496,6 +2503,7 @@ static void GamePanels__UpdateUse(GamePanels *panels, int x, int y) {
         const bool down = InputManager_IsKeyPressed((SDL_Scancode)(SDL_SCANCODE_1 + i));
         if (down && !panels->belt_was_down[i]) {
             panels->identifier = NO_ITEM; // Items may move now
+            panels->naming     = false;
             GamePanels__UseItem(panels, Inventory_FindAt(&panels->inventory, ITEM_PLACE_BELT, i, 0));
         }
         panels->belt_was_down[i] = down;
@@ -2888,6 +2896,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     panels->mouse_was_down = mouse_down;
     if (panels->right != RIGHT_INVENTORY) {
         panels->identifier = NO_ITEM; // There is nothing left to choose from
+        panels->naming     = false;
     }
     Cursor_SetVisible(Inventory_FindHeld(&panels->inventory) == NO_ITEM);
     Cursor_SetType(panels->identifier != NO_ITEM ? CURSOR_IDENTIFY : CURSOR_STANDARD);
@@ -3000,6 +3009,7 @@ void GamePanels_DrinkHealth(GamePanels *panels) {
         GamePanels__ShowMessage(panels, "There are no healing potions in the belt");
     } else {
         panels->identifier = NO_ITEM; // Items may move now
+        panels->naming     = false;
         GamePanels__UseItem(panels, index);
     }
 }

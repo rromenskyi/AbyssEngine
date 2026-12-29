@@ -283,17 +283,18 @@ Summon Hirelings_GetSummon(const DataTable *table, const HeroHireling *hireling,
     const int            gain   = hireling->level - DataTable_GetInt(table, row, "Level");
     const int            levels = gain < 0 ? 0 : gain;
     const int            more   = levels * DataTable_GetInt(table, row, "Dmg/Lvl") / DAMAGE_UNIT;
+    const int            life   = DataTable_GetInt(table, row, "HP/Lvl");
+    const int            armor  = DataTable_GetInt(table, row, "Def/Lvl");
     const bool           cold   = hireling->kind == HIRELING_KIND_COLD;
     const HirelingOrigin origin = Hirelings_GetOrigin(hireling->kind);
-    Summon               result = {.skill = HIRELING_SKILL,
-                                   .name  = kinds[hireling->kind].monster,
-                                   .limit = 1,
-                                   .pack  = 1,
-                                   .group = HIRELING_SKILL,
-                                   .level = hireling->level,
-                                   .life = DataTable_GetInt(table, row, "HP") + (levels * DataTable_GetInt(table, row, "HP/Lvl")),
-                                   .defense =
-                                       DataTable_GetInt(table, row, "Defense") + (levels * DataTable_GetInt(table, row, "Def/Lvl")),
+    Summon               result = {.skill          = HIRELING_SKILL,
+                                   .name           = kinds[hireling->kind].monster,
+                                   .limit          = 1,
+                                   .pack           = 1,
+                                   .group          = HIRELING_SKILL,
+                                   .level          = hireling->level,
+                                   .life           = DataTable_GetInt(table, row, "HP") + (levels * life),
+                                   .defense        = DataTable_GetInt(table, row, "Defense") + (levels * armor),
                                    .attack         = FIRST_ATTACK + (hireling->level * LEVEL_ATTACK),
                                    .min_damage     = DataTable_GetInt(table, row, "Dmg-Min") + more,
                                    .max_damage     = DataTable_GetInt(table, row, "Dmg-Max") + more,

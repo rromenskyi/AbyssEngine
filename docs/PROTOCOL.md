@@ -173,9 +173,10 @@ The host closes the connection of clients that send kinds 1, 11, 13, 14 or 16. T
 GONE, OPEN and OPENED is the area.
 
 **item**: u32 id, u16 x and u16 y in subtiles, text code in the item tables, u32 quantity, u8 quality (`ItemQuality`),
-u8 1 if it is not identified, u8 grade (`ItemGrade`), u8 1 if it is ethereal, text name of the hero on it, text title, u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in
-them, a text with the code of each gem, u16 skill with charges, u8 its level, u16 charges, u16 most charges, u8 number of
-properties, for each of them u16 stat (`ItemStat`), u32 value and u32 parameter (both with a sign).
+u8 1 if it is not identified, u8 grade (`ItemGrade`), u8 1 if it is ethereal, text name of the hero on it, text title,
+u32 origin (with a sign), u8 required level, u32 wear, u8 sockets, u8 gems in them, a text with the code of each gem,
+u16 skill with charges, u8 its level, u16 charges, u16 most charges, u8 number of properties, for each of them u16
+stat (`ItemStat`), u32 value and u32 parameter (both with a sign).
 Items with values that a saved hero could not have are refused.
 
 **ally**: u16 number of its own, u16 row in the table of monsters, u8 variant of the images, position x, position y, u8

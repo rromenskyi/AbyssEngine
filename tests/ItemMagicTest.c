@@ -98,6 +98,32 @@ static void test_form(const DataTable *types) {
     ItemMagic_DescribeName(&tables, &sword, &item, text, sizeof(text));
     assert(strcmp(text, "Sword") == 0);
 
+    // Only what is used in a fight is made well or badly, and nothing that has a name already
+    static const ItemKind others[] = {
+        {.code = "hp1", .name = "Potion", .type = "hpot"},
+        {.code = "tsc", .name = "Scroll", .type = "scro"},
+        {.code = "gem", .name = "Gem", .type = "gem"},
+        {.code = "rin", .name = "Ring", .type = "ring", .slots = 1},
+        {.code = "aqv", .name = "Arrows", .type = "bowq", .slots = 1, .quiver = true},
+    };
+    for (int i = 0; i < 500; i++) {
+        item = (HeroItem){0};
+        ItemMagic_SetForm(&tables, &others[i % 5], 10, &random, &item);
+        assert(item.grade == ITEM_GRADE_NORMAL && !item.ethereal && item.property_count == 0);
+        item = (HeroItem){.quality = i % 2 == 0 ? ITEM_QUALITY_UNIQUE : ITEM_QUALITY_SET, .title = "Thing"};
+        ItemMagic_SetForm(&tables, &sword, 10, &random, &item);
+        assert(item.grade == ITEM_GRADE_NORMAL && (!item.ethereal || item.quality == ITEM_QUALITY_UNIQUE));
+    }
+    tables.low = parse("Name\nCrude\nCracked\nDamaged\nLow Quality\n");
+    item       = (HeroItem){.grade = ITEM_GRADE_LOW};
+    ItemMagic_DescribeName(&tables, &sword, &item, text, sizeof(text));
+    assert(strcmp(text, "Crude Sword") == 0);
+    item.grade = (ItemGrade)(ITEM_GRADE_LOW + 3);
+    ItemMagic_DescribeName(&tables, &sword, &item, text, sizeof(text));
+    assert(strcmp(text, "Low Quality Sword") == 0);
+    DataTable *low = (DataTable *)tables.low;
+    DataTable_Destroy(&low);
+
     // Poison comes with its time, and skills are not added up
     double min  = 0;
     double max  = 0;

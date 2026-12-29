@@ -23,6 +23,7 @@
 #define BLIND_TIME      4000
 #define FRIGHT_TIME     3000
 #define EFFECT_RADIUS   0.5 // Subtiles, so that only one feels it
+#define REMOTE_RADIUS   2
 #define MAX_KINDS       12
 #define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
 #define MAX_ORDERS      512
@@ -2351,7 +2352,9 @@ double Monsters_Hit(Monsters *monsters, int index, const Hit *hit) {
         Monsters__TakeBlow(monsters, monster, &blow);
     }
     if (hit->weapon && Monsters_IsAlive(monsters, index)) {
-        const Circle here = {monster->walker.x, monster->walker.y, EFFECT_RADIUS};
+        // Where another computer moves them, they may be a few steps further already
+        const double radius = monsters->remote ? REMOTE_RADIUS : EFFECT_RADIUS;
+        const Circle here   = {monster->walker.x, monster->walker.y, radius};
         if (Monsters__IsLucky(monsters, hit->blind)) {
             Monsters_Curse(monsters, here, CURSE_BLIND, 100, BLIND_TIME);
         }

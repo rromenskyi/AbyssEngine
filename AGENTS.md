@@ -42,7 +42,8 @@ Working:
 - The Burial Grounds beside the Cold Plains with the Crypt and the Mausoleum, Blood Raven, who calls the dead out of
   their graves, and the quest of Kashya
 - Rogues who follow the hero for gold, or as the reward for Blood Raven. They shoot, learn, are saved with the hero and
-  come back from the dead. They use bows, armor and helmets from the hero, and healing potions (`src/common/Hirelings.c`; on the map they are allies like those of skills)
+  come back from the dead. They use bows, armor and helmets from the hero, and healing potions
+  (`src/common/Hirelings.c`; on the map they are allies like those of skills)
 - Guards of Act II with an aura for the hero, Iron Wolves of Act III and barbarians of Act V. Until those acts exist,
   Warriv finds them for heroes who have reached the first level of each kind
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
@@ -85,42 +86,39 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: The Tamoe Highland leads no further, there is
-no tower, and only three quests exist. Hirelings never use Inner Sight, show heavy
-armor and long bows only when they move (the images of those who stand are the same), get nothing from sets, resistances and stolen life, and do not wear their things out. The men are silent, and Jab is one hard blow of a guard. Their prices, how fast they learn, their auras and the damage of their arrows, spells and hard blows are our own
-choice. So is
-everything about Blood Raven that is not in the tables: how she moves, how often she calls the dead and how much life
-she has. The special chests of the Mausoleum are missing. Corpsefire has none of his special
-abilities, and how much stronger he is than others is our own approximation. If the game is left before the cave is
-cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only the pieces
-come from the game files. Rogues cannot be talked to. The level at which they
-offer better items is our own choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around, equipped, dropped,
-picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is no need for them,
-because what they are for does not exist yet. A town portal is gone when the game is left. Affixes with an effect that does not exist yet are never used, and unique items tell
-how many of their properties do not work, like shorter poison, magic arrows and
-everything about stamina;
-the ones that work are in `src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have
-sockets is our own choice, and so are the wear of items, the cost of repairs and the size of lights. Items with charges
-cannot be recharged. How often items are low, superior or ethereal, what a crushing blow takes, how much open wounds
-bleed and the price of a name are our own choice, and items only start skills that shoot, hit an area or curse. Shops neither sell magic
-items, except for gambling, nor take them back into stock. What lies on the ground is gone when the game is left. The amount of gold in a pile is our own approximation. The
-number and the places of chests are our own choice as well; they may stand on the road, are never locked or trapped,
-open without a sound, and are full again in every new game. The other things that the object groups of a level ask for,
-like wells and shrines, are missing. Monsters come back with every new game and are never champions or random
-uniques. How many followers shamans have, how
-often they cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density
-in the tables. Steps and the pain of the
-hero are silent. Death costs
-nothing, and stamina is always full. Only fire is ever used against heroes, so other resistances have no effect. All
-skills can be learned, but some are simpler than the original: Cleansing has nothing to do, Telekinesis does not pick
-anything up, an Iron Golem is not made of an item, Cold Mastery adds damage instead of lowering resistances, the walls
-of bone only distract monsters, and nobody needs two weapons for two blows. Auras, buffs and curses are silent, are not
-shown on the hero, and only help the hero. Numbers that the tables do not have are named at the top of
-`src/common/Skills.c`. The
-angles between missiles, the radius of rings, the speed at which mana comes back and what mana potions give are our own
-choice. What the automap has shown is forgotten when the game is left. The behavior of monsters, their numbers and the
-combat formulas in `src/common/Combat.c` are our own approximations. The message button only says that it is
-not implemented.
+Not implemented: The Tamoe Highland leads no further, there is no tower, and only three quests exist. Hirelings never
+use Inner Sight, show heavy armor and long bows only when they move (the images of those who stand are the same), get
+nothing from sets, resistances and stolen life, and do not wear their things out. The men are silent, and Jab is one
+hard blow of a guard. Their prices, how fast they learn, their auras and the damage of their arrows, spells and hard
+blows are our own choice. So is everything about Blood Raven that is not in the tables: how she moves, how often she
+calls the dead and how much life she has. The special chests of the Mausoleum are missing. Corpsefire has none of his
+special abilities, and how much stronger he is than others is our own approximation. If the game is left before the
+cave is cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only
+the pieces come from the game files. Rogues cannot be talked to. The level at which they offer better items is our own
+choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around,
+equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is
+no need for them, because what they are for does not exist yet. A town portal is gone when the game is left. Affixes
+with an effect that does not exist yet are never used, and unique items tell how many of their properties do not work,
+like shorter poison, magic arrows and everything about stamina; the ones that work are in
+`src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have sockets is our own
+choice, and so are the wear of items, the cost of repairs and the size of lights. Items with charges cannot be
+recharged. How often items are low, superior or ethereal, what a crushing blow takes, how much open wounds bleed and
+the price of a name are our own choice, and items only start skills that shoot, hit an area or curse. Shops neither
+sell magic items, except for gambling, nor take them back into stock. What lies on the ground is gone when the game is
+left. The amount of gold in a pile is our own approximation. The number and the places of chests are our own choice as
+well; they may stand on the road, are never locked or trapped, open without a sound, and are full again in every new
+game. The other things that the object groups of a level ask for, like wells and shrines, are missing. Monsters come
+back with every new game and are never champions or random uniques. How many followers shamans have, how often they
+cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density in the
+tables. Steps and the pain of the hero are silent. Death costs nothing, and stamina is always full. Only fire is ever
+used against heroes, so other resistances have no effect. All skills can be learned, but some are simpler than the
+original: Cleansing has nothing to do, Telekinesis does not pick anything up, an Iron Golem is not made of an item,
+Cold Mastery adds damage instead of lowering resistances, the walls of bone only distract monsters, and nobody needs
+two weapons for two blows. Auras, buffs and curses are silent, are not shown on the hero, and only help the hero.
+Numbers that the tables do not have are named at the top of `src/common/Skills.c`. The angles between missiles, the
+radius of rings, the speed at which mana comes back and what mana potions give are our own choice. What the automap
+has shown is forgotten when the game is left. The behavior of monsters, their numbers and the combat formulas in
+`src/common/Combat.c` are our own approximations. The message button only says that it is not implemented.
 
 The game files hold data only: places, paths, stats, images and texts. The behavior of NPCs and monsters is not in them
 and has to be written from observation. The numbers of the things on a map are not explained by the files either; the
