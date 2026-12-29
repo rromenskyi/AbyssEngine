@@ -345,6 +345,8 @@ struct GamePanels {
     double           hireling_healing;
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
+    GameSound        coin_sound; // Gold changes hands
+    GameSound        repair_sound;
     bool             hireling_key_was_down;
 };
 
@@ -823,6 +825,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         GamePanels__LoadMagic(result);
         result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
         DataTable *sounds     = GameSound_LoadTable();
+        result->coin_sound    = GameSound_Find(sounds, "ESOUND_ITEM_GOLD");
+        result->repair_sound  = GameSound_Find(sounds, "ESOUND_CURSOR_REPAIR_ITEM");
         result->thanks_sound  = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_WILL_USE_THAT");
         result->refusal_sound = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_CANT_USE_THAT_YET");
         DataTable_Destroy(&sounds);
@@ -1304,11 +1308,14 @@ bool GamePanels_Hire(GamePanels *panels, const HeroHireling *hireling, int price
             return false;
         }
     }
-    panels->inventory           = copy;
-    panels->hero.gold          -= price;
-    panels->hero.hireling       = *hireling;
-    panels->hero.hireling.dead  = false;
-    panels->changed             = true;
+    panels->inventory  = copy;
+    panels->hero.gold -= price;
+    if (price > 0) {
+        GameSound_Play(&panels->coin_sound);
+    }
+    panels->hero.hireling      = *hireling;
+    panels->hero.hireling.dead = false;
+    panels->changed            = true;
     GamePanels__UpdatePortrait(panels);
     GamePanels__Save(panels);
     return true;
@@ -1596,7 +1603,8 @@ static void GamePanels__Repair(GamePanels *panels) {
         }
     }
     panels->hero.gold -= cost;
-    panels->changed    = true;
+    GameSound_Play(&panels->repair_sound);
+    panels->changed = true;
     GamePanels__ShowMessage(panels, "Everything is repaired");
 }
 
@@ -1787,7 +1795,10 @@ int GamePanels_AddGold(GamePanels *panels, int amount) {
         GamePanels__ShowMessage(panels, "You cannot carry more gold");
     }
     panels->hero.gold += taken;
-    panels->changed   |= taken > 0;
+    if (taken > 0) {
+        GameSound_Play(&panels->coin_sound);
+    }
+    panels->changed |= taken > 0;
     return taken;
 }
 
@@ -1838,6 +1849,7 @@ static void GamePanels__Buy(GamePanels *panels, int index) {
     }
     if (GamePanels_PickUp(panels, ware.kind, &item)) {
         panels->hero.gold -= price;
+        GameSound_Play(&panels->coin_sound);
         Shop_Remove(shop, index);
     }
 }
@@ -1857,7 +1869,8 @@ static void GamePanels__Sell(GamePanels *panels, int index) {
     snprintf(text, sizeof(text), "%s sold for %d gold", item.kind->name, offer);
     GamePanels__ShowMessage(panels, text);
     panels->hero.gold += offer;
-    panels->changed    = true;
+    GameSound_Play(&panels->coin_sound);
+    panels->changed = true;
     Inventory_Remove(&panels->inventory, index);
     // It can be bought back, unless the trader has no room for it. Shops cannot hold magic items yet.
     if (item.saved.quality == ITEM_QUALITY_NORMAL && item.saved.grade == ITEM_GRADE_NORMAL && !item.saved.ethereal) {
@@ -2281,7 +2294,8 @@ static void GamePanels__NameItem(GamePanels *panels, int index) {
     snprintf(item->saved.maker, sizeof(item->saved.maker), "%s", panels->hero.name);
     ItemMagic_DescribeName(&panels->magic, item->kind, &item->saved, text, sizeof(text));
     panels->hero.gold -= GamePanels_GetNamePrice(panels);
-    panels->changed    = true;
+    GameSound_Play(&panels->coin_sound);
+    panels->changed = true;
     GamePanels__ShowMessage(panels, text);
 }
 
@@ -2529,6 +2543,9 @@ static void GamePanels__MoveGold(GamePanels *panels, int amount) {
     hero->gold       -= real;
     hero->stash_gold += real;
     panels->changed  |= real != 0;
+    if (real != 0) {
+        GameSound_Play(&panels->coin_sound);
+    }
 }
 
 static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button) {
