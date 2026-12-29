@@ -60,6 +60,7 @@ static const MazeStyle styles[MAZE_KIND_COUNT] = {
     [MAZE_KIND_DUNGEON]      = {664,  3, 679, 695,  3, SINGLE_ENTRANCES                                                                      },
     [MAZE_KIND_KURAST_SEWER] = {704,  2, 719, 735,  1, {WEST | SOUTH, EAST | SOUTH, WEST | NORTH, EAST | NORTH}                              },
     [MAZE_KIND_DURANCE]      = {753,  2, 768, 784,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_LAVA]         = {836,  2, 0,   852,  2, {NORTH}                                                                               },
     [MAZE_KIND_KEEP] =
         {1058, 3, 0,   1074, 2, {WEST | EAST | NORTH, EAST | SOUTH | NORTH, WEST | SOUTH | NORTH, WEST | EAST | SOUTH}},
     [MAZE_KIND_ICE] = {1002, 3, 0,   1018, 1, SINGLE_ENTRANCES                                                                      },
@@ -70,45 +71,47 @@ typedef struct SpecialRoom {
     MazeSpecial special;
     int         preset; // The direction is added
     int         layouts;
-    bool        reversed; // The directions are in the order north, south, east, west
+    bool        reversed;   // The directions are in the order north, south, east, west
+    unsigned    directions; // The only ones that exist, zero for all
 } SpecialRoom;
 
 static const SpecialRoom special_rooms[] = {
-    {MAZE_KIND_CAVE,         MAZE_SPECIAL_NEXT,      87,   2, false},
-    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DOWN,      91,   2, false},
-    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DEN,       95,   1, false},
-    {MAZE_KIND_CAVE,         MAZE_SPECIAL_COLDCROW,  99,   1, false},
-    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_NEXT,      143,  1, false},
-    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_BONEBREAK, 147,  1, false},
-    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_TREASURE,  151,  1, false},
-    {MAZE_KIND_BARRACKS,     MAZE_SPECIAL_FORGE,     202,  1, false},
-    {MAZE_KIND_JAIL,         MAZE_SPECIAL_NEXT,      240,  1, false},
-    {MAZE_KIND_JAIL,         MAZE_SPECIAL_CATHEDRAL, 244,  1, false},
-    {MAZE_KIND_JAIL,         MAZE_SPECIAL_WAYPOINT,  248,  1, false},
-    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_NEXT,      291,  2, false},
-    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_WAYPOINT,  295,  1, false},
-    {MAZE_KIND_SEWER,        MAZE_SPECIAL_NEXT,      337,  1, false},
-    {MAZE_KIND_SEWER,        MAZE_SPECIAL_RADAMENT,  341,  1, false},
-    {MAZE_KIND_SEWER,        MAZE_SPECIAL_WAYPOINT,  345,  1, false},
-    {MAZE_KIND_SEWER,        MAZE_SPECIAL_CHEST,     349,  1, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_NEXT,      448,  2, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_TREASURE,  452,  1, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CUBE,      456,  1, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_ORIFICE,   460,  1, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CHEST,     472,  1, false},
-    {MAZE_KIND_TOMB,         MAZE_SPECIAL_WAYPOINT,  476,  1, false},
-    {MAZE_KIND_LAIR,         MAZE_SPECIAL_NEXT,      501,  1, false},
-    {MAZE_KIND_LAIR,         MAZE_SPECIAL_TREASURE,  505,  1, false},
-    {MAZE_KIND_DUNGEON,      MAZE_SPECIAL_NEXT,      699,  3, false},
-    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_DOWN,      739,  1, false},
-    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_CHEST,     743,  1, false},
-    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_NEXT,      788,  1, false},
-    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_WAYPOINT,  792,  1, false},
-    {MAZE_KIND_ICE,          MAZE_SPECIAL_NEXT,      1022, 1, false},
-    {MAZE_KIND_ICE,          MAZE_SPECIAL_DOWN,      1026, 1, false},
-    {MAZE_KIND_KEEP,         MAZE_SPECIAL_NEXT,      1078, 2, true },
-    {MAZE_KIND_KEEP,         MAZE_SPECIAL_WAYPOINT,  1082, 1, true },
-    {MAZE_KIND_ICE,          MAZE_SPECIAL_WAYPOINT,  1034, 1, true },
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_NEXT,      87,   2, false, 0          },
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DOWN,      91,   2, false, 0          },
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DEN,       95,   1, false, 0          },
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_COLDCROW,  99,   1, false, 0          },
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_NEXT,      143,  1, false, 0          },
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_BONEBREAK, 147,  1, false, 0          },
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_TREASURE,  151,  1, false, 0          },
+    {MAZE_KIND_BARRACKS,     MAZE_SPECIAL_FORGE,     202,  1, false, 0          },
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_NEXT,      240,  1, false, 0          },
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_CATHEDRAL, 244,  1, false, 0          },
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_WAYPOINT,  248,  1, false, 0          },
+    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_NEXT,      291,  2, false, 0          },
+    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_WAYPOINT,  295,  1, false, 0          },
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_NEXT,      337,  1, false, 0          },
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_RADAMENT,  341,  1, false, 0          },
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_WAYPOINT,  345,  1, false, 0          },
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_CHEST,     349,  1, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_NEXT,      448,  2, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_TREASURE,  452,  1, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CUBE,      456,  1, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_ORIFICE,   460,  1, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CHEST,     472,  1, false, 0          },
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_WAYPOINT,  476,  1, false, 0          },
+    {MAZE_KIND_LAIR,         MAZE_SPECIAL_NEXT,      501,  1, false, 0          },
+    {MAZE_KIND_LAIR,         MAZE_SPECIAL_TREASURE,  505,  1, false, 0          },
+    {MAZE_KIND_DUNGEON,      MAZE_SPECIAL_NEXT,      699,  3, false, 0          },
+    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_DOWN,      739,  1, false, 0          },
+    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_CHEST,     743,  1, false, 0          },
+    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_NEXT,      788,  1, false, 0          },
+    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_WAYPOINT,  792,  1, false, 0          },
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_NEXT,      1022, 1, false, 0          },
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_DOWN,      1026, 1, false, 0          },
+    {MAZE_KIND_LAVA,         MAZE_SPECIAL_FORGE,     853,  1, false, WEST | EAST},
+    {MAZE_KIND_KEEP,         MAZE_SPECIAL_NEXT,      1078, 2, true,  0          },
+    {MAZE_KIND_KEEP,         MAZE_SPECIAL_WAYPOINT,  1082, 1, true,  0          },
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_WAYPOINT,  1034, 1, true,  0          },
 };
 
 static const int steps[DIRECTIONS][2] = {
@@ -236,36 +239,12 @@ static void Maze__GenerateRing(Maze *maze, const RingStyle *ring, const MazePlan
     }
 }
 
-void Maze_Generate(Maze *maze, const MazePlan *plan) {
-    const MazeStyle *style  = &styles[plan->kind];
-    uint32_t         random = plan->seed == 0 ? 1 : plan->seed;
-    for (int i = 0; i < 8; i++) {
-        Maze__Random(&random, 1); // Similar seeds start with similar numbers
-    }
-    memset(maze, 0, sizeof(*maze));
-    const RingStyle *ring = Maze__FindRing(plan->kind);
-    if (ring != NULL) {
-        Maze__GenerateRing(maze, ring, plan, &random);
-        return;
-    }
-    int       count  = Maze__Begin(maze, style, &random);
-    const int least  = count + plan->special_count;
-    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
-    maze->room_count = rooms < least ? least : rooms;
-    const int common = maze->room_count - plan->special_count;
-    while (count < maze->room_count) {
-        // The entrance keeps its exits
-        const int others  = count < common ? count : common;
-        const int from    = 1 + Maze__Random(&random, others - 1);
-        count            += Maze__AddRoom(maze, count, from, Maze__Random(&random, DIRECTIONS));
-    }
-
-    int left = 0;
-    int top  = 0;
+// Picks the layouts of all rooms
+static void Maze__Furnish(Maze *maze, const MazePlan *plan, const MazeStyle *style, int common, uint32_t *random) {
     for (int i = 0; i < maze->room_count; i++) {
         MazeRoom  *room  = &maze->rooms[i];
-        const bool theme = Maze__Random(&random, THEME_ODDS) == 0;
-        room->file       = 1 + Maze__Random(&random, style->layouts);
+        const bool theme = Maze__Random(random, THEME_ODDS) == 0;
+        room->file       = 1 + Maze__Random(random, style->layouts);
         if (i == 0) {
             room->preset = style->entrance + Maze__FindEntrance(style, room->exits);
             room->file   = room->file <= style->entrance_layouts ? room->file : 1;
@@ -280,10 +259,17 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         } else {
             room->preset = style->room + (int)room->exits;
         }
-        left = room->column < left ? room->column : left;
-        top  = room->row < top ? room->row : top;
     }
+}
 
+// Moves the rooms so that none has a negative place, and sorts them. The first one is the entrance.
+static void Maze__Arrange(Maze *maze) {
+    int left = 0;
+    int top  = 0;
+    for (int i = 0; i < maze->room_count; i++) {
+        left = maze->rooms[i].column < left ? maze->rooms[i].column : left;
+        top  = maze->rooms[i].row < top ? maze->rooms[i].row : top;
+    }
     const int column = -left;
     const int row    = -top;
     for (int i = 0; i < maze->room_count; i++) {
@@ -295,4 +281,98 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
     }
     qsort(maze->rooms, (size_t)maze->room_count, sizeof(MazeRoom), Maze__CompareRooms);
     maze->entrance = Maze__FindRoom(maze, maze->room_count, column, row); // It was the first one, at 0, 0
+}
+
+#define ARMS           4
+#define ARCANE_ROOMS   509 // The exits are added to these
+#define ARCANE_LAYOUTS 3
+#define ARCANE_LAST    525 // The end of the arm with the summoner, the direction is added
+
+// Every arm only goes outwards and to one side, so they never meet
+static void Maze__GenerateArms(Maze *maze, const MazePlan *plan, uint32_t *random) {
+    static const int sides[DIRECTIONS] = {2, 3, 1, 0};
+    const int        rooms             = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
+    const int        length            = rooms > ARMS ? (rooms - 1) / ARMS : 1;
+    const int        last              = Maze__Random(random, ARMS);
+    int              count             = 1;
+    for (int arm = 0; arm < ARMS; arm++) {
+        int from = 0;
+        for (int i = 0; i < length; i++) {
+            const int direction  = i > 0 && Maze__Random(random, 2) == 0 ? sides[arm] : arm;
+            count               += Maze__AddRoom(maze, count, from, direction);
+            from                 = count - 1;
+        }
+    }
+    maze->room_count = count;
+    for (int i = 0; i < count; i++) {
+        MazeRoom  *room = &maze->rooms[i];
+        const bool end  = (room->exits & (room->exits - 1)) == 0;
+        room->preset    = ARCANE_ROOMS + (int)room->exits;
+        room->file      = end || i == 0 ? 1 : 1 + Maze__Random(random, ARCANE_LAYOUTS);
+        if (i == (last + 1) * length) {
+            room->preset = ARCANE_LAST + Maze__GetDirection(room);
+        }
+    }
+    Maze__Arrange(maze);
+}
+
+#define PIT_ROOMS   3
+#define PIT_LAYOUTS 2
+
+static void Maze__GenerateLine(Maze *maze, uint32_t *random) {
+    // The first, the middle and the last room of a line from north to south and one from west to east
+    static const int presets[2][PIT_ROOMS] = {
+        {1054, 1058, 1053},
+        {1055, 1057, 1056}
+    };
+    const int across = Maze__Random(random, 2);
+    for (int i = 0; i < PIT_ROOMS; i++) {
+        if (i > 0) {
+            Maze__AddRoom(maze, i, i - 1, across == 0 ? 2 : 1);
+        }
+        maze->rooms[i].preset = presets[across][i];
+        maze->rooms[i].file   = 1 + Maze__Random(random, PIT_LAYOUTS);
+    }
+    maze->room_count = PIT_ROOMS;
+    Maze__Arrange(maze);
+}
+
+void Maze_Generate(Maze *maze, const MazePlan *plan) {
+    const MazeStyle *style  = &styles[plan->kind];
+    uint32_t         random = plan->seed == 0 ? 1 : plan->seed;
+    for (int i = 0; i < 8; i++) {
+        Maze__Random(&random, 1); // Similar seeds start with similar numbers
+    }
+    memset(maze, 0, sizeof(*maze));
+    const RingStyle *ring = Maze__FindRing(plan->kind);
+    if (ring != NULL) {
+        Maze__GenerateRing(maze, ring, plan, &random);
+        return;
+    }
+    if (plan->kind == MAZE_KIND_ARCANE) {
+        Maze__GenerateArms(maze, plan, &random);
+        return;
+    }
+    if (plan->kind == MAZE_KIND_PIT) {
+        Maze__GenerateLine(maze, &random);
+        return;
+    }
+    int       count  = Maze__Begin(maze, style, &random);
+    const int least  = count + plan->special_count;
+    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
+    maze->room_count = rooms < least ? least : rooms;
+    const int common = maze->room_count - plan->special_count;
+    while (count < maze->room_count) {
+        // The entrance keeps its exits
+        const int          others    = count < common ? count : common;
+        const int          from      = 1 + Maze__Random(&random, others - 1);
+        const int          direction = Maze__Random(&random, DIRECTIONS);
+        const SpecialRoom *special =
+            count < common ? NULL : Maze__FindSpecial(plan->kind, plan->specials[count - common]);
+        if (special == NULL || special->directions == 0 || (special->directions & (1U << (direction ^ 1))) != 0) {
+            count += Maze__AddRoom(maze, count, from, direction);
+        }
+    }
+    Maze__Furnish(maze, plan, style, common, &random);
+    Maze__Arrange(maze);
 }

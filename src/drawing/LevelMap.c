@@ -35,6 +35,7 @@
 #define NEXT_WAY         1
 #define DOWN_WAY         4
 #define WARP_WIDTH       (SUBTILES_PER_TILE * 3)
+#define MAX_LAYOUT_FILES 6 // In the table of layouts
 #define MAX_WARPS        (WORLD_WAYS * 2)
 #define BLOOD_RAVEN_ID   12 // Of characters in the layouts
 #define BONEBREAK_ID     35
@@ -797,6 +798,9 @@ static const struct {
     {7,  MAZE_KIND_BARRACKS,     0,  0 },
     {8,  MAZE_KIND_JAIL,         0,  0 },
     {10, MAZE_KIND_CATACOMBS,    0,  0 },
+    {19, MAZE_KIND_ARCANE,       0,  0 },
+    {28, MAZE_KIND_LAVA,         0,  0 },
+    {35, MAZE_KIND_PIT,          0,  0 },
     {14, MAZE_KIND_HAREM,        0,  0 },
     {15, MAZE_KIND_CELLAR,       0,  0 },
     {23, MAZE_KIND_SPIDER,       0,  0 },
@@ -821,6 +825,7 @@ static const struct {
     {LEVEL_ID_DEN_OF_EVIL, MAZE_SPECIAL_DEN      },
     {LEVEL_ID_CAVE_1,      MAZE_SPECIAL_COLDCROW },
     {28,                   MAZE_SPECIAL_FORGE    },
+    {107,                  MAZE_SPECIAL_FORGE    },
     {31,                   MAZE_SPECIAL_CATHEDRAL},
     {49,                   MAZE_SPECIAL_RADAMENT },
     {60,                   MAZE_SPECIAL_CUBE     },
@@ -906,11 +911,12 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
         DS1_Destroy(&layout);
     }
     LevelMap__FillRock(map);
-    if (map->warp_count == 0) {
-        LOG_ERROR("Level %d has no way out", info->id);
-        return false;
-    }
-    map->start = map->warps[0].cell;
+    // Only portals lead to some levels, they begin in the middle of the first room
+    const MazeRoom *first = &maze.rooms[maze.entrance];
+    map->start            = map->warp_count > 0
+                                ? map->warps[0].cell
+                                : (PathPoint){((first->column * room_width) + (room_width / 2)) * SUBTILES_PER_TILE,
+                                              ((first->row * room_height) + (room_height / 2)) * SUBTILES_PER_TILE};
     LevelMap__FindInhabitant(map, BONEBREAK_ID);
     return true;
 }
@@ -921,7 +927,13 @@ static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const Data
     const int row = DataTable_FindRow(presets, "LevelId", info->id);
     LevelMap__Describe(map, info);
     LevelMap__LoadWays(map, info);
-    DS1 *layout = LevelMap__LoadLayout(presets, row, 1);
+    int file = 1;
+    for (int i = MAX_LAYOUT_FILES; i > 0; i--) {
+        char column[16];
+        snprintf(column, sizeof(column), "File%d", i);
+        file = LevelMap__IsFile(DataTable_GetString(presets, row, column)) ? i : file; // The first ones may be missing
+    }
+    DS1 *layout = LevelMap__LoadLayout(presets, row, file);
     if (layout == NULL || !LevelMap__LoadTileSets(&map->town_tiles, types, info->type, ALL_TILE_SETS)) {
         LOG_ERROR("Level %d cannot be loaded", info->id);
         DS1_Destroy(&layout);

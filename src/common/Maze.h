@@ -24,11 +24,14 @@ typedef enum MazeKind {
     MAZE_KIND_KURAST_SEWER,
     MAZE_KIND_DURANCE,
     MAZE_KIND_ICE,
+    MAZE_KIND_LAVA,
     MAZE_KIND_KEEP,  // Of Baal
     MAZE_KIND_HAREM, // This one and the following are rings of four rooms
     MAZE_KIND_CELLAR,
     MAZE_KIND_SPIDER,
     MAZE_KIND_TEMPLE,
+    MAZE_KIND_ARCANE, // Four winding arms around a room in the middle
+    MAZE_KIND_PIT,    // Three rooms in a line
     MAZE_KIND_COUNT,
     NO_MAZE_KIND
 } MazeKind;

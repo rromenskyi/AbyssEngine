@@ -103,6 +103,12 @@ int main(void) {
             Maze maze;
             generate(&maze, (MazeKind)kind, rooms, seed, specials, count);
             visit(&maze, maze.entrance, seen);
+            if (kind >= MAZE_KIND_ARCANE) {
+                for (int i = 0; i < maze.room_count; i++) {
+                    assert(seen[i] > 0);
+                }
+                continue;
+            }
             if (kind >= MAZE_KIND_HAREM) {
                 assert(maze.room_count == 4 && maze.columns == 2 && maze.rows == 2);
                 assert(seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[3] > 0);
