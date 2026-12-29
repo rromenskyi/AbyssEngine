@@ -42,4 +42,5 @@ target_sources(${PROJECT_NAME}
         Walker.c Walker.h
         WeaponSounds.c WeaponSounds.h
         Wilderness.c Wilderness.h
+        World.c World.h
 )

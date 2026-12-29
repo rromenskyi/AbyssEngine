@@ -1,7 +1,7 @@
 #ifndef ABYSS_WAYPOINT_PANEL_H
 #define ABYSS_WAYPOINT_PANEL_H
 
-#define NO_WAYPOINT (-1)
+#include "../common/World.h"
 
 // The list of the waypoints of the first act. They have the numbers that the table of levels gives them.
 typedef struct WaypointPanel WaypointPanel;
