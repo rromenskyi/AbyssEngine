@@ -53,7 +53,7 @@ uint32_t *crypto_decrypt_table(FILE *file, uint32_t size, const char *name) {
         if (fread(&buff, sizeof(uint8_t), 4, file) != 4) {
             LOG_FATAL("Error decrypting table!");
         }
-        uint32_t result  = buff[0] | (buff[1] << 8) | (buff[2] << 16) | (buff[3] << 24);
+        uint32_t result  = buff[0] | (buff[1] << 8) | (buff[2] << 16) | ((uint32_t)buff[3] << 24);
         result          ^= seed + seed2;
 
         seed     = ((~seed << 21) + 0x11111111) | (seed >> 11);
