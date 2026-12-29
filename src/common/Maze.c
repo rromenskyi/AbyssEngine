@@ -42,6 +42,50 @@ static const MazeStyle styles[MAZE_KIND_COUNT] = {
     [MAZE_KIND_ICE]          = {1002, 3, 0,   1018, 1, SINGLE_ENTRANCES                                                                      },
 };
 
+typedef struct SpecialRoom {
+    MazeKind    kind;
+    MazeSpecial special;
+    int         preset; // The direction is added
+    int         layouts;
+    bool        reversed; // The directions are in the order north, south, east, west
+} SpecialRoom;
+
+static const SpecialRoom special_rooms[] = {
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_NEXT,      87,   2, false},
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DOWN,      91,   2, false},
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_DEN,       95,   1, false},
+    {MAZE_KIND_CAVE,         MAZE_SPECIAL_COLDCROW,  99,   1, false},
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_NEXT,      143,  1, false},
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_BONEBREAK, 147,  1, false},
+    {MAZE_KIND_CRYPT,        MAZE_SPECIAL_TREASURE,  151,  1, false},
+    {MAZE_KIND_BARRACKS,     MAZE_SPECIAL_FORGE,     202,  1, false},
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_NEXT,      240,  1, false},
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_CATHEDRAL, 244,  1, false},
+    {MAZE_KIND_JAIL,         MAZE_SPECIAL_WAYPOINT,  248,  1, false},
+    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_NEXT,      291,  2, false},
+    {MAZE_KIND_CATACOMBS,    MAZE_SPECIAL_WAYPOINT,  295,  1, false},
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_NEXT,      337,  1, false},
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_RADAMENT,  341,  1, false},
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_WAYPOINT,  345,  1, false},
+    {MAZE_KIND_SEWER,        MAZE_SPECIAL_CHEST,     349,  1, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_NEXT,      448,  2, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_TREASURE,  452,  1, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CUBE,      456,  1, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_ORIFICE,   460,  1, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_CHEST,     472,  1, false},
+    {MAZE_KIND_TOMB,         MAZE_SPECIAL_WAYPOINT,  476,  1, false},
+    {MAZE_KIND_LAIR,         MAZE_SPECIAL_NEXT,      501,  1, false},
+    {MAZE_KIND_LAIR,         MAZE_SPECIAL_TREASURE,  505,  1, false},
+    {MAZE_KIND_DUNGEON,      MAZE_SPECIAL_NEXT,      699,  3, false},
+    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_DOWN,      739,  1, false},
+    {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_CHEST,     743,  1, false},
+    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_NEXT,      788,  1, false},
+    {MAZE_KIND_DURANCE,      MAZE_SPECIAL_WAYPOINT,  792,  1, false},
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_NEXT,      1022, 1, false},
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_DOWN,      1026, 1, false},
+    {MAZE_KIND_ICE,          MAZE_SPECIAL_WAYPOINT,  1034, 1, true },
+};
+
 static const int steps[DIRECTIONS][2] = {
     {-1, 0 },
     {1,  0 },
@@ -117,6 +161,17 @@ static int Maze__FindEntrance(const MazeStyle *style, unsigned exits) {
     return result;
 }
 
+static const SpecialRoom *Maze__FindSpecial(MazeKind kind, MazeSpecial special) {
+    for (size_t i = 0; i < sizeof(special_rooms) / sizeof(special_rooms[0]); i++) {
+        if (special_rooms[i].kind == kind && special_rooms[i].special == special) {
+            return &special_rooms[i];
+        }
+    }
+    return NULL;
+}
+
+bool Maze_HasSpecial(MazeKind kind, MazeSpecial special) { return Maze__FindSpecial(kind, special) != NULL; }
+
 void Maze_Generate(Maze *maze, const MazePlan *plan) {
     const MazeStyle *style  = &styles[plan->kind];
     uint32_t         random = plan->seed == 0 ? 1 : plan->seed;
@@ -146,10 +201,10 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
             room->preset = style->entrance + Maze__FindEntrance(style, room->exits);
             room->file   = room->file <= style->entrance_layouts ? room->file : 1;
         } else if (i >= common) {
-            const int special = plan->specials[i - common];
-            room->preset      = special + Maze__GetDirection(room);
-            // There are two of those with a way
-            room->file = special == MAZE_SPECIAL_NEXT || special == MAZE_SPECIAL_DOWN ? room->file : 1;
+            const SpecialRoom *special   = Maze__FindSpecial(plan->kind, plan->specials[i - common]);
+            const int          direction = Maze__GetDirection(room);
+            room->preset = special->preset + (special->reversed ? DIRECTIONS - 1 - direction : direction);
+            room->file   = room->file <= special->layouts ? room->file : 1;
         } else if (theme && style->theme != 0) {
             room->preset = style->theme + (int)room->exits;
             room->file   = 1;

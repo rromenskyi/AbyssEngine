@@ -32,22 +32,22 @@ static void visit(const Maze *cave, int index, int *seen) {
     }
 }
 
-static void generate(Maze *maze, MazeKind kind, int rooms, uint32_t seed, const int *specials, int count) {
+static void generate(Maze *maze, MazeKind kind, int rooms, uint32_t seed, const MazeSpecial *specials, int count) {
     MazePlan plan = {.kind = kind, .rooms = rooms, .seed = seed, .special_count = count};
-    memcpy(plan.specials, specials, (size_t)count * sizeof(int));
+    memcpy(plan.specials, specials, (size_t)count * sizeof(MazeSpecial));
     Maze_Generate(maze, &plan);
 }
 
 int main(void) {
     for (uint32_t seed = 0; seed < 2000; seed++) {
-        Maze             cave;
-        Maze             same;
-        int              seen[MAZE_MAX_ROOMS] = {0};
-        int              entrances            = 0;
-        int              lasts                = 0;
-        static const int all[]                = {MAZE_SPECIAL_COLDCROW, MAZE_SPECIAL_NEXT, MAZE_SPECIAL_DOWN};
-        static const int den[]                = {MAZE_SPECIAL_DEN};
-        const bool       plain                = seed % 2 == 0;
+        Maze                     cave;
+        Maze                     same;
+        int                      seen[MAZE_MAX_ROOMS] = {0};
+        int                      entrances            = 0;
+        int                      lasts                = 0;
+        static const MazeSpecial all[]                = {MAZE_SPECIAL_COLDCROW, MAZE_SPECIAL_NEXT, MAZE_SPECIAL_DOWN};
+        static const MazeSpecial den[]                = {MAZE_SPECIAL_DEN};
+        const bool               plain                = seed % 2 == 0;
         generate(&cave, MAZE_KIND_CAVE, 7, seed, plain ? den : all, plain ? 1 : 3);
         generate(&same, MAZE_KIND_CAVE, 7, seed, plain ? den : all, plain ? 1 : 3);
         assert(memcmp(&cave, &same, sizeof(cave)) == 0);
@@ -59,7 +59,7 @@ int main(void) {
             assert(i == 0 || room->row > room[-1].row || (room->row == room[-1].row && room->column > room[-1].column));
             assert(room->preset >= 53 && room->preset <= 102 && room->file >= 1 && room->file <= 2);
             entrances += room->preset >= 83 && room->preset <= 86;
-            if (room->preset >= MAZE_SPECIAL_NEXT) {
+            if (room->preset >= 87) {
                 lasts++;
                 assert((room->exits & (room->exits - 1)) == 0); // Leads nowhere
             }
@@ -70,10 +70,10 @@ int main(void) {
 
     // Crypts have more and smaller rooms with their own layouts
     for (uint32_t seed = 0; seed < 2000; seed++) {
-        Maze      crypt;
-        int       seen[MAZE_MAX_ROOMS] = {0};
-        const int special              = MAZE_SPECIAL_BONEBREAK;
-        int       specials             = 0;
+        Maze              crypt;
+        int               seen[MAZE_MAX_ROOMS] = {0};
+        const MazeSpecial special              = MAZE_SPECIAL_BONEBREAK;
+        int               specials             = 0;
         generate(&crypt, MAZE_KIND_CRYPT, 12, seed, &special, 1);
         assert(crypt.room_count == 12);
         visit(&crypt, crypt.entrance, seen);
@@ -81,7 +81,7 @@ int main(void) {
             const MazeRoom *room = &crypt.rooms[i];
             assert(seen[i] > 0 && room->preset >= 109 && room->preset <= 150);
             assert(room->preset <= 123 || room->file == 1);
-            specials += room->preset >= MAZE_SPECIAL_BONEBREAK;
+            specials += room->preset >= 147;
         }
         assert(specials == 1 && crypt.rooms[crypt.entrance].preset >= 139 && crypt.rooms[crypt.entrance].preset <= 142);
     }
@@ -89,21 +89,27 @@ int main(void) {
     // All kinds are connected, also those whose entrance has several exits, and with more specials than rooms
     for (int kind = 0; kind < MAZE_KIND_COUNT; kind++) {
         for (uint32_t seed = 0; seed < 300; seed++) {
-            static const int specials[]           = {2000, 2100, 2200};
             static const int sizes[]              = {1, 8, 32, 100};
             const int        rooms                = sizes[seed % 4];
             int              seen[MAZE_MAX_ROOMS] = {0};
             int              lasts                = 0;
-            Maze             maze;
-            generate(&maze, (MazeKind)kind, rooms, seed, specials, 3);
-            assert(maze.room_count >= 5 && maze.room_count <= MAZE_MAX_ROOMS);
+            MazeSpecial      specials[MAZE_MAX_SPECIALS];
+            int              count = 0;
+            for (int i = 0; i < MAZE_SPECIAL_COUNT && count < 3; i++) {
+                if (Maze_HasSpecial((MazeKind)kind, (MazeSpecial)i)) {
+                    specials[count++] = (MazeSpecial)i;
+                }
+            }
+            Maze maze;
+            generate(&maze, (MazeKind)kind, rooms, seed, specials, count);
+            assert(maze.room_count >= 2 + count && maze.room_count <= MAZE_MAX_ROOMS);
             assert(rooms < 8 || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
             visit(&maze, maze.entrance, seen);
             for (int i = 0; i < maze.room_count; i++) {
                 assert(seen[i] > 0 && maze.rooms[i].file >= 1);
-                lasts += maze.rooms[i].preset >= 2000;
+                lasts += (maze.rooms[i].exits & (maze.rooms[i].exits - 1)) == 0;
             }
-            assert(lasts == 3);
+            assert(lasts >= count);
         }
     }
     return 0;

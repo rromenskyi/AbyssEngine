@@ -1,6 +1,7 @@
 #ifndef ABYSS_MAZE_H
 #define ABYSS_MAZE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define MAZE_MAX_ROOMS    64
@@ -35,22 +36,30 @@ typedef struct MazeRoom {
     int      file;   // Which of its files to use, starts at 1
 } MazeRoom;
 
-// Special rooms with a single way in. The direction is added to these numbers of layouts.
-enum MazeSpecial {
-    MAZE_SPECIAL_NEXT      = 87, // With a way to the next level
-    MAZE_SPECIAL_DOWN      = 91, // With a way to the level below
-    MAZE_SPECIAL_DEN       = 95,
-    MAZE_SPECIAL_COLDCROW  = 99,
-    MAZE_SPECIAL_BONEBREAK = 147, // The rest belongs to crypts
-    MAZE_SPECIAL_TREASURE  = 151
-};
+// Rooms with a single way in that a level may have
+typedef enum MazeSpecial {
+    MAZE_SPECIAL_NEXT, // With a way to the next level
+    MAZE_SPECIAL_DOWN, // With a way to the level below, or to a treasure
+    MAZE_SPECIAL_WAYPOINT,
+    MAZE_SPECIAL_DEN, // The rest belongs to single levels
+    MAZE_SPECIAL_COLDCROW,
+    MAZE_SPECIAL_BONEBREAK,
+    MAZE_SPECIAL_TREASURE,
+    MAZE_SPECIAL_FORGE,
+    MAZE_SPECIAL_CATHEDRAL,
+    MAZE_SPECIAL_RADAMENT,
+    MAZE_SPECIAL_CUBE,
+    MAZE_SPECIAL_ORIFICE,
+    MAZE_SPECIAL_CHEST,
+    MAZE_SPECIAL_COUNT
+} MazeSpecial;
 
 typedef struct MazePlan {
-    MazeKind kind;
-    int      rooms;
-    uint32_t seed;
-    int      specials[MAZE_MAX_SPECIALS];
-    int      special_count;
+    MazeKind    kind;
+    int         rooms;
+    uint32_t    seed;
+    MazeSpecial specials[MAZE_MAX_SPECIALS];
+    int         special_count;
 } MazePlan;
 
 // All rooms are connected.
@@ -61,6 +70,9 @@ typedef struct Maze {
     int      columns;
     int      rows;
 } Maze;
+
+// Not every kind has rooms for everything
+bool Maze_HasSpecial(MazeKind kind, MazeSpecial special);
 
 // The special rooms are never next to each other and never lead to other rooms. There are always enough rooms for them.
 void Maze_Generate(Maze *maze, const MazePlan *plan);

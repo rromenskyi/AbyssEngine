@@ -60,7 +60,7 @@ static void add_cave(MazeKind kind, uint32_t seed) {
     Maze       cave;
     const bool plain = kind == MAZE_KIND_CAVE;
     MazePlan   plan  = {.kind = kind, .rooms = plain ? 7 : 12, .seed = seed, .special_count = 2};
-    memcpy(plan.specials, plain ? cave_special : crypt_special, 2 * sizeof(int));
+    memcpy(plan.specials, plain ? cave_special : crypt_special, 2 * sizeof(MazeSpecial));
     Maze_Generate(&cave, &plan);
     add(cave.room_count);
     add(cave.entrance);

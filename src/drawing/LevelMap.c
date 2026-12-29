@@ -806,20 +806,57 @@ static const struct {
     {33, MAZE_KIND_ICE,          0,  0 }
 };
 
-static void LevelMap__ChooseSpecials(const LevelMap *map, MazePlan *plan) {
-    int      *specials = plan->specials;
-    const int level_id = map->level_id;
-    if (level_id == LEVEL_ID_CRYPT || level_id == LEVEL_ID_MAUSOLEUM) {
-        specials[plan->special_count++] = level_id == LEVEL_ID_CRYPT ? MAZE_SPECIAL_BONEBREAK : MAZE_SPECIAL_TREASURE;
+// Rooms that only single levels have
+static const struct {
+    int         level;
+    MazeSpecial special;
+} level_specials[] = {
+    {LEVEL_ID_CRYPT,       MAZE_SPECIAL_BONEBREAK},
+    {LEVEL_ID_MAUSOLEUM,   MAZE_SPECIAL_TREASURE },
+    {LEVEL_ID_DEN_OF_EVIL, MAZE_SPECIAL_DEN      },
+    {LEVEL_ID_CAVE_1,      MAZE_SPECIAL_COLDCROW },
+    {28,                   MAZE_SPECIAL_FORGE    },
+    {31,                   MAZE_SPECIAL_CATHEDRAL},
+    {49,                   MAZE_SPECIAL_RADAMENT },
+    {60,                   MAZE_SPECIAL_CUBE     },
+    {61,                   MAZE_SPECIAL_CHEST    },
+    {64,                   MAZE_SPECIAL_TREASURE },
+    {92,                   MAZE_SPECIAL_DOWN     }
+};
+
+static void LevelMap__AddSpecial(MazePlan *plan, MazeSpecial special) {
+    if (Maze_HasSpecial(plan->kind, special) && plan->special_count < MAZE_MAX_SPECIALS) {
+        plan->specials[plan->special_count++] = special;
     }
-    if (level_id == LEVEL_ID_DEN_OF_EVIL || level_id == LEVEL_ID_CAVE_1) {
-        specials[plan->special_count++] = level_id == LEVEL_ID_DEN_OF_EVIL ? MAZE_SPECIAL_DEN : MAZE_SPECIAL_COLDCROW;
+}
+
+// The levels below have the ids that follow. Caves tell with the number of the way whether it leads on or down.
+static void LevelMap__ChooseSpecials(const LevelInfo *info, MazePlan *plan) {
+    bool single = false;
+    for (size_t i = 0; i < SDL_arraysize(level_specials); i++) {
+        if (level_specials[i].level == info->id) {
+            LevelMap__AddSpecial(plan, level_specials[i].special);
+            single = level_specials[i].special == MAZE_SPECIAL_CATHEDRAL;
+        }
     }
-    if (plan->kind == MAZE_KIND_CAVE && map->ways[NEXT_WAY].level > 0) {
-        specials[plan->special_count++] = MAZE_SPECIAL_NEXT;
+    if (plan->kind == MAZE_KIND_CAVE) {
+        if (info->ways[NEXT_WAY].level > 0) {
+            LevelMap__AddSpecial(plan, MAZE_SPECIAL_NEXT);
+        }
+        if (info->ways[DOWN_WAY].level > 0) {
+            LevelMap__AddSpecial(plan, MAZE_SPECIAL_DOWN);
+        }
+        return;
     }
-    if (plan->kind == MAZE_KIND_CAVE && map->ways[DOWN_WAY].level > 0) {
-        specials[plan->special_count++] = MAZE_SPECIAL_DOWN;
+    bool onward = false;
+    for (int i = 0; i < WORLD_WAYS; i++) {
+        onward |= info->ways[i].level > info->id && info->ways[i].warp >= 0;
+    }
+    if (onward && !single) {
+        LevelMap__AddSpecial(plan, MAZE_SPECIAL_NEXT);
+    }
+    if (info->waypoint != NO_WAYPOINT) {
+        LevelMap__AddSpecial(plan, MAZE_SPECIAL_WAYPOINT);
     }
 }
 
@@ -839,7 +876,7 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
     MazePlan plan = {.kind  = mazes[style].kind,
                      .rooms = mazes[style].rooms > 0 ? mazes[style].rooms : info->rooms,
                      .seed  = info->id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)info->id)};
-    LevelMap__ChooseSpecials(map, &plan);
+    LevelMap__ChooseSpecials(info, &plan);
     Maze maze;
     Maze_Generate(&maze, &plan);
     if (!LevelMap__LoadTileSets(&map->town_tiles, types, info->type, ALL_TILE_SETS)) {
