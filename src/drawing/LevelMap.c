@@ -34,6 +34,7 @@
 #define GRAVEYARD_WAYS   2 // The first ones lead to the crypts
 #define NEXT_WAY         1
 #define DOWN_WAY         4
+#define WARP_WIDTH       (SUBTILES_PER_TILE * 3)
 #define MAX_WARPS        (WORLD_WAYS * 2)
 #define BLOOD_RAVEN_ID   12 // Of characters in the layouts
 #define BONEBREAK_ID     35
@@ -332,31 +333,39 @@ static bool LevelMap__IsWay(const LevelMap *map, int number) {
     return possible && map->ways[number].level > 0;
 }
 
+// Wide stairs have several special tiles, the first one is enough
+static void LevelMap__AddWarp(LevelMap *map, PathPoint cell, const Way *way) {
+    for (int i = 0; i < map->warp_count; i++) {
+        const Warp *warp = &map->warps[i];
+        if (warp->way == way && abs(warp->cell.x - cell.x) <= WARP_WIDTH && abs(warp->cell.y - cell.y) <= WARP_WIDTH) {
+            return;
+        }
+    }
+    if (map->warp_count < MAX_WARPS) {
+        map->warps[map->warp_count++] = (Warp){cell, way};
+    }
+}
+
 static void LevelMap__ResolveWall(LevelMap *map, const TileSource *source, const DS1Cell *wall, uint32_t layer,
                                   int index, uint32_t random) {
     MapCell        *cell        = &map->cells[index];
     const int       orientation = wall->orientation;
     const PathPoint center      = {((index % map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2),
                                    ((index / map->width) * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2)};
-    if (wall->present && orientation == ORIENTATION_SPECIAL_1) {
+    const bool      special     = orientation == ORIENTATION_SPECIAL_1 || orientation == ORIENTATION_SPECIAL_2;
+    if (wall->present && special) {
         if (wall->main_index == START_MAIN_INDEX) {
             map->start = center;
-        } else if (LevelMap__IsWay(map, wall->main_index) && map->warp_count < MAX_WARPS) {
-            map->warps[map->warp_count++] = (Warp){center, &map->ways[wall->main_index]};
+        } else if (LevelMap__IsWay(map, wall->main_index)) {
+            LevelMap__AddWarp(map, center, &map->ways[wall->main_index]);
         }
-    }
-    // The stairs of crypts have two tiles of another kind, the first one is enough
-    if (wall->present && orientation == ORIENTATION_SPECIAL_2 && LevelMap_IsCrypt(map) && wall->sub_index == 0 &&
-        LevelMap__IsWay(map, wall->main_index) && map->warp_count < MAX_WARPS) {
-        map->warps[map->warp_count++] = (Warp){center, &map->ways[wall->main_index]};
     }
     if (!wall->present || wall->hidden || orientation == ORIENTATION_FLOOR) {
         return;
     }
 
     // Special tiles mark places like entrances. Most of them have no image, but the stairs of crypts do
-    const bool special = orientation == ORIENTATION_SPECIAL_1 || orientation == ORIENTATION_SPECIAL_2;
-    MapTile   *tile    = LevelMap__FindTile(map, source, orientation, wall, random);
+    MapTile *tile = LevelMap__FindTile(map, source, orientation, wall, random);
     if (special && tile == NULL) {
         return;
     }
