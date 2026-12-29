@@ -1756,6 +1756,10 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels) { return panels->item_table; }
 
 static bool GamePanels__Take(GamePanels *panels, const ItemKind *kind, const HeroItem *found, bool hold) {
+    if (Inventory_AddToBook(&panels->inventory, kind)) {
+        panels->changed = true;
+        return true;
+    }
     HeroItem item = *found;
     snprintf(item.code, sizeof(item.code), "%s", kind->code);
     // Unknown items need room in the file, too

@@ -158,6 +158,18 @@ static bool Inventory__Join(Inventory *inventory, int from, int to) {
     return true;
 }
 
+bool Inventory_AddToBook(Inventory *inventory, const ItemKind *kind) {
+    for (int i = 0; i < inventory->count; i++) {
+        InventoryItem *book = &inventory->items[i];
+        if (book->saved.place == ITEM_PLACE_BACKPACK && Inventory__IsBookFor(book->kind, kind) &&
+            book->saved.quantity < book->kind->max_stack) {
+            book->saved.quantity++;
+            return true;
+        }
+    }
+    return false;
+}
+
 int Inventory_FindReceiver(const Inventory *inventory, ItemPlace place, int x, int y) {
     const int held  = Inventory_FindHeld(inventory);
     int       other = NO_ITEM;

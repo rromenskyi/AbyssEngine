@@ -144,6 +144,9 @@ void Inventory_Remove(Inventory *inventory, int index); // Later items move up
 // Adds an item at the given position, or anywhere if that is not possible. Returns false if there is no room.
 bool Inventory_Add(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
 
+// Puts a scroll that was found into a book in the backpack. Returns false if it is something else, or no book has room.
+bool Inventory_AddToBook(Inventory *inventory, const ItemKind *kind);
+
 // Adds an item to the belt or the backpack, whatever its position says. Returns false if there is no room.
 bool Inventory_Carry(Inventory *inventory, const ItemKind *kind, const HeroItem *item);
 

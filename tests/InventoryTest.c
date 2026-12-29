@@ -259,5 +259,19 @@ int main(void) {
     assert(back != NO_ITEM && swapped.items[back].kind == &staff);
     assert(Inventory_FindAt(&swapped, ITEM_PLACE_EQUIPMENT, EQUIPMENT_SLOT_LEFT_ARM, 0) == NO_ITEM);
     assert(Inventory_FindAt(&swapped, ITEM_PLACE_SECOND_SET, EQUIPMENT_SLOT_LEFT_ARM, 0) != NO_ITEM);
+
+    // Scrolls that are found go into a book of their kind in the backpack, until all are full
+    static const ItemKind town_book    = {.code = "tbk", .width = 1, .height = 2, .max_stack = 20};
+    static const ItemKind town_scroll  = {.code = "tsc", .width = 1, .height = 1};
+    static const ItemKind other_scroll = {.code = "isc", .width = 1, .height = 1};
+    static Inventory      reader;
+    const int             far_book = add(&reader, &town_book, ITEM_PLACE_STASH, 0, 0);
+    assert(!Inventory_AddToBook(&reader, &town_scroll)); // Too far away
+    const int near_book                    = add(&reader, &town_book, ITEM_PLACE_BACKPACK, 0, 0);
+    reader.items[near_book].saved.quantity = 19;
+    assert(!Inventory_AddToBook(&reader, &other_scroll) && !Inventory_AddToBook(&reader, &town_book));
+    assert(Inventory_AddToBook(&reader, &town_scroll) && reader.items[near_book].saved.quantity == 20);
+    assert(!Inventory_AddToBook(&reader, &town_scroll) && reader.items[far_book].saved.quantity < 20);
+    assert(reader.count == 2);
     return 0;
 }
