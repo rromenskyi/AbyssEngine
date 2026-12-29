@@ -25,6 +25,7 @@ typedef struct CharacterView {
     DamageRange damages[2]; // Of the skills on the left and on the right
     int         defense;
     int         stamina;
+    int         max_stamina;
     int         life;
     int         max_life;
     int         mana;

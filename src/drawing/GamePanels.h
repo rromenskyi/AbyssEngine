@@ -7,6 +7,7 @@
 #include "../common/ItemMagic.h"
 #include "../common/ItemTable.h"
 #include "../common/Skills.h"
+#include "../common/Stamina.h"
 #include "../common/Touch.h"
 #include "WaypointPanel.h"
 #include <SDL3/SDL.h>
@@ -50,7 +51,8 @@ int  GamePanels_GetViewCenter(const GamePanels *panels); // The middle of the vi
 typedef enum Shot { SHOT_NONE, SHOT_EMPTY, SHOT_ARROW, SHOT_BOLT, SHOT_THROW } Shot;
 
 void GamePanels_ToggleRunning(GamePanels *panels);
-bool GamePanels_IsRunning(const GamePanels *panels);
+bool GamePanels_IsRunning(const GamePanels *panels); // Never if the hero is tired
+void GamePanels_UseStamina(GamePanels *panels, StaminaUse use, uint64_t delta);
 
 Fighter  GamePanels_GetFighter(const GamePanels *panels); // The hero with everything that is equipped
 Shot     GamePanels_GetShot(GamePanels *panels);          // Takes a new quiver from the backpack if necessary

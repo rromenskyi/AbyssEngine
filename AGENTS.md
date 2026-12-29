@@ -98,7 +98,7 @@ special abilities, and how much stronger he is than others is our own approximat
 cave is cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only
 the pieces come from the game files. The level at which they offer better items is our own
 choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around,
-equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold can be drunk but do nothing, and keys only say that
+equipped, dropped, picked up, bought and sold. Potions against poison and cold can be drunk but do nothing, and keys only say that
 there is no need for them, because what they are for does not exist yet. A town portal is gone when the game is left. Affixes
 with an effect that does not exist yet are never used, and unique items tell how many of their properties do not work,
 like shorter poison, magic arrows and everything about stamina; the ones that work are in
@@ -112,7 +112,7 @@ well; they may stand on the road, are never locked or trapped, open without a so
 game. The other things that the object groups of a level ask for, like wells and shrines, are missing. Monsters come
 back with every new game and are never champions or random uniques. How many followers shamans have, how often they
 cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density in the
-tables. Steps and the pain of the hero are silent. Death costs nothing, and stamina is always full. Only fire is ever
+tables. Steps and the pain of the hero are silent. Death costs nothing. How fast stamina is used up and comes back is our own choice. Only fire is ever
 used against heroes, so other resistances have no effect. All skills can be learned, but some are simpler than the
 original: Cleansing has nothing to do, Telekinesis does not pick anything up, an Iron Golem is not made of an item,
 Cold Mastery adds damage instead of lowering resistances, the walls of bone only distract monsters, and nobody needs

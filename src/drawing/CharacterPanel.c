@@ -147,7 +147,7 @@ void CharacterPanel_Draw(const CharacterPanel *panel, const CharacterView *view,
         }
     }
     CharacterPanel__DrawFight(panel, view);
-    CharacterPanel__DrawPair(panel, 230, GameText_Get("strchrstm", "Stamina"), view->stamina, view->stamina);
+    CharacterPanel__DrawPair(panel, 230, GameText_Get("strchrstm", "Stamina"), view->max_stamina, view->stamina);
     CharacterPanel__DrawPair(panel, 254, GameText_Get("strchrlif", "Life"), view->max_life, view->life);
     CharacterPanel__DrawPair(panel, 292, GameText_Get("strchrman", "Mana"), view->max_mana, view->mana);
     for (int i = 0; i < 4; i++) {

@@ -60,7 +60,8 @@ HeroStats HeroTable_GetStats(const HeroTable *table, HeroClass hero_class, int l
                   HeroTable__GetGain(stats, row, "LifePerVitality", added[HERO_ATTRIBUTE_VITALITY]);
     result.mana = DataTable_GetInt(stats, row, "int") + HeroTable__GetGain(stats, row, "ManaPerLevel", levels) +
                   HeroTable__GetGain(stats, row, "ManaPerMagic", added[HERO_ATTRIBUTE_ENERGY]);
-    result.stamina = DataTable_GetInt(stats, row, "stamina") +
+    result.run_drain = DataTable_GetInt(stats, row, "RunDrain");
+    result.stamina   = DataTable_GetInt(stats, row, "stamina") +
                      HeroTable__GetGain(stats, row, "StaminaPerLevel", levels) +
                      HeroTable__GetGain(stats, row, "StaminaPerVitality", added[HERO_ATTRIBUTE_VITALITY]);
     return result;

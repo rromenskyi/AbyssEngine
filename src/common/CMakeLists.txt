@@ -37,6 +37,7 @@ target_sources(${PROJECT_NAME}
         Shop.c Shop.h
         SkillText.c SkillText.h
         Skills.c Skills.h
+        Stamina.c Stamina.h
         TextLines.c TextLines.h
         Touch.c Touch.h
         Treasure.c Treasure.h

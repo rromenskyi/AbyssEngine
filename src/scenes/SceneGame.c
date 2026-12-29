@@ -3721,6 +3721,13 @@ void Game_Update(void *scene_ref, uint64_t delta) {
             scene->face_y = move_y / way;
         }
     }
+    // Nobody gets tired in the town
+    const bool moving = hypot(move_x, move_y) > 0;
+    GamePanels_UseStamina(scene->panels,
+                          !moving                             ? STAMINA_USE_REST
+                          : running && !Game__IsInTown(scene) ? STAMINA_USE_RUN
+                                                              : STAMINA_USE_WALK,
+                          step);
     if (!scene->dead) {
         Game__UpdateLevel(scene);
     }

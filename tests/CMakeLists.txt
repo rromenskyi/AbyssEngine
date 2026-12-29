@@ -166,6 +166,10 @@ add_executable(quests_test ./QuestsTest.c ../src/common/Quests.c ../src/common/C
 
 add_test(NAME quests_test COMMAND $<TARGET_FILE:quests_test>)
 
+add_executable(stamina_test ./StaminaTest.c ../src/common/Stamina.c)
+
+add_test(NAME stamina_test COMMAND $<TARGET_FILE:stamina_test>)
+
 add_executable(regions_test ./RegionsTest.c ../src/common/Regions.c)
 
 add_test(NAME regions_test COMMAND $<TARGET_FILE:regions_test>)

@@ -244,6 +244,7 @@ struct GamePanels {
     const char      *palette_name;
     HeroStats        stats;
     double           life;
+    Stamina          stamina;
     double           healing; // Life that the last potions will still give
     double           mana;
     double           mana_healing;
@@ -746,6 +747,8 @@ static SDL_Rect GamePanels__GetMiniArea(void) {
                       MINI_HEIGHT * scale};
 }
 
+static int GamePanels__GetMaxStamina(const GamePanels *panels);
+
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     GamePanels *result = calloc(1, sizeof(GamePanels));
     FAIL_IF_NULL(result);
@@ -842,6 +845,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     }
     GamePanels__UpdateStats(result);
     result->life = GamePanels_GetMaxLife(result);
+    Stamina_Fill(&result->stamina, GamePanels__GetMaxStamina(result));
     result->mana = GamePanels__GetMaxMana(result);
     return result;
 }
@@ -1350,7 +1354,16 @@ void GamePanels_SetMonstersLeft(GamePanels *panels, int count) { panels->monster
 
 void GamePanels_ToggleRunning(GamePanels *panels) { panels->running = !panels->running; }
 
-bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running; }
+bool GamePanels_IsRunning(const GamePanels *panels) { return panels->running && !panels->stamina.tired; }
+
+static int GamePanels__GetMaxStamina(const GamePanels *panels) {
+    return panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100;
+}
+
+void GamePanels_UseStamina(GamePanels *panels, StaminaUse use, uint64_t delta) {
+    Stamina_Update(&panels->stamina, GamePanels__GetMaxStamina(panels), panels->stats.run_drain, use,
+                   (double)delta / 1000.0);
+}
 
 static Fighter GamePanels__GetFighter(const GamePanels *panels, bool thrown) {
     const HeroStats *stats     = &panels->stats;
@@ -1706,6 +1719,7 @@ int GamePanels_GetHeroLevel(const GamePanels *panels) { return panels->hero.leve
 bool GamePanels_IsDead(const GamePanels *panels) { return panels->life < 1; }
 
 void GamePanels_Revive(GamePanels *panels) {
+    Stamina_Fill(&panels->stamina, GamePanels__GetMaxStamina(panels));
     panels->life         = GamePanels_GetMaxLife(panels);
     panels->mana         = GamePanels__GetMaxMana(panels);
     panels->healing      = 0;
@@ -1966,7 +1980,7 @@ static const char *GamePanels__GetObstacle(const ItemKind *kind) {
 }
 
 // Potions for stamina, against poison and cold can be drunk like all others
-// TODO: What they are for does not exist yet
+// TODO: Poison and cold do not exist yet
 static bool GamePanels__IsOtherPotion(const ItemKind *kind) {
     return strcmp(kind->type, "spot") == 0 || strcmp(kind->type, "apot") == 0 || strcmp(kind->type, "wpot") == 0;
 }
@@ -2078,6 +2092,9 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         return;
     }
     if (GamePanels__IsOtherPotion(kind)) {
+        if (strcmp(kind->type, "spot") == 0) {
+            Stamina_Drink(&panels->stamina, GamePanels__GetMaxStamina(panels));
+        }
         panels->changed = true;
         Inventory_Remove(&panels->inventory, index);
         return;
@@ -3064,9 +3081,10 @@ static void GamePanels__DrawControl(GamePanels *panels, enum PanelButton pressed
                                  EXPERIENCE_HEIGHT};
     GamePanels__Fill(&experience, 0xD0, 0xC8, 0xB0, 0xFF);
 
-    // TODO: Running outside of a town should cost stamina
-    const SDL_Rect stamina = {273, 573, 100, 15};
-    GamePanels__Fill(&stamina, 0xB0, 0x90, 0x38, 0xA0);
+    // Red if the hero has to walk
+    const double   rest    = panels->stamina.amount / SDL_max(GamePanels__GetMaxStamina(panels), 1);
+    const SDL_Rect stamina = {273, 573, (int)(100 * SDL_min(rest, 1)), 15};
+    GamePanels__Fill(&stamina, 0xB0, panels->stamina.tired ? 0x30 : 0x90, panels->stamina.tired ? 0x20 : 0x38, 0xA0);
 
     GamePanels__DrawFrame(panels->run_sprite, (panels->running ? 2 : 0) + (pressed == BUTTON_RUN),
                           button_infos[BUTTON_RUN].bounds.x, button_infos[BUTTON_RUN].bounds.y);
@@ -3165,20 +3183,21 @@ static DamageRange GamePanels__GetDamage(const GamePanels *panels, int index) {
 static CharacterView GamePanels__GetView(const GamePanels *panels) {
     const HeroSave *hero   = &panels->hero;
     CharacterView   result = {
-          .name       = hero->name,
-          .hero_class = hero->hero_class,
-          .level      = hero->level,
-          .experience = hero->experience,
-          .next_level = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
-          .points     = hero->attribute_points,
-          .damages    = {GamePanels__GetDamage(panels, panels->skills.left),
-                         GamePanels__GetDamage(panels, panels->skills.right)},
-          .defense    = GamePanels_GetFighter(panels).defense,
-          .stamina    = panels->stats.stamina * (100 + GamePanels_GetBonuses(panels).stamina) / 100,
-          .life       = (int)ceil(panels->life),
-          .max_life   = GamePanels_GetMaxLife(panels),
-          .mana       = (int)panels->mana,
-          .max_mana   = GamePanels__GetMaxMana(panels)
+          .name        = hero->name,
+          .hero_class  = hero->hero_class,
+          .level       = hero->level,
+          .experience  = hero->experience,
+          .next_level  = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level),
+          .points      = hero->attribute_points,
+          .damages     = {GamePanels__GetDamage(panels, panels->skills.left),
+                          GamePanels__GetDamage(panels, panels->skills.right)},
+          .defense     = GamePanels_GetFighter(panels).defense,
+          .stamina     = (int)panels->stamina.amount,
+          .max_stamina = GamePanels__GetMaxStamina(panels),
+          .life        = (int)ceil(panels->life),
+          .max_life    = GamePanels_GetMaxLife(panels),
+          .mana        = (int)panels->mana,
+          .max_mana    = GamePanels__GetMaxMana(panels)
     };
     memcpy(result.attributes, panels->stats.attributes, sizeof(result.attributes));
     for (int i = 0; i < 4; i++) {
@@ -3726,7 +3745,8 @@ static void GamePanels__DrawHints(GamePanels *panels, int x, int y) {
         snprintf(text, sizeof(text), "Mana: %d / %d", (int)panels->mana, GamePanels__GetMaxMana(panels));
         GamePanels__DrawHint(panels, &mana, text, "");
     } else if (GamePanels__Contains(&stamina, x, y)) {
-        snprintf(text, sizeof(text), "Stamina: %d / %d", panels->stats.stamina, panels->stats.stamina);
+        snprintf(text, sizeof(text), "Stamina: %d / %d", (int)panels->stamina.amount,
+                 GamePanels__GetMaxStamina(panels));
         GamePanels__DrawHint(panels, &stamina, text, "");
     } else if (GamePanels__FindWare(panels, x, y) != NO_WARE) {
         const Shop     *shop = GamePanels__GetShop(panels);

@@ -10,6 +10,7 @@ typedef struct HeroStats {
     int life;
     int mana;
     int stamina;
+    int run_drain; // Of stamina
     int attributes[HERO_ATTRIBUTE_COUNT];
     int attack_bonus;
     int block; // Percent, in addition to that of the shield

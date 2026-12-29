@@ -37,7 +37,7 @@ Levels start to matter, and classes start to play differently.
 
 - [x] Character panel with strength, dexterity, vitality and energy, and points to spend
 - [x] Mana that is used up and comes back, and the potions for it
-- [ ] The same for stamina
+- [x] The same for stamina
 - [x] Requirements of items
 - [x] Skill panel, skill points and skills on the left and right mouse button
 - [x] The first working skills of each class
