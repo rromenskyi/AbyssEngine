@@ -28,7 +28,17 @@ typedef enum EquipmentSlot {
     EQUIPMENT_SLOT_COUNT
 } EquipmentSlot;
 
-typedef enum Trader { TRADER_AKARA, TRADER_GHEED, TRADER_CHARSI, TRADER_COUNT, NO_TRADER } Trader;
+typedef enum Trader {
+    TRADER_AKARA,
+    TRADER_GHEED,
+    TRADER_CHARSI,
+    TRADER_FARA,
+    TRADER_LYSANDER,
+    TRADER_DROGNAN,
+    TRADER_ELZIX,
+    TRADER_COUNT,
+    NO_TRADER
+} Trader;
 
 // What all items with the same code have in common
 typedef struct ItemKind {

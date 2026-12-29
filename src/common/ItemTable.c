@@ -32,7 +32,8 @@ static const char *const slot_codes[EQUIPMENT_SLOT_COUNT] = {
 };
 
 static const char *const trader_columns[TRADER_COUNT] = {
-    [TRADER_AKARA] = "Akara", [TRADER_GHEED] = "Gheed", [TRADER_CHARSI] = "Charsi"};
+    [TRADER_AKARA] = "Akara",       [TRADER_GHEED] = "Gheed",     [TRADER_CHARSI] = "Charsi", [TRADER_FARA] = "Fara",
+    [TRADER_LYSANDER] = "Lysander", [TRADER_DROGNAN] = "Drognan", [TRADER_ELZIX] = "Elzix"};
 
 int ItemTable_FindSlot(const char *code) {
     for (int slot = 0; slot < EQUIPMENT_SLOT_COUNT; slot++) {

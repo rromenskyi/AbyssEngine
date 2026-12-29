@@ -16,7 +16,9 @@
 
 Trader Shop_FindTrader(const char *name) {
     static const char *const names[TRADER_COUNT] = {
-        [TRADER_AKARA] = "Akara", [TRADER_GHEED] = "Gheed", [TRADER_CHARSI] = "Charsi"};
+        [TRADER_AKARA] = "Akara", [TRADER_GHEED] = "Gheed",       [TRADER_CHARSI] = "Charsi",
+        [TRADER_FARA] = "Fara",   [TRADER_LYSANDER] = "Lysander", [TRADER_DROGNAN] = "Drognan",
+        [TRADER_ELZIX] = "Elzix"};
     for (int i = 0; name != NULL && i < TRADER_COUNT; i++) {
         if (strcmp(name, names[i]) == 0) {
             return (Trader)i;
@@ -58,6 +60,10 @@ bool Shop_Add(Shop *shop, const ItemKind *kind, int quantity, bool endless) {
     }
     return Shop__AddToTab(shop, kind, quantity, endless, kind->armor ? SHOP_TAB_ARMOR : SHOP_TAB_MISC);
 }
+
+bool Shop_CanGamble(Trader trader) { return trader == TRADER_GHEED || trader == TRADER_ELZIX; }
+
+bool Shop_CanRepair(Trader trader) { return trader == TRADER_CHARSI || trader == TRADER_FARA; }
 
 void Shop_Stock(Shop *shop, Trader trader, const ItemKind *kind, int hero_level, uint32_t *random) {
     const int min = kind->stock_min[trader];

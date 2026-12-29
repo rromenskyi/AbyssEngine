@@ -9,9 +9,9 @@ static void check(SpokenLine line, const char *text, const char *sound) {
 }
 
 int main(void) {
-    assert(Conversation_FindPerson("Akara") == PERSON_AKARA);
-    assert(Conversation_FindPerson("Rogue") == NO_PERSON);
-    assert(Conversation_FindPerson(NULL) == NO_PERSON);
+    assert(Conversation_FindPerson("Akara", 1) == PERSON_AKARA);
+    assert(Conversation_FindPerson("Rogue", 1) == NO_PERSON);
+    assert(Conversation_FindPerson(NULL, 1) == NO_PERSON);
 
     // Some classes are greeted in their own way
     check(Conversation_GetIntroduction(PERSON_AKARA, HERO_CLASS_DRUID), "AkaraIntroGossip1", "ESOUND_AKARA_ACT1_INTRO");

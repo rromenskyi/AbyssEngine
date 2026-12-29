@@ -849,7 +849,7 @@ static void Game__DrawMap(const SceneGame *scene) {
     int     count = 0;
     for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
         const char *name = Population_GetName(scene->population, i);
-        if (name != NULL && Conversation_FindPerson(name) != NO_PERSON) {
+        if (name != NULL && Conversation_FindPerson(name, LevelMap_GetAct(scene->map)) != NO_PERSON) {
             const PathPoint cell = Population_GetSubtile(scene->population, i);
             marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, name};
         }
@@ -1123,7 +1123,7 @@ static Trader Game__GetTrader(const SceneGame *scene, int index) {
 }
 
 static Person Game__GetPerson(const SceneGame *scene, int index) {
-    return Conversation_FindPerson(Population_GetName(scene->population, index));
+    return Conversation_FindPerson(Population_GetName(scene->population, index), LevelMap_GetAct(scene->map));
 }
 
 static ThingUse Game__GetUse(const SceneGame *scene, int index) {
@@ -1182,7 +1182,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     }
     if (Game__GetTrader(scene, index) != NO_TRADER) {
         choices |= 1U << DIALOG_CHOICE_TRADE;
-        choices |= Game__GetTrader(scene, index) == TRADER_GHEED ? 1U << DIALOG_CHOICE_GAMBLE : 0;
+        choices |= Shop_CanGamble(Game__GetTrader(scene, index)) ? 1U << DIALOG_CHOICE_GAMBLE : 0;
     }
     if (Game__GetTrader(scene, index) == TRADER_CHARSI) {
         char text[64];
@@ -1190,7 +1190,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_NAME, text);
         choices |= 1U << DIALOG_CHOICE_NAME;
     }
-    if (person == PERSON_CAIN) {
+    if (person == PERSON_CAIN || person == PERSON_CAIN_2) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
     }
     scene->trader = index;

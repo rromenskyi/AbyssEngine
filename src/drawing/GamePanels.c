@@ -194,7 +194,8 @@ static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = 
 
 // Rows of the table of traders
 static const char *const trader_rows[TRADER_COUNT] = {
-    [TRADER_AKARA] = "akara", [TRADER_GHEED] = "gheed", [TRADER_CHARSI] = "charsi"};
+    [TRADER_AKARA] = "akara",       [TRADER_GHEED] = "gheed",     [TRADER_CHARSI] = "charsi", [TRADER_FARA] = "fara",
+    [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan", [TRADER_ELZIX] = "elzix"};
 
 // Column prefixes in the inventory table
 static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
@@ -927,7 +928,7 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     case BUTTON_TAKE_GOLD:
         return panels->left == LEFT_STASH;
     case BUTTON_REPAIR:
-        return panels->left == LEFT_SHOP && panels->trader == TRADER_CHARSI;
+        return panels->left == LEFT_SHOP && Shop_CanRepair(panels->trader);
     case BUTTON_FIRST_SET:
     case BUTTON_SECOND_SET:
     case BUTTON_FIRST_SHIELD:
@@ -1078,7 +1079,7 @@ void GamePanels_OpenShop(GamePanels *panels, Trader trader) {
     }
     panels->trader   = trader;
     panels->gambling = false;
-    panels->tab      = trader == TRADER_AKARA ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
+    panels->tab      = trader == TRADER_AKARA || trader == TRADER_LYSANDER ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
     panels->left     = LEFT_SHOP;
     panels->right    = RIGHT_INVENTORY;
 }

@@ -2,31 +2,46 @@
 #include <stdio.h>
 #include <string.h>
 
-// The first gossip is meant for a single class, the second one is about Cain, who is not here yet
-#define FIRST_GOSSIP 3
-
 typedef struct PersonInfo {
+    int         act;
     const char *name;
     const char *sound_name;
-    const char *intro_text; // Followed by the short name of the class, if there is a text for it
-    HeroClass   favorite;   // The class that is addressed in another way
+    const char *intro_text;  // Followed by the short name of the class, if there is a text for it
+    const char *gossip_text; // Followed by the number
+    HeroClass   favorite;    // The class that is addressed in another way, and that the first gossip is meant for
     const char *favorite_text;
     const char *favorite_sound;
+    int         first_gossip; // For everybody
     int         gossip_count;
 } PersonInfo;
 
+// The second gossip of the first act is about Cain, who is not there yet
 static const PersonInfo persons[PERSON_COUNT] = {
-    [PERSON_AKARA]  = {"Akara",        "AKARA",  "AkaraIntro",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 11},
-    [PERSON_KASHYA] = {"Kashya",       "KASHYA", "KashyaIntro",     HERO_CLASS_AMAZON,      "Ama", "AMA", 10},
-    [PERSON_CHARSI] = {"Charsi",       "CHARSI", "CharsiIntro",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 7 },
-    [PERSON_GHEED]  = {"Gheed",        "GHEED",  "GheedIntro",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 7 },
-    [PERSON_WARRIV] = {"Warriv",       "WARRIV", "WarrivAct1Intro", HERO_CLASS_PALADIN,     "Pal", "PAL", 9 },
-    [PERSON_CAIN]   = {"Deckard Cain", "CAIN",   "",                HERO_CLASS_COUNT,       "",    "",    4 },
+    [PERSON_AKARA]  = {1, "Akara",        "AKARA",    "AkaraIntro",      "AkaraGossip",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 3, 11},
+    [PERSON_KASHYA] = {1, "Kashya",       "KASHYA",   "KashyaIntro",     "KashyaGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 3, 10},
+    [PERSON_CHARSI] = {1, "Charsi",       "CHARSI",   "CharsiIntro",     "CharsiGossip",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 3, 7 },
+    [PERSON_GHEED]  = {1, "Gheed",        "GHEED",    "GheedIntro",      "GheedGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 3, 7 },
+    [PERSON_WARRIV] = {1, "Warriv",       "WARRIV",   "WarrivAct1Intro", "WarrivGossip",     HERO_CLASS_PALADIN,     "Pal", "PAL", 3,
+                       9                                                                                                                },
+    [PERSON_CAIN]   = {1, "Deckard Cain", "CAIN",     "",                "CainGossip",       HERO_CLASS_COUNT,       "",    "",    1, 4 },
+    [PERSON_WARRIV_2] = {2, "Warriv",       "WARRIV",   "WarrivAct2Intro", "WarrivAct2Gossip", HERO_CLASS_COUNT,       "",    "",    1, 5 },
+    [PERSON_ATMA]     = {2, "Atma",         "ATMA",     "AtmaIntro",       "AtmaGossip",       HERO_CLASS_COUNT,       "",    "",    1, 8 },
+    [PERSON_DROGNAN] = {2, "Drognan",      "DROGNAN",  "DrognanIntro",    "DrognanGossip",    HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
+                       10                                                                                                               },
+    [PERSON_FARA]    = {2, "Fara",         "FARA",     "FaraIntro",       "FaraGossip",       HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 9 },
+    [PERSON_GREIZ]   = {2, "Greiz",        "GREIZ",    "GriezIntro",      "GriezGossip",      HERO_CLASS_COUNT,       "",    "",    1, 12},
+    [PERSON_ELZIX]   = {2, "Elzix",        "ELZIX",    "ElzixIntro",      "ElzixGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 10},
+    [PERSON_LYSANDER] = {2, "Lysander",     "LYSANDER", "LysanderIntro",   "LysanderGossip",   HERO_CLASS_COUNT,       "",    "",    1, 10},
+    [PERSON_MESHIF]   = {2, "Meshif",       "MESHIF",   "MeshifIntro",     "MeshifGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 2, 10},
+    [PERSON_GEGLASH] = {2, "Geglash",      "GEGLASH",  "GeglashIntro",    "GeglashGossip",    HERO_CLASS_BARBARIAN,   "Bar", "BAR", 2,
+                       9                                                                                                                },
+    [PERSON_JERHYN]  = {2, "Jerhyn",       "JERHYN",   "JerhynIntro",     "JerhynGossip",     HERO_CLASS_COUNT,       "",    "",    1, 7 },
+    [PERSON_CAIN_2]  = {2, "Deckard Cain", "CAIN",     "",                "CainAct2Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 5 },
 };
 
-Person Conversation_FindPerson(const char *name) {
+Person Conversation_FindPerson(const char *name, int act) {
     for (int i = 0; name != NULL && i < PERSON_COUNT; i++) {
-        if (strcmp(name, persons[i].name) == 0) {
+        if (persons[i].act == act && strcmp(name, persons[i].name) == 0) {
             return (Person)i;
         }
     }
@@ -45,45 +60,43 @@ SpokenLine Conversation_GetIntroduction(Person person, HeroClass hero_class) {
     if (person == PERSON_CAIN) {
         return (SpokenLine){"A1Q4RescuedByHeroCain", "ESOUND_CAIN_ACT1_Q4_RESCUED_HERO"};
     }
-    const PersonInfo *info     = &persons[person];
-    const bool        favorite = info->favorite == hero_class;
-    SpokenLine        result;
+    const PersonInfo *info = &persons[person];
+    if (info->intro_text[0] == '\0') { // Already known from the act before
+        return Conversation_GetGossip(person, hero_class, 0);
+    }
+    const bool favorite = info->favorite == hero_class;
+    SpokenLine result;
     snprintf(result.text, sizeof(result.text), "%s%sGossip1", info->intro_text, favorite ? info->favorite_text : "");
-    snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT1_INTRO%s%s", info->sound_name, favorite ? "_" : "",
-             favorite ? info->favorite_sound : "");
+    snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT%d_INTRO%s%s", info->sound_name, info->act,
+             favorite ? "_" : "", favorite ? info->favorite_sound : "");
     return result;
 }
 
 SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned turn) {
-    if (person == PERSON_CAIN) {
-        SpokenLine     line;
-        const unsigned number = 1 + (turn % (unsigned)persons[person].gossip_count);
-        snprintf(line.text, sizeof(line.text), "CainGossip%u", number);
-        snprintf(line.sound, sizeof(line.sound), "ESOUND_CAIN_ACT1_GOSSIP_%u", number);
-        return line;
-    }
     const PersonInfo *info     = &persons[person];
     const bool        favorite = info->favorite == hero_class;
-    const unsigned    common   = (unsigned)(info->gossip_count - FIRST_GOSSIP + 1);
+    const unsigned    common   = (unsigned)(info->gossip_count - info->first_gossip + 1);
     const unsigned    choice   = turn % (common + (favorite ? 1 : 0));
     SpokenLine        result;
     if (favorite && choice == 0) {
-        snprintf(result.text, sizeof(result.text), "%sGossip1", info->name);
-        snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT1_GOSSIP_%s", info->sound_name,
+        snprintf(result.text, sizeof(result.text), "%s1", info->gossip_text);
+        snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT%d_GOSSIP_%s", info->sound_name, info->act,
                  info->favorite_sound);
         return result;
     }
-    // The numbers of the sounds do not include the first text
-    const unsigned number = FIRST_GOSSIP + choice - (favorite ? 1 : 0);
-    snprintf(result.text, sizeof(result.text), "%sGossip%u", info->name, number);
-    snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT1_GOSSIP_%u", info->sound_name, number - 1);
+    // The numbers of the sounds do not include the text for a single class
+    const unsigned number = (unsigned)info->first_gossip + choice - (favorite ? 1 : 0);
+    const unsigned sound  = number - (info->favorite == HERO_CLASS_COUNT ? 0 : 1);
+    snprintf(result.text, sizeof(result.text), "%s%u", info->gossip_text, number);
+    snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT%d_GOSSIP_%u", info->sound_name, info->act, sound);
     return result;
 }
 
 bool Conversation_GetDenLine(Person person, DenQuest quest, SpokenLine *line) {
     static const char *const texts[DEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
     static const char *const sounds[DEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
-    if (texts[quest] == NULL || person == PERSON_CAIN || (quest == DEN_QUEST_UNKNOWN && person != PERSON_AKARA)) {
+    if (persons[person].act != 1 || texts[quest] == NULL || person == PERSON_CAIN ||
+        (quest == DEN_QUEST_UNKNOWN && person != PERSON_AKARA)) {
         return false;
     }
     const char *suffix = person == PERSON_CHARSI && quest == DEN_QUEST_GIVEN ? "Main" : "";
@@ -134,7 +147,7 @@ bool Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, Spok
     default:
         break;
     }
-    if (text == NULL || (person == PERSON_CAIN && quest != CAIN_QUEST_RESCUED)) {
+    if (persons[person].act != 1 || text == NULL || (person == PERSON_CAIN && quest != CAIN_QUEST_RESCUED)) {
         return false;
     }
     snprintf(line->text, sizeof(line->text), "A1Q4%s%s", text, Conversation__GetShortName(person));
@@ -150,7 +163,7 @@ CainQuest Conversation_AdvanceCain(Person person, CainQuest quest) {
 bool Conversation_GetRavenLine(Person person, DenQuest den, RavenQuest quest, SpokenLine *line) {
     static const char *const texts[RAVEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
     static const char *const sounds[RAVEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
-    if (texts[quest] == NULL || person == PERSON_CAIN ||
+    if (persons[person].act != 1 || texts[quest] == NULL || person == PERSON_CAIN ||
         (quest == RAVEN_QUEST_UNKNOWN && (person != PERSON_KASHYA || den != DEN_QUEST_REWARDED))) {
         return false;
     }

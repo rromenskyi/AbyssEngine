@@ -11,7 +11,18 @@ typedef enum Person {
     PERSON_CHARSI,
     PERSON_GHEED,
     PERSON_WARRIV,
-    PERSON_CAIN, // After he was rescued
+    PERSON_CAIN,     // After he was rescued
+    PERSON_WARRIV_2, // Those of the second act
+    PERSON_ATMA,
+    PERSON_DROGNAN,
+    PERSON_FARA,
+    PERSON_GREIZ,
+    PERSON_ELZIX,
+    PERSON_LYSANDER,
+    PERSON_MESHIF,
+    PERSON_GEGLASH,
+    PERSON_JERHYN,
+    PERSON_CAIN_2,
     PERSON_COUNT,
     NO_PERSON
 } Person;
@@ -22,7 +33,7 @@ typedef struct SpokenLine {
     char sound[48];
 } SpokenLine;
 
-Person      Conversation_FindPerson(const char *name); // Returns NO_PERSON for everybody else
+Person      Conversation_FindPerson(const char *name, int act); // Returns NO_PERSON for everybody else
 const char *Conversation_GetName(Person person);
 SpokenLine  Conversation_GetGreeting(Person person); // Has no text
 SpokenLine  Conversation_GetIntroduction(Person person, HeroClass hero_class);

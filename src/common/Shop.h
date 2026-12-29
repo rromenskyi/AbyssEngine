@@ -36,6 +36,9 @@ typedef struct Shop {
 
 Trader Shop_FindTrader(const char *name); // Returns NO_TRADER for everybody else
 
+bool Shop_CanGamble(Trader trader);
+bool Shop_CanRepair(Trader trader);
+
 // Adds as many items of this kind as the trader would have. Nothing far above the level of the hero is offered.
 void Shop_Stock(Shop *shop, Trader trader, const ItemKind *kind, int hero_level, uint32_t *random);
 bool Shop_Add(Shop *shop, const ItemKind *kind, int quantity, bool endless); // Returns false if there is no room
