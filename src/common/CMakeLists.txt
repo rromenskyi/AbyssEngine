@@ -13,6 +13,7 @@ target_sources(${PROJECT_NAME}
         GameText.c GameText.h
         Globals.c Globals.h
         HeroLook.c HeroLook.h
+        HeroPace.c HeroPace.h
         HeroSave.c HeroSave.h
         HeroTable.c HeroTable.h
         Hirelings.c Hirelings.h

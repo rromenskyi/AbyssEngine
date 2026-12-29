@@ -151,6 +151,10 @@ add_executable(world_test ./WorldTest.c ../src/common/Wilderness.c ../src/common
 
 add_test(NAME world_test COMMAND $<TARGET_FILE:world_test>)
 
+add_executable(hero_pace_test ./HeroPaceTest.c ../src/common/HeroPace.c)
+
+add_test(NAME hero_pace_test COMMAND $<TARGET_FILE:hero_pace_test>)
+
 add_executable(regions_test ./RegionsTest.c ../src/common/Regions.c)
 
 add_test(NAME regions_test COMMAND $<TARGET_FILE:regions_test>)

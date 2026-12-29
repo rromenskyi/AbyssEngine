@@ -7,6 +7,7 @@
 #include "../common/Flight.h"
 #include "../common/GameText.h"
 #include "../common/Globals.h"
+#include "../common/HeroPace.h"
 #include "../common/Hirelings.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
@@ -56,8 +57,6 @@
 #define SHARE_DISTANCE   60  // How far away from the hero others may kill something for both of them
 #define CHANGES_INTERVAL 100 // Milliseconds between two reports about monsters
 #define VIEW_HEIGHT      600
-#define WALK_SPEED       7 // Subtiles per second
-#define RUN_SPEED        11
 #define THING_RANGE      4.5
 #define STASH_RANGE      3 // Subtiles
 #define WARP_RANGE       3
@@ -257,6 +256,7 @@ typedef struct SceneGame {
     bool         revive_was_down; // For fingers, which have no Escape
     uint64_t     dead_time;
     bool         run_was_down;
+    double       hero_time; // Milliseconds of the animation that were not shown yet
     bool         tab_was_down;
 } SceneGame;
 
@@ -2845,6 +2845,12 @@ static void Game__ReviveHero(SceneGame *scene) {
 }
 
 // How much faster the current animation of the hero is, in percent
+static double Game__GetPace(const SceneGame *scene, bool running, double speed) {
+    // Wolves and bears have other feet
+    return scene->shape == HERO_SHAPE_HUMAN ? HeroPace_GetRate(current_hero.hero_class, running, speed)
+                                            : speed / HeroPace_GetSpeed(running, 0);
+}
+
 static int Game__GetHaste(const SceneGame *scene, const SkillBonuses *bonuses) {
     if (!scene->busy || scene->dead) {
         return 0;
@@ -3666,8 +3672,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const uint64_t step   = SDL_min(delta, 100);
     double         move_x = 0;
     double         move_y = 0;
+    const double   speed  = HeroPace_GetSpeed(running, bonuses.walk_speed);
     if (!scene->busy) {
-        const double speed = (running ? RUN_SPEED : WALK_SPEED) * (100 + bonuses.walk_speed) / 100.0;
         Walker_Move(&scene->walker, speed * (double)step / 1000.0, &move_x, &move_y);
         Character_LookAt(scene->hero, move_x, move_y);
         const double way = hypot(move_x, move_y);
@@ -3709,7 +3715,13 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         damage =
             GamePanels_ReduceBlow(scene->panels, damage) + (fire > 0 ? GamePanels_ReduceFire(scene->panels, fire) : 0);
     }
-    Character_Update(scene->hero, step * (uint64_t)(100 + Game__GetHaste(scene, &bonuses)) / 100);
+    // Milliseconds are too long for exact steps, the rest is kept for the next update
+    const bool walking   = !scene->busy && !scene->dead && hypot(move_x, move_y) > 0;
+    scene->hero_time    += (double)step * (walking ? Game__GetPace(scene, running, speed)
+                                                   : (100 + Game__GetHaste(scene, &bonuses)) / 100.0);
+    const uint64_t time  = (uint64_t)scene->hero_time;
+    scene->hero_time    -= (double)time;
+    Character_Update(scene->hero, time);
     if (scene->dead) {
         if (Character_IsFinished(scene->hero)) {
             Character_SetMode(scene->hero, CHARACTER_MODE_DEAD);
