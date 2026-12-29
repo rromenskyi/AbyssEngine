@@ -2109,11 +2109,6 @@ static void Game__UpdateMouse(SceneGame *scene) {
                                                 Population_IsChest(scene->population, scene->hovered) ||
                                                 Game__GetPerson(scene, scene->hovered) != NO_PERSON)) {
             Game__Visit(scene, scene->hovered);
-        } else if (scene->hovered != NOBODY) {
-            char text[80];
-            snprintf(text, sizeof(text), "%s: talking is not implemented yet",
-                     Population_GetName(scene->population, scene->hovered));
-            GamePanels_ShowMessage(scene->panels, text);
         } else {
             scene->following = true;
         }

@@ -46,7 +46,7 @@ static const CharacterKind character_kinds[] = {
     {1, 1,  "DC", "Deckard Cain", false},
     {1, 2,  "PS", "Akara",        false},
     {1, 3,  "CK", NULL,           true },
-    {1, 4,  "RG", "Rogue",        false},
+    {1, 4,  "RG", NULL,           false},
     {1, 5,  "RC", "Kashya",       false},
     {1, 7,  "WA", "Warriv",       false},
     {1, 8,  "CI", "Charsi",       false},

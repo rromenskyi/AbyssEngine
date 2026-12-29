@@ -94,7 +94,7 @@ blows are our own choice. So is everything about Blood Raven that is not in the 
 calls the dead and how much life she has. The special chests of the Mausoleum are missing. Corpsefire has none of his
 special abilities, and how much stronger he is than others is our own approximation. If the game is left before the
 cave is cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only
-the pieces come from the game files. Rogues cannot be talked to. The level at which they offer better items is our own
+the pieces come from the game files. The level at which they offer better items is our own
 choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around,
 equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is
 no need for them, because what they are for does not exist yet. A town portal is gone when the game is left. Affixes
