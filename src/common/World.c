@@ -26,6 +26,7 @@ static void World__ReadLevel(LevelInfo *info, const DataTable *levels, const Dat
     const int height   = DataTable_GetInt(levels, row, "SizeY");
     info->id           = DataTable_GetInt(levels, row, "Id");
     info->act          = DataTable_GetInt(levels, row, "Act") + 1;
+    info->palette      = DataTable_GetInt(levels, row, "Pal") + 1;
     info->build    = build >= LEVEL_BUILD_MAZE && build <= LEVEL_BUILD_OUTDOOR ? (LevelBuild)build : LEVEL_BUILD_NONE;
     info->type     = DataTable_GetInt(levels, row, "LevelType");
     info->width    = width > 0 ? width : 0;

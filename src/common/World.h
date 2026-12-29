@@ -25,7 +25,8 @@ typedef struct LevelWay {
 
 typedef struct LevelInfo {
     int        id;
-    int        act; // Starts at 1
+    int        act;     // Starts at 1
+    int        palette; // The act whose colors it has, starts at 1
     LevelBuild build;
     int        type;  // Of its tiles
     int        width; // In tiles, zero if the generator decides
