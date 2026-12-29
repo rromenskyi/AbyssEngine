@@ -54,6 +54,25 @@ int GameSound_FindAll(const DataTable *table, const char *handle, GameSound *res
     return count;
 }
 
+bool GameSound_FindMusic(const DataTable *table, int environment, char *path, size_t size) {
+    size_t     length;
+    uint8_t   *data   = FileManager_ReadFile(TABLE_SOUND_PLACES, &length);
+    DataTable *places = DataTable_Parse((const char *)data, length);
+    FAIL_IF_NULL(places);
+    free(data);
+    const int song = DataTable_GetInt(places, DataTable_FindRow(places, "Index", environment), "Song");
+    const int row  = DataTable_FindRow(table, "Index", song);
+    DataTable_Destroy(&places);
+    if (song <= 0 || row == DATA_TABLE_NOT_FOUND) {
+        return false;
+    }
+    snprintf(path, size, MUSIC_PATH, DataTable_GetString(table, row, "FileName"));
+    for (char *ch = path; *ch != '\0'; ch++) {
+        *ch = *ch == '\\' ? '/' : *ch;
+    }
+    return FileManager_FileExists(path);
+}
+
 void GameSound_Play(const GameSound *sound) {
     if (sound->path[0] != '\0') {
         AudioManager_PlaySound(sound->path, sound->volume);

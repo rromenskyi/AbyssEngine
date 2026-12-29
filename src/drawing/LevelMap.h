@@ -69,6 +69,8 @@ PathPoint LevelMap_GetWarp(const LevelMap *map, int warp);       // The subtile 
 int       LevelMap_GetWarpLevel(const LevelMap *map, int warp);  // The id of the level behind it
 SDL_Rect  LevelMap_GetWarpBounds(const LevelMap *map, int warp); // Where it can be clicked, in the world
 int       LevelMap_FindWarp(const LevelMap *map, int level_id);  // The one to a level, or NO_WARP
+bool      LevelMap_IsTown(const LevelMap *map, int level_id);    // Nobody fights there
+bool      LevelMap_IsTownAt(const LevelMap *map, double x, double y);
 bool      LevelMap_IsCave(const LevelMap *map);
 bool      LevelMap_IsCrypt(const LevelMap *map); // These are caves as well
 

@@ -87,6 +87,7 @@
 #define TABLE_ITEM_TYPES     "/data/global/excel/itemtypes.txt"
 #define TABLE_TRADERS        "/data/global/excel/npc.txt"
 #define TABLE_INVENTORY      "/data/global/excel/inventory.txt"
+#define TABLE_SOUND_PLACES   "/data/global/excel/SoundEnviron.txt"
 #define TABLE_SOUNDS         "/data/global/excel/Sounds.txt"
 #define SOUND_PATH           "/data/global/sfx/%s"
 #define SPEECH_PATH          "/data/local/sfx/%s"
@@ -172,6 +173,7 @@
 #define FONTS_FONTREDICULOUS "/data/local/FONT/%s/fontridiculous"
 
 // -- Music
+#define MUSIC_PATH                      "/data/global/music/%s"
 #define MUSIC_TITLE                     "/data/global/music/introedit.wav"
 #define MUSIC_OPTIONS                   "/data/global/music/Common/options.wav"
 #define MUSIC_ACT1_ANDARIELACTION       "/data/global/music/Act1/andarielaction.wav"

@@ -415,7 +415,7 @@ static bool Monsters__IsFarFromTown(const LevelMap *map, int x, int y) {
     for (int i = 0; i < 9; i++) {
         const int offset_x = ((i % 3) - 1) * TOWN_DISTANCE;
         const int offset_y = ((i / 3) - 1) * TOWN_DISTANCE;
-        if (LevelMap_GetLevelAt(map, x + offset_x, y + offset_y) == LEVEL_ID_ACT_1_TOWN) {
+        if (LevelMap_IsTownAt(map, x + offset_x, y + offset_y)) {
             return false;
         }
     }
@@ -455,8 +455,7 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
     int64_t        open      = 0;
     FAIL_IF_NULL(reachable);
     for (int i = 0; i < grid.width * grid.height; i++) {
-        open +=
-            reachable[i] && LevelMap_GetLevelAt(monsters->map, i % grid.width, i / grid.width) != LEVEL_ID_ACT_1_TOWN;
+        open += reachable[i] && !LevelMap_IsTownAt(monsters->map, i % grid.width, i / grid.width);
     }
     const int group_count = (int)SDL_clamp(open * density / DENSITY_UNIT, 1, MAX_GROUPS);
     int       groups      = 0;
@@ -920,7 +919,7 @@ static void Monsters__Walk(Monsters *monsters, Monster *monster, uint64_t delta,
     if (monster->state != MONSTER_STATE_CHASE || !Monsters__IsCrowded(monsters, monster, hero_x, hero_y)) {
         walking = Walker_Move(&monster->walker, speed * (double)delta / 1000.0, &move_x, &move_y);
     }
-    if (LevelMap_GetLevelAt(monsters->map, monster->walker.x, monster->walker.y) == LEVEL_ID_ACT_1_TOWN) {
+    if (LevelMap_IsTownAt(monsters->map, monster->walker.x, monster->walker.y)) {
         Walker_Stop(&monster->walker);
         monster->walker.x = old_x;
         monster->walker.y = old_y;
@@ -2201,8 +2200,7 @@ static void Monsters__Push(const Monsters *monsters, Monster *monster, double di
     const PathGrid grid   = LevelMap_GetCollision(monsters->map);
     Flight         flight = Flight_Start(monster->walker.x, monster->walker.y, monster->walker.x - from_x,
                                          monster->walker.y - from_y, distance);
-    while (Flight_Move(&flight, &grid, PUSH_STEP) &&
-           LevelMap_GetLevelAt(monsters->map, flight.x, flight.y) != LEVEL_ID_ACT_1_TOWN) {
+    while (Flight_Move(&flight, &grid, PUSH_STEP) && !LevelMap_IsTownAt(monsters->map, flight.x, flight.y)) {
         monster->walker.x = flight.x;
         monster->walker.y = flight.y;
     }

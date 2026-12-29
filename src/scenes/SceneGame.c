@@ -319,20 +319,22 @@ static PathPoint Game__FindFreeSubtile(const LevelMap *map, PathPoint origin) {
     return result;
 }
 
+static bool Game__IsInTown(const SceneGame *scene) { return LevelMap_IsTown(scene->map, scene->level); }
+
 // Shows the name and plays the music of the level the hero is in
 static void Game__UpdateLevel(SceneGame *scene) {
     const int level = LevelMap_GetLevelAt(scene->map, scene->walker.x, scene->walker.y);
     if (level == scene->level) {
         return;
     }
-    const bool in_town = level == LEVEL_ID_ACT_1_TOWN;
-    scene->level       = level;
+    scene->level = level;
     Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
-    GamePanels_SetInTown(scene->panels, in_town);
-    const char *outside = level == LEVEL_ID_TRISTRAM ? MUSIC_ACT1_TRISTRAM : MUSIC_ACT1_WILD;
-    const char *inside  = LevelMap_IsCrypt(scene->map) ? MUSIC_ACT1_CRYPT : MUSIC_ACT1_CAVES;
-    const char *music   = LevelMap_IsCave(scene->map) ? inside : outside;
-    AudioManager_PlayMusic(in_town ? MUSIC_ACT1_TOWN1 : music, true);
+    GamePanels_SetInTown(scene->panels, Game__IsInTown(scene));
+    const LevelInfo *info = World_Find(scene->world, level);
+    char             music[128];
+    if (info != NULL && GameSound_FindMusic(scene->sounds, info->sound, music, sizeof(music))) {
+        AudioManager_PlayMusic(music, true);
+    }
 }
 
 // Finds the free subtile closest to the way to another area from where the hero can go on
@@ -446,22 +448,31 @@ static World *Game__CreateWorld(void) {
     return result;
 }
 
+// Heroes, their things and all panels always have the colors of the first act
+static const char *Game__GetPalette(const SceneGame *scene, int area) {
+    static const char *const palettes[WORLD_ACTS] = {PALETTE_ACT_1, PALETTE_ACT_2, PALETTE_ACT_3, PALETTE_ACT_4,
+                                                     PALETTE_ACT_5};
+    const LevelInfo         *info                 = World_Find(scene->world, area);
+    return palettes[info == NULL ? 0 : SDL_clamp(info->palette, 1, WORLD_ACTS) - 1];
+}
+
 static bool Game__LoadArea(SceneGame *scene, int id) {
-    Area          *area   = &scene->areas[id];
-    const Region  *region = Regions_Find(id);
-    const uint32_t seed   = Game__GetSeed();
+    Area          *area    = &scene->areas[id];
+    const Region  *region  = Regions_Find(id);
+    const uint32_t seed    = Game__GetSeed();
+    const char    *palette = Game__GetPalette(scene, id);
     if (area->map != NULL) {
         return true;
     }
-    area->map = LevelMap_Create(scene->world, PALETTE_ACT_1, id, seed);
+    area->map = LevelMap_Create(scene->world, palette, id, seed);
     if (area->map == NULL) {
         return false;
     }
-    area->population      = Population_Create(area->map, PALETTE_ACT_1, seed);
+    area->population      = Population_Create(area->map, palette, seed);
     const PathPoint start = LevelMap_IsCave(area->map) ? Game__FindArrival(area->map, LevelMap_GetStart(area->map))
                                                        : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
-    Population_AddChests(area->population, area->map, id, start, PALETTE_ACT_1, seed);
-    area->monsters = Monsters_Create(area->map, id, start, PALETTE_ACT_1, seed);
+    Population_AddChests(area->population, area->map, id, start, palette, seed);
+    area->monsters = Monsters_Create(area->map, id, start, palette, seed);
     if (region->unique != NULL) {
         const PathPoint home = LevelMap_GetGoal(area->map);
         Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL);
@@ -469,7 +480,7 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
     if (id == LEVEL_ID_GRAVEYARD) {
         scene->raven = Monsters_AddBloodRaven(area->monsters, LevelMap_GetGoal(area->map));
     }
-    area->loot = Loot_Create(area->map, PALETTE_ACT_1);
+    area->loot = Loot_Create(area->map, palette);
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
     }
@@ -2453,7 +2464,7 @@ static void Game__FindLanding(const SceneGame *scene, const SkillCast *cast, dou
     *y = cast->y;
     while (Flight_Move(&flight, jumps ? &cover : &grid, DASH_STEP)) {
         if (!PathFinder_IsBlocked(&grid, (int)floor(flight.x), (int)floor(flight.y)) &&
-            LevelMap_GetLevelAt(scene->map, flight.x, flight.y) != LEVEL_ID_ACT_1_TOWN) {
+            !LevelMap_IsTownAt(scene->map, flight.x, flight.y)) {
             *x = flight.x;
             *y = flight.y;
         }
@@ -2471,8 +2482,7 @@ static bool Game__MoveWithSkill(SceneGame *scene, const SkillCast *cast) {
         for (int i = 0; i < 9 && PathFinder_IsBlocked(&grid, place.x, place.y); i++) {
             place = (PathPoint){cell.x + (i % 3) - 1, cell.y + (i / 3) - 1};
         }
-        if (PathFinder_IsBlocked(&grid, place.x, place.y) ||
-            LevelMap_GetLevelAt(scene->map, place.x, place.y) == LEVEL_ID_ACT_1_TOWN) {
+        if (PathFinder_IsBlocked(&grid, place.x, place.y) || LevelMap_IsTownAt(scene->map, place.x, place.y)) {
             GamePanels_ShowMessage(scene->panels, "You cannot go there");
             return false;
         }
@@ -2692,7 +2702,7 @@ static void Game__FinishAttack(SceneGame *scene) {
 
 // Attacks towards the mouse without walking. Nobody fights in the town.
 static void Game__AttackInPlace(SceneGame *scene) {
-    if (scene->level == LEVEL_ID_ACT_1_TOWN && scene->skill == NO_SKILL) {
+    if (Game__IsInTown(scene) && scene->skill == NO_SKILL) {
         double x;
         double y;
         Game__GetAim(scene, &x, &y);
@@ -2746,9 +2756,8 @@ static void Game__UpdateFight(SceneGame *scene) {
     Hit        thrown;
     const bool throws = scene->skill == NO_SKILL && shot == SHOT_THROW;
     const bool close  = throws && distance <= HIT_RANGE && !GamePanels_GetThrow(scene->panels, &thrown)->grenade;
-    const bool shoot  = !close && distance <= (throws ? THROW_RANGE : SHOT_RANGE) &&
-                       scene->level != LEVEL_ID_ACT_1_TOWN && Walker_IsWayFree(&scene->walker, &cover, cell) &&
-                       !Game__IsBlow(scene);
+    const bool shoot  = !close && distance <= (throws ? THROW_RANGE : SHOT_RANGE) && !Game__IsInTown(scene) &&
+                       Walker_IsWayFree(&scene->walker, &cover, cell) && !Game__IsBlow(scene);
     if (shoot || (distance <= HIT_RANGE && Walker_IsWayFree(&scene->walker, &grid, cell))) {
         Game__StartAttack(scene, shoot);
     } else if (cell.x != scene->victim_cell.x || cell.y != scene->victim_cell.y) {
@@ -2764,8 +2773,7 @@ static void Game__CastByItem(SceneGame *scene, ItemStat stat) {
     int       level;
     const int id = GamePanels_RollCast(scene->panels, stat, &level);
     SkillInfo info;
-    if (id == 0 || scene->level == LEVEL_ID_ACT_1_TOWN ||
-        !Skills_FindInfo(GamePanels_GetSkillTable(scene->panels), id, &info)) {
+    if (id == 0 || Game__IsInTown(scene) || !Skills_FindInfo(GamePanels_GetSkillTable(scene->panels), id, &info)) {
         return;
     }
     const Fighter      hero    = GamePanels_GetFighter(scene->panels);
@@ -2859,7 +2867,7 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     for (int i = 0; i < Skills_GetTotal(skills); i++) {
         GamePanels_SetAllies(scene->panels, i, Monsters_CountAllies(scene->monsters, skills->infos[i].id));
     }
-    for (int i = 0; i < Skills_GetTotal(skills) && scene->level != LEVEL_ID_ACT_1_TOWN; i++) {
+    for (int i = 0; i < Skills_GetTotal(skills) && !Game__IsInTown(scene); i++) {
         scene->pulse_times[i] = SDL_max(scene->pulse_times[i] - (int)SDL_min(delta, 100), 0);
         if (scene->pulse_times[i] > 0 || !Skills_IsActive(skills, i)) {
             continue;
@@ -2886,7 +2894,7 @@ static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     }
 }
 
-static bool Game__IsSafe(const SceneGame *scene) { return scene->dead || scene->level == LEVEL_ID_ACT_1_TOWN; }
+static bool Game__IsSafe(const SceneGame *scene) { return scene->dead || Game__IsInTown(scene); }
 
 // Tells the others what the monsters do that this computer controls
 static void Game__SendMonsters(const SceneGame *scene, Session *session, int area) {

@@ -76,7 +76,7 @@ void MapPanel_Toggle(MapPanel *panel) { panel->open = !panel->open; }
 bool MapPanel_IsOpen(const MapPanel *panel) { return panel->open; }
 
 static const char *MapPanel__GetKind(const LevelMap *map, int level_id) {
-    if (level_id == LEVEL_ID_ACT_1_TOWN) {
+    if (LevelMap_IsTown(map, level_id)) {
         return "1 Town";
     }
     if (level_id == LEVEL_ID_TRISTRAM) {
@@ -151,13 +151,13 @@ void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double
     } else if (!moved) {
         return;
     }
-    const bool in_town = MapPanel__GetLevel(map, tile_x, tile_y) == LEVEL_ID_ACT_1_TOWN;
+    const bool in_town = LevelMap_IsTown(map, MapPanel__GetLevel(map, tile_x, tile_y));
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
             const bool close = abs((x / BLOCK_SIZE) - (tile_x / BLOCK_SIZE)) <= 1 &&
                                abs((y / BLOCK_SIZE) - (tile_y / BLOCK_SIZE)) <= 1;
             seen->seen[(y * width) + x] |=
-                close || (in_town && fresh && MapPanel__GetLevel(map, x, y) == LEVEL_ID_ACT_1_TOWN);
+                close || (in_town && fresh && LevelMap_IsTown(map, MapPanel__GetLevel(map, x, y)));
         }
     }
 }

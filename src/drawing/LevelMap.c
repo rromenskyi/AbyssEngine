@@ -95,6 +95,7 @@ struct LevelMap {
     int            level_id; // Zero for the town and the Blood Moor
     int            type;     // Of the tiles
     bool           cave;
+    bool           town;      // The whole map is one
     char          *town_name; // Or the name of the only level
     char          *wilderness_name;
     int            width;
@@ -965,7 +966,8 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
     FAIL_IF_NULL(result);
 
     const Palette *palette = Palette_Get(palette_name);
-    bool           loaded  = false;
+    result->town           = level_id != LEVEL_ID_BLOOD_MOOR && World_IsTown(world, level_id);
+    bool loaded            = false;
     if (level_id == LEVEL_ID_BLOOD_MOOR) {
         loaded = LevelMap__LoadAct1(result, world, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_PRESET) {
@@ -1043,6 +1045,12 @@ int LevelMap_FindWarp(const LevelMap *map, int level_id) {
         }
     }
     return NO_WARP;
+}
+
+bool LevelMap_IsTown(const LevelMap *map, int level_id) { return map->town || level_id == LEVEL_ID_ACT_1_TOWN; }
+
+bool LevelMap_IsTownAt(const LevelMap *map, double x, double y) {
+    return LevelMap_IsTown(map, LevelMap_GetLevelAt(map, x, y));
 }
 
 bool LevelMap_IsCave(const LevelMap *map) { return map->cave; }
