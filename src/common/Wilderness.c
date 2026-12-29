@@ -216,7 +216,7 @@ static void Wilderness__OpenPass(Generator *generator, WildernessSide side, int 
     }
     const int inward                     = (CHUNK / 2) - ARRIVAL_DEPTH;
     result->passes[result->pass_count++] = (WildernessPass){
-        side, x, y, {x + (CHUNK / 2) + (out.x * inward), y + (CHUNK / 2) + (out.y * inward)}
+        side, x, y, CHUNK, {x + (CHUNK / 2) + (out.x * inward), y + (CHUNK / 2) + (out.y * inward)}
     };
 }
 
@@ -465,6 +465,35 @@ static void Wilderness__PlaceCave(Generator *generator) {
     Wilderness__Place(generator, WILDERNESS_CAVE, 1 + Wilderness__Random(generator, CAVE_FILES), column, row, 1, 1);
 }
 
+// Next to the road if possible, so that nobody misses it
+static void Wilderness__PlaceExtra(Generator *generator, int preset) {
+    int count = 0;
+    int x     = 0;
+    int y     = 0;
+    for (int near = 1; near >= 0 && count == 0; near--) {
+        for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+            const int column = i % GRID_SIZE;
+            const int row    = i / GRID_SIZE;
+            if (column == 0 || row == 0 || column == GRID_SIZE - 1 || row == GRID_SIZE - 1 ||
+                generator->used[row][column] ||
+                (near == 1 && !Wilderness__IsRoadChunk(generator, column - 1, row) &&
+                 !Wilderness__IsRoadChunk(generator, column + 1, row) &&
+                 !Wilderness__IsRoadChunk(generator, column, row - 1) &&
+                 !Wilderness__IsRoadChunk(generator, column, row + 1))) {
+                continue;
+            }
+            count++;
+            if (Wilderness__Random(generator, count) == 0) {
+                x = column;
+                y = row;
+            }
+        }
+    }
+    if (count > 0) {
+        Wilderness__Place(generator, preset, 1, x, y, 1, 1);
+    }
+}
+
 void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan, WildernessSide side, uint32_t seed) {
     const int            last = GRID_SIZE - 1;
     const int            size = GRID_SIZE * CHUNK;
@@ -501,6 +530,9 @@ void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan
     }
     if (plan->cave && plan->back) {
         Wilderness__PlaceCave(&generator);
+    }
+    if (plan->extra != 0) {
+        Wilderness__PlaceExtra(&generator, plan->extra);
     }
     Wilderness__PlaceFeatures(&generator);
     if (plan->beside) {
@@ -541,7 +573,10 @@ bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y) {
     const PathPoint out   = Wilderness__GetStep(pass->side);
     const double    depth = (CHUNK / 2.0) - ((x - pass->x - (CHUNK / 2.0)) * out.x) -
                          ((y - pass->y - (CHUNK / 2.0)) * out.y); // To the edge of the map
-    return x >= pass->x && y >= pass->y && x < pass->x + CHUNK && y < pass->y + CHUNK && depth <= PASS_DEPTH;
+    const int length = pass->width > 0 ? pass->width : CHUNK;
+    const int right  = pass->x + (out.x == 0 ? length : CHUNK);
+    const int bottom = pass->y + (out.y == 0 ? length : CHUNK);
+    return x >= pass->x && y >= pass->y && x < right && y < bottom && depth <= PASS_DEPTH;
 }
 
 static bool Wilderness__IsOnRoad(const PathPoint *road, int length, int x, int y) {

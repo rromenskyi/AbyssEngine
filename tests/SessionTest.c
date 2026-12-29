@@ -384,7 +384,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 7 && sum == 0xE2CC4197U);
+    assert(SESSION_VERSION == 8 && sum == 0x9446D53CU);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }

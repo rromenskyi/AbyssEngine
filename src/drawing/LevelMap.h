@@ -29,6 +29,7 @@ enum LevelId {
     LEVEL_ID_GRAVEYARD   = 17, // The Burial Grounds
     LEVEL_ID_CRYPT       = 18,
     LEVEL_ID_MAUSOLEUM   = 19,
+    LEVEL_ID_COURTYARD   = 27, // Of the Monastery
     LEVEL_ID_TRISTRAM    = 38
 };
 

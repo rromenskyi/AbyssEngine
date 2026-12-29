@@ -17,6 +17,8 @@ int main(void) {
         }
         assert(Regions_FindPass(level, 0) == -1 && Regions_FindPass(level, 199) == -1);
     }
-    assert(passes == 10);
+    assert(passes == 18);
+    assert(Regions_GetEdge(27, 1)->side == WILDERNESS_NORTH && Regions_GetEdge(27, 2) == NULL);
+    assert(Regions_GetEdge(2, 0) == NULL);
     return 0;
 }

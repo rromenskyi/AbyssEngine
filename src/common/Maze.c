@@ -7,6 +7,7 @@
 #define THEME_ODDS    4 // One of this many rooms is special
 #define MAX_ENTRANCES 4
 #define NO_ROOM       (-1)
+#define COURT_FILE    2 // The one that leads from south to north
 
 #define WEST  ((unsigned)MAZE_EXIT_WEST)
 #define EAST  ((unsigned)MAZE_EXIT_EAST)
@@ -50,7 +51,7 @@ static const unsigned ring_exits[RING_ROOMS] = {EAST | SOUTH, WEST | SOUTH, EAST
 static const MazeStyle styles[MAZE_KIND_COUNT] = {
     [MAZE_KIND_CAVE]      = {52,   2, 67,  83,   2, SINGLE_ENTRANCES                                                                      },
     [MAZE_KIND_CRYPT]     = {108,  2, 123, 139,  1, SINGLE_ENTRANCES                                                                      },
-    [MAZE_KIND_BARRACKS]  = {167,  4, 182, 198,  1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_BARRACKS]  = {167,  4, 182, 167,  1, {NORTH}                                                                               },
     [MAZE_KIND_JAIL]      = {205,  4, 220, 236,  1, SINGLE_ENTRANCES                                                                      },
     [MAZE_KIND_CATACOMBS] = {257,  4, 272, 288,  1, {WEST | EAST, SOUTH | NORTH, WEST | EAST | SOUTH | NORTH}                             },
     [MAZE_KIND_SEWER]     = {301,  2, 316, 332,  1, SINGLE_ENTRANCES                                                                      },
@@ -83,6 +84,7 @@ static const SpecialRoom special_rooms[] = {
     {MAZE_KIND_CRYPT,        MAZE_SPECIAL_NEXT,      143,  1, false, 0          },
     {MAZE_KIND_CRYPT,        MAZE_SPECIAL_BONEBREAK, 147,  1, false, 0          },
     {MAZE_KIND_CRYPT,        MAZE_SPECIAL_TREASURE,  151,  1, false, 0          },
+    {MAZE_KIND_BARRACKS,     MAZE_SPECIAL_NEXT,      198,  1, false, 0          },
     {MAZE_KIND_BARRACKS,     MAZE_SPECIAL_FORGE,     202,  1, false, 0          },
     {MAZE_KIND_JAIL,         MAZE_SPECIAL_NEXT,      240,  1, false, 0          },
     {MAZE_KIND_JAIL,         MAZE_SPECIAL_CATHEDRAL, 244,  1, false, 0          },
@@ -121,6 +123,9 @@ static const int steps[DIRECTIONS][2] = {
     {0,  -1}
 };
 
+// The first room of the barracks opens to the courtyard in the south
+static bool Maze__IsCourt(const MazeStyle *style) { return style == &styles[MAZE_KIND_BARRACKS]; }
+
 static int Maze__Random(uint32_t *random, int limit) {
     *random ^= *random << 13;
     *random ^= *random >> 17;
@@ -143,10 +148,11 @@ static int Maze__CompareRooms(const void *left, const void *right) {
     return a->row != b->row ? a->row - b->row : a->column - b->column;
 }
 
-static bool Maze__AddRoom(Maze *maze, int count, int from, int direction) {
+static bool Maze__AddRoom(Maze *maze, int count, int from, int direction, bool court) {
     const int column = maze->rooms[from].column + steps[direction][0];
     const int row    = maze->rooms[from].row + steps[direction][1];
-    if (Maze__FindRoom(maze, count, column, row) != NO_ROOM) {
+    // The first room is at 0, 0
+    if (Maze__FindRoom(maze, count, column, row) != NO_ROOM || (court && column == 0 && row == 1)) {
         return false;
     }
     maze->rooms[from].exits |= 1U << direction;
@@ -168,7 +174,7 @@ static int Maze__Begin(Maze *maze, const MazeStyle *style, uint32_t *random) {
     const unsigned exits = style->entrances[Maze__Random(random, Maze__CountEntrances(style))];
     int            count = 1;
     for (int i = 0; i < DIRECTIONS; i++) {
-        count += (exits & (1U << i)) != 0 && Maze__AddRoom(maze, count, 0, i);
+        count += (exits & (1U << i)) != 0 && Maze__AddRoom(maze, count, 0, i, Maze__IsCourt(style));
     }
     return count;
 }
@@ -246,8 +252,10 @@ static void Maze__Furnish(Maze *maze, const MazePlan *plan, const MazeStyle *sty
         const bool theme = Maze__Random(random, THEME_ODDS) == 0;
         room->file       = 1 + Maze__Random(random, style->layouts);
         if (i == 0) {
-            room->preset = style->entrance + Maze__FindEntrance(style, room->exits);
-            room->file   = room->file <= style->entrance_layouts ? room->file : 1;
+            const int entrance = Maze__FindEntrance(style, room->exits);
+            room->preset       = style->entrance + (Maze__IsCourt(style) ? 0 : entrance);
+            room->file         = room->file <= style->entrance_layouts ? room->file : 1;
+            room->file         = Maze__IsCourt(style) ? COURT_FILE : room->file;
         } else if (i >= common) {
             const SpecialRoom *special   = Maze__FindSpecial(plan->kind, plan->specials[i - common]);
             const int          direction = Maze__GetDirection(room);
@@ -299,7 +307,7 @@ static void Maze__GenerateArms(Maze *maze, const MazePlan *plan, uint32_t *rando
         int from = 0;
         for (int i = 0; i < length; i++) {
             const int direction  = i > 0 && Maze__Random(random, 2) == 0 ? sides[arm] : arm;
-            count               += Maze__AddRoom(maze, count, from, direction);
+            count               += Maze__AddRoom(maze, count, from, direction, false);
             from                 = count - 1;
         }
     }
@@ -328,7 +336,7 @@ static void Maze__GenerateLine(Maze *maze, uint32_t *random) {
     const int across = Maze__Random(random, 2);
     for (int i = 0; i < PIT_ROOMS; i++) {
         if (i > 0) {
-            Maze__AddRoom(maze, i, i - 1, across == 0 ? 2 : 1);
+            Maze__AddRoom(maze, i, i - 1, across == 0 ? 2 : 1, false);
         }
         maze->rooms[i].preset = presets[across][i];
         maze->rooms[i].file   = 1 + Maze__Random(random, PIT_LAYOUTS);
@@ -370,7 +378,7 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         const SpecialRoom *special =
             count < common ? NULL : Maze__FindSpecial(plan->kind, plan->specials[count - common]);
         if (special == NULL || special->directions == 0 || (special->directions & (1U << (direction ^ 1))) != 0) {
-            count += Maze__AddRoom(maze, count, from, direction);
+            count += Maze__AddRoom(maze, count, from, direction, Maze__IsCourt(style));
         }
     }
     Maze__Furnish(maze, plan, style, common, &random);

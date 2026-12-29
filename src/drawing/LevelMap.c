@@ -4,6 +4,7 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "../common/Maze.h"
+#include "../common/Regions.h"
 #include "../common/Wilderness.h"
 #include "../types/DS1.h"
 #include "../types/DT1.h"
@@ -30,11 +31,13 @@
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define CRYPT_TYPE       4       // Of tiles
 #define FIRST_WILD_WAY   5       // Entrances in the wilderness have special tiles with these numbers
+#define TOWER_WAY        2       // Only the Black Marsh has one with this number
 #define LAST_WILD_WAY    6
 #define GRAVEYARD_WAYS   2 // The first ones lead to the crypts
 #define NEXT_WAY         1
 #define DOWN_WAY         4
 #define WARP_WIDTH       (SUBTILES_PER_TILE * 3)
+#define COURTYARD_FILE   2 // The one with the barracks in the north
 #define MAX_LAYOUT_FILES 6 // In the table of layouts
 #define MAX_WARPS        (WORLD_WAYS * 2)
 #define BLOOD_RAVEN_ID   12 // Of characters in the layouts
@@ -97,6 +100,7 @@ struct LevelMap {
     int            level_id; // Zero for the town and the Blood Moor
     int            type;     // Of the tiles
     bool           cave;
+    bool           single;    // Has a layout of its own
     bool           town;      // The whole map is one
     char          *town_name; // Or the name of the only level
     char          *wilderness_name;
@@ -330,7 +334,7 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 
 // The number of a special tile tells which way of the level begins there
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
-    bool possible = number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY;
+    bool possible = map->single || number == TOWER_WAY || (number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY);
     if (map->cave) {
         possible = number < WORLD_WAYS;
     } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
@@ -736,11 +740,11 @@ static bool LevelMap__LoadWilderness(LevelMap *map, const LevelInfo *info, const
         int            level;
         WildernessPlan plan;
     } plans[] = {
-        {LEVEL_ID_COLD_PLAINS, {WILDERNESS_CAMP, true, true, true, true, 0xC01DU}              },
-        {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, false, 0x570E1U}          },
-        {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, false, 0xDA2CU}            },
-        {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, false, 0xB1ACU}          },
-        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, false, false, 0x7A30EU}}
+        {LEVEL_ID_COLD_PLAINS, {WILDERNESS_CAMP, true, true, true, true, 0xC01DU, 0}                   },
+        {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, false, 0x570E1U, WILDERNESS_BOOK} },
+        {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, false, 0xDA2CU, 0}                 },
+        {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, false, 0xB1ACU, WILDERNESS_TOWER}},
+        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, true, false, 0x7A30EU, 0}      }
     };
     size_t index = 0;
     while (index + 1 < sizeof(plans) / sizeof(plans[0]) && plans[index].level != info->id) {
@@ -922,6 +926,16 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
                                 ? map->warps[0].cell
                                 : (PathPoint){((first->column * room_width) + (room_width / 2)) * SUBTILES_PER_TILE,
                                               ((first->row * room_height) + (room_height / 2)) * SUBTILES_PER_TILE};
+    if (plan.kind == MAZE_KIND_BARRACKS) {
+        // The first room opens to the courtyard
+        const int left   = first->column * room_width;
+        const int bottom = (first->row + 1) * room_height;
+        map->passes[0]   = (WildernessPass){
+            WILDERNESS_SOUTH, left, bottom - 7, room_width, {left + (room_width / 2), bottom - 4}
+        };
+        map->pass_count = 1;
+        map->start      = LevelMap_GetArrival(map, 0);
+    }
     LevelMap__FindInhabitant(map, BONEBREAK_ID);
     return true;
 }
@@ -930,6 +944,7 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
 static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const DataTable *types, const DataTable *presets,
                                 const Palette *palette, uint32_t seed) {
     const int row = DataTable_FindRow(presets, "LevelId", info->id);
+    map->single   = true;
     LevelMap__Describe(map, info);
     LevelMap__LoadWays(map, info);
     int file = 1;
@@ -938,6 +953,7 @@ static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const Data
         snprintf(column, sizeof(column), "File%d", i);
         file = LevelMap__IsFile(DataTable_GetString(presets, row, column)) ? i : file; // The first ones may be missing
     }
+    file        = info->id == LEVEL_ID_COURTYARD ? COURTYARD_FILE : file;
     DS1 *layout = LevelMap__LoadLayout(presets, row, file);
     if (layout == NULL || !LevelMap__LoadTileSets(&map->town_tiles, types, info->type, ALL_TILE_SETS)) {
         LOG_ERROR("Level %d cannot be loaded", info->id);
@@ -950,6 +966,9 @@ static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const Data
     const TileSource source = {&map->town_tiles, (uint32_t)DataTable_GetInt(presets, row, "Dt1Mask"), palette};
     LevelMap__PlaceLayout(map, &source, layout, 0, 0, map->width, map->height, seed);
     DS1_Destroy(&layout);
+    for (int i = 0; i < WILDERNESS_MAX_PASSES && Regions_GetEdge(info->id, i) != NULL; i++) {
+        map->passes[map->pass_count++] = *Regions_GetEdge(info->id, i);
+    }
     LevelMap__FillRock(map);
     map->goal = (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
     if (map->start.x == 0) { // Otherwise the layout tells it

@@ -347,6 +347,8 @@ struct GamePanels {
     GameSound        refusal_sound;
     GameSound        coin_sound; // Gold changes hands
     GameSound        repair_sound;
+    GameSound        drink_sound;
+    GameSound        scroll_sound;
     bool             hireling_key_was_down;
 };
 
@@ -826,6 +828,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
         DataTable *sounds     = GameSound_LoadTable();
         result->coin_sound    = GameSound_Find(sounds, "ESOUND_ITEM_GOLD");
+        result->drink_sound   = GameSound_Find(sounds, "ESOUND_ITEM_POTION_DRINK");
+        result->scroll_sound  = GameSound_Find(sounds, "ESOUND_ITEM_SCROLL");
         result->repair_sound  = GameSound_Find(sounds, "ESOUND_CURSOR_REPAIR_ITEM");
         result->thanks_sound  = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_WILL_USE_THAT");
         result->refusal_sound = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_CANT_USE_THAT_YET");
@@ -2094,8 +2098,9 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
     }
     const Potion *potion = GamePanels__FindPotion(kind);
     if (potion != NULL) {
-        const int max_life    = GamePanels_GetMaxLife(panels);
-        const int max_mana    = GamePanels__GetMaxMana(panels);
+        const int max_life = GamePanels_GetMaxLife(panels);
+        const int max_mana = GamePanels__GetMaxMana(panels);
+        GameSound_Play(&panels->drink_sound);
         panels->healing      += potion->life;
         panels->mana_healing += potion->mana;
         panels->life          = SDL_min(panels->life + (max_life * potion->percent / 100.0), max_life);
@@ -2105,6 +2110,7 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         return;
     }
     if (GamePanels__IsOtherPotion(kind)) {
+        GameSound_Play(&panels->drink_sound);
         if (strcmp(kind->type, "spot") == 0) {
             Stamina_Drink(&panels->stamina, GamePanels__GetMaxStamina(panels));
         }
@@ -2259,6 +2265,7 @@ static void GamePanels__HealHireling(GamePanels *panels) {
         GamePanels__ShowMessage(panels, "She is not hurt");
         return;
     }
+    GameSound_Play(&panels->drink_sound);
     panels->hireling_healing += potion->life + (GamePanels_GetHirelingSummon(panels).life * potion->percent / 100.0);
     panels->changed           = true;
     Inventory_Remove(&panels->inventory, held);

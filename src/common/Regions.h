@@ -15,6 +15,9 @@ typedef struct Region {
 // Levels without an entry have no unique monster and no passes. Never returns NULL.
 const Region *Regions_Find(int level);
 
+// Where levels with a single layout touch others, in the order of their passes. Returns NULL without such an edge.
+const WildernessPass *Regions_GetEdge(int level, int pass);
+
 // The number of the pass that leads from one level to another, or -1
 int Regions_FindPass(int level, int other);
 

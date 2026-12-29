@@ -1,4 +1,4 @@
-# Network protocol, version 7
+# Network protocol, version 8
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -23,6 +23,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 5       | Broken connections come back: tickets and counters in HELLO, WELCOME and PING, AWAY and BYE |
 | 6       | How well an item is made, whether it is ethereal and whose name it has in *item*, more stats for items |
 | 7       | Areas have the ids of their levels in the table of the game |
+| 8       | The Stony Field, the Black Marsh and the Tamoe Highland lead to more levels, so their maps are others |
 
 ## Roles
 

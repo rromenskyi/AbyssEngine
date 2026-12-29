@@ -18,6 +18,8 @@
 #define WILDERNESS_CAVE            51  // Layout with the entrance to a cave
 #define WILDERNESS_GRAVEYARD       108 // Layout of the Burial Grounds
 #define WILDERNESS_MAX_PASSES      3
+#define WILDERNESS_BOOK            162 // Layout of the book that tells about the Countess
+#define WILDERNESS_TOWER           163 // Layout with the way into her tower
 
 // Sides of a map. For the Blood Moor it is the side of the town with the exit, in the order of the town layouts.
 typedef enum WildernessSide {
@@ -43,6 +45,7 @@ typedef struct WildernessPass {
     WildernessSide side;
     int            x; // The chunk with the gap, in tiles
     int            y;
+    int            width;   // Along the edge of the map, in tiles
     PathPoint      arrival; // Where those who come from the other side start, in tiles
 } WildernessPass;
 
@@ -76,6 +79,7 @@ typedef struct WildernessPlan {
     bool     onward; // Has another pass on the far side
     bool     beside; // Has a third one to the Burial Grounds
     uint32_t salt;   // Makes other random numbers of the same seed
+    int      extra;  // A layout of one chunk that is there as well, or zero
 } WildernessPlan;
 
 // Creates a level behind a pass. The side is that of the town in the Blood Moor, all these levels go on in one line.
