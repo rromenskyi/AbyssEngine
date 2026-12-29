@@ -26,6 +26,27 @@ typedef struct MazeStyle {
     unsigned entrances[MAX_ENTRANCES]; // The exits that the room with the way out can have
 } MazeStyle;
 
+#define RING_ROOMS 4
+
+// Four rooms in a square, each one with an exit to both of its neighbors
+typedef struct RingStyle {
+    MazeKind kind;
+    int      layouts;
+    int      presets[RING_ROOMS];   // In the order of the places below
+    int      waypoints[RING_ROOMS]; // Zero if the room is never like that
+    int      nexts[RING_ROOMS];
+} RingStyle;
+
+static const RingStyle rings[] = {
+    {MAZE_KIND_HAREM,  2, {355, 356, 354, 357},     {0},                      {0}                  },
+    {MAZE_KIND_CELLAR, 2, {359, 360, 358, 361},     {0},                      {0}                  },
+    {MAZE_KIND_SPIDER, 3, {660, 659, 662, 661},     {0},                      {0}                  },
+    {MAZE_KIND_TEMPLE, 2, {1044, 1045, 1042, 1043}, {1051, 1052, 1049, 1050}, {0, 1048, 1046, 1047}},
+};
+
+// Top left, top right, bottom left and bottom right
+static const unsigned ring_exits[RING_ROOMS] = {EAST | SOUTH, WEST | SOUTH, EAST | NORTH, WEST | NORTH};
+
 static const MazeStyle styles[MAZE_KIND_COUNT] = {
     [MAZE_KIND_CAVE]      = {52,   2, 67,  83,   2, SINGLE_ENTRANCES                                                                      },
     [MAZE_KIND_CRYPT]     = {108,  2, 123, 139,  1, SINGLE_ENTRANCES                                                                      },
@@ -39,7 +60,9 @@ static const MazeStyle styles[MAZE_KIND_COUNT] = {
     [MAZE_KIND_DUNGEON]      = {664,  3, 679, 695,  3, SINGLE_ENTRANCES                                                                      },
     [MAZE_KIND_KURAST_SEWER] = {704,  2, 719, 735,  1, {WEST | SOUTH, EAST | SOUTH, WEST | NORTH, EAST | NORTH}                              },
     [MAZE_KIND_DURANCE]      = {753,  2, 768, 784,  1, SINGLE_ENTRANCES                                                                      },
-    [MAZE_KIND_ICE]          = {1002, 3, 0,   1018, 1, SINGLE_ENTRANCES                                                                      },
+    [MAZE_KIND_KEEP] =
+        {1058, 3, 0,   1074, 2, {WEST | EAST | NORTH, EAST | SOUTH | NORTH, WEST | SOUTH | NORTH, WEST | EAST | SOUTH}},
+    [MAZE_KIND_ICE] = {1002, 3, 0,   1018, 1, SINGLE_ENTRANCES                                                                      },
 };
 
 typedef struct SpecialRoom {
@@ -83,6 +106,8 @@ static const SpecialRoom special_rooms[] = {
     {MAZE_KIND_DURANCE,      MAZE_SPECIAL_WAYPOINT,  792,  1, false},
     {MAZE_KIND_ICE,          MAZE_SPECIAL_NEXT,      1022, 1, false},
     {MAZE_KIND_ICE,          MAZE_SPECIAL_DOWN,      1026, 1, false},
+    {MAZE_KIND_KEEP,         MAZE_SPECIAL_NEXT,      1078, 2, true },
+    {MAZE_KIND_KEEP,         MAZE_SPECIAL_WAYPOINT,  1082, 1, true },
     {MAZE_KIND_ICE,          MAZE_SPECIAL_WAYPOINT,  1034, 1, true },
 };
 
@@ -170,7 +195,46 @@ static const SpecialRoom *Maze__FindSpecial(MazeKind kind, MazeSpecial special) 
     return NULL;
 }
 
-bool Maze_HasSpecial(MazeKind kind, MazeSpecial special) { return Maze__FindSpecial(kind, special) != NULL; }
+static const RingStyle *Maze__FindRing(MazeKind kind) {
+    for (size_t i = 0; i < sizeof(rings) / sizeof(rings[0]); i++) {
+        if (rings[i].kind == kind) {
+            return &rings[i];
+        }
+    }
+    return NULL;
+}
+
+bool Maze_HasSpecial(MazeKind kind, MazeSpecial special) {
+    const RingStyle *ring = Maze__FindRing(kind);
+    if (ring != NULL) {
+        return (special == MAZE_SPECIAL_WAYPOINT && ring->waypoints[1] != 0) ||
+               (special == MAZE_SPECIAL_NEXT && ring->nexts[1] != 0);
+    }
+    return Maze__FindSpecial(kind, special) != NULL;
+}
+
+// The first room keeps the way out, every special takes one of the others
+static void Maze__GenerateRing(Maze *maze, const RingStyle *ring, const MazePlan *plan, uint32_t *random) {
+    const int first  = 1 + Maze__Random(random, RING_ROOMS - 1);
+    maze->room_count = RING_ROOMS;
+    maze->columns    = 2;
+    maze->rows       = 2;
+    for (int i = 0; i < RING_ROOMS; i++) {
+        maze->rooms[i] = (MazeRoom){.column = i % 2,
+                                    .row    = i / 2,
+                                    .exits  = ring_exits[i],
+                                    .preset = ring->presets[i],
+                                    .file   = 1 + Maze__Random(random, ring->layouts)};
+    }
+    for (int i = 0; i < plan->special_count && i < RING_ROOMS - 1; i++) {
+        const int room   = 1 + ((first - 1 + i) % (RING_ROOMS - 1));
+        const int preset = plan->specials[i] == MAZE_SPECIAL_WAYPOINT ? ring->waypoints[room] : ring->nexts[room];
+        if (preset != 0) {
+            maze->rooms[room].preset = preset;
+            maze->rooms[room].file   = 1;
+        }
+    }
+}
 
 void Maze_Generate(Maze *maze, const MazePlan *plan) {
     const MazeStyle *style  = &styles[plan->kind];
@@ -179,6 +243,11 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         Maze__Random(&random, 1); // Similar seeds start with similar numbers
     }
     memset(maze, 0, sizeof(*maze));
+    const RingStyle *ring = Maze__FindRing(plan->kind);
+    if (ring != NULL) {
+        Maze__GenerateRing(maze, ring, plan, &random);
+        return;
+    }
     int       count  = Maze__Begin(maze, style, &random);
     const int least  = count + plan->special_count;
     const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;

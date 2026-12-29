@@ -102,6 +102,13 @@ int main(void) {
             }
             Maze maze;
             generate(&maze, (MazeKind)kind, rooms, seed, specials, count);
+            visit(&maze, maze.entrance, seen);
+            if (kind >= MAZE_KIND_HAREM) {
+                assert(maze.room_count == 4 && maze.columns == 2 && maze.rows == 2);
+                assert(seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[3] > 0);
+                continue;
+            }
+            memset(seen, 0, sizeof(seen));
             assert(maze.room_count >= 2 + count && maze.room_count <= MAZE_MAX_ROOMS);
             assert(rooms < 8 || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
             visit(&maze, maze.entrance, seen);
