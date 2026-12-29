@@ -177,7 +177,8 @@ uint32_t MpqStream_Read(MpqStream *mpq_stream, void *buffer, uint32_t offset, ui
     uint32_t to_read    = size;
     uint32_t read_total = 0;
 
-    while (to_read > 0) {
+    // There is no block behind the last one, and the position is there at the end of some files
+    while (to_read > 0 && !MpqStream_GetIsEof(mpq_stream)) {
         const uint32_t read = MpqStream__ReadInternal(mpq_stream, (char *)buffer, offset, to_read);
         if (read == 0) {
             break;
@@ -326,6 +327,27 @@ void *MpqStream__LoadBlock(MpqStream *mpq_stream, uint32_t block_index, uint32_t
     return data;
 }
 
+// Most blocks of sounds are packed twice, but those that do not get smaller by it are not. Frees the buffer.
+static void *MpqStream__DecompressSound(uint8_t *buffer, uint32_t to_read, uint32_t expected_length, int channels,
+                                        bool huffman) {
+    uint8_t *packed   = buffer + 1;
+    uint32_t size     = to_read - 1;
+    uint32_t wav_size = 0;
+    if (huffman) {
+        packed = huffman_decompress(buffer + 1, to_read - 1, &size);
+    }
+    uint8_t *result = WAV_Decompress(packed, size, channels, &wav_size);
+    if (wav_size != expected_length) {
+        LOG_FATAL("Decompression failed: Expected WAV buffer of %u bytes, but got %u instead!", expected_length,
+                  wav_size);
+    }
+    if (huffman) {
+        free(packed);
+    }
+    free(buffer);
+    return result;
+}
+
 void *MpqStream__DecompressMulti(void *buffer, uint32_t to_read, uint32_t expected_length) {
     assert(buffer != NULL);
     assert(to_read > 0);
@@ -363,34 +385,14 @@ void *MpqStream__DecompressMulti(void *buffer, uint32_t to_read, uint32_t expect
         free(buffer);
         return result;
     }
-    case COMPRESSION_TYPE_HUFFMAN_THEN_ADPCM_MONO: {
-        uint32_t huffman_buffer_size = 0;
-        uint8_t *huffman_buffer      = huffman_decompress((uint8_t *)buffer + 1, to_read - 1, &huffman_buffer_size);
-
-        uint32_t wav_size   = 0;
-        uint8_t *wav_buffer = WAV_Decompress(huffman_buffer, huffman_buffer_size, 1, &wav_size);
-        if (wav_size != expected_length) {
-            LOG_FATAL("Decompression failed: Expected WAV buffer of %d bytes, but got %d instead!", expected_length,
-                      wav_size);
-        }
-        free(huffman_buffer);
-        free(buffer);
-        return wav_buffer;
-    }
-    case COMPRESSION_TYPE_HUFFMAN_THEN_WAV_STEREO: {
-        uint32_t huffman_buffer_size = 0;
-        uint8_t *huffman_buffer      = huffman_decompress((uint8_t *)buffer + 1, to_read - 1, &huffman_buffer_size);
-
-        uint32_t wav_size   = 0;
-        uint8_t *wav_buffer = WAV_Decompress(huffman_buffer, huffman_buffer_size, 2, &wav_size);
-        if (wav_size != expected_length) {
-            LOG_FATAL("Decompression failed: Expected WAV buffer of %d bytes, but got %d instead!", expected_length,
-                      wav_size);
-        }
-        free(huffman_buffer);
-        free(buffer);
-        return wav_buffer;
-    }
+    case COMPRESSION_TYPE_HUFFMAN_THEN_ADPCM_MONO:
+        return MpqStream__DecompressSound(buffer, to_read, expected_length, 1, true);
+    case COMPRESSION_TYPE_HUFFMAN_THEN_WAV_STEREO:
+        return MpqStream__DecompressSound(buffer, to_read, expected_length, 2, true);
+    case COMPRESSION_TYPE_IMA_ADPCM_MONO:
+        return MpqStream__DecompressSound(buffer, to_read, expected_length, 1, false);
+    case COMPRESSION_TYPE_IMA_ADPCM_STEREO:
+        return MpqStream__DecompressSound(buffer, to_read, expected_length, 2, false);
     default:
         LOG_FATAL("Compression Type $%02X not supported!", compression_type);
     }

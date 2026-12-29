@@ -23,7 +23,7 @@ struct AudioStream {
     uint8_t                *audio_out_buffer;
 };
 
-void AudioStream__ReadFrame(const struct AudioStream *audio_stream);
+void AudioStream__ReadFrame(struct AudioStream *audio_stream);
 
 #define AUDIO_STREAM_DECODE_BUFFER_SIZE (1024 * 8)
 #define AUDIO_STREAM_MAX_BUFF_SIZE      (1024 * 10)
@@ -159,7 +159,14 @@ void AudioStream_Destroy(struct AudioStream **audio_stream) {
     *audio_stream = NULL;
 }
 
-void AudioStream__ReadFrame(const struct AudioStream *audio_stream) {
+// Starts over if the sound is repeated, and stops it otherwise
+static void AudioStream__Finish(struct AudioStream *audio_stream) {
+    avcodec_flush_buffers(audio_stream->audio_codec_context);
+    av_seek_frame(audio_stream->av_format_context, audio_stream->audio_stream_index, 0, AVSEEK_FLAG_FRAME);
+    audio_stream->is_playing = audio_stream->loop;
+}
+
+void AudioStream__ReadFrame(struct AudioStream *audio_stream) {
     if (audio_stream->av_format_context == NULL) {
         return;
     }
@@ -167,8 +174,15 @@ void AudioStream__ReadFrame(const struct AudioStream *audio_stream) {
     struct AVPacket *packet = av_packet_alloc();
     int              av_error;
 
-    if ((av_error = av_read_frame(audio_stream->av_format_context, packet)) < 0) {
-        LOG_FATAL("Error reading audio frame: ", av_err2str(av_error));
+    av_error = av_read_frame(audio_stream->av_format_context, packet);
+    if (av_error == AVERROR_EOF) {
+        // There may be something behind the last sample, so the end of the file was not reached before
+        av_packet_free(&packet);
+        AudioStream__Finish(audio_stream);
+        return;
+    }
+    if (av_error < 0) {
+        LOG_FATAL("Error reading audio frame: %s", av_err2str(av_error));
     }
 
     if (packet->stream_index != audio_stream->audio_stream_index) {
@@ -212,9 +226,7 @@ int16_t AudioStream_GetSample(struct AudioStream *audio_stream) {
     }
 
     if (MpqStream_GetIsEof(audio_stream->stream)) {
-        avcodec_flush_buffers(audio_stream->audio_codec_context);
-        av_seek_frame(audio_stream->av_format_context, audio_stream->audio_stream_index, 0, AVSEEK_FLAG_FRAME);
-        audio_stream->is_playing = audio_stream->loop;
+        AudioStream__Finish(audio_stream);
 
         if (!audio_stream->is_playing) {
             Mutex_Unlock(audio_stream->mutex);

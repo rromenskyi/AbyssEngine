@@ -85,7 +85,7 @@ void crypto_decrypt(uint32_t *buffer, uint32_t size, uint32_t seed) {
 void crypto_decrypt_bytes(char *buffer, uint32_t size, uint32_t seed) {
     uint32_t seed2 = 0xEEEEEEEE;
 
-    for (uint32_t i = 0; i < size - 3; i += 4) {
+    for (uint32_t i = 0; i + 4 <= size; i += 4) { // The last bytes are not encrypted
         seed2                     += crypto_buffer[0x400 + (seed & 0xFF)];
         uint32_t result            = *((uint32_t *)(buffer + i)) ^ (seed + seed2);
         seed                       = ((~seed << 21) + 0x11111111) | (seed >> 11);
