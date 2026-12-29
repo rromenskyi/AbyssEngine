@@ -67,16 +67,16 @@ Levels start to matter, and classes start to play differently.
 - [x] Waypoints of the town, the Cold Plains and the Stony Field
 - [x] Stony Field, Dark Wood, Black Marsh and Tamoe Highland with their caves
 - [x] Caves, the Burial Grounds and their crypts
-- [ ] The Tower, the Monastery, the Jail, the Cathedral and the Catacombs
+- [x] The Tower, the Monastery, the Jail, the Cathedral and the Catacombs
 - [x] The automap
 - [ ] Waypoints of the other levels
 - [x] The quests of the Den of Evil, Blood Raven and Cain
-- [ ] The quests of the Countess, the Smith and Andariel
+- [x] The quests of the Countess, the Smith and Andariel
 - [ ] The remaining monsters of the act
 - [x] Hirelings of the first act
 - [x] Equipment of hirelings
 - [x] Hirelings of the other acts, hired from Warriv until those acts exist
-- [ ] Andariel, and the journey to the east
+- [x] Andariel, and the journey to the east
 
 **Done when** a new hero can play from the first step in the town to the death of Andariel.
 

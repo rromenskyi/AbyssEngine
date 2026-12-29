@@ -40,8 +40,6 @@
 #define COURTYARD_FILE   2 // The one with the barracks in the north
 #define MAX_LAYOUT_FILES 6 // In the table of layouts
 #define MAX_WARPS        (WORLD_WAYS * 2)
-#define BLOOD_RAVEN_ID   12 // Of characters in the layouts
-#define BONEBREAK_ID     35
 #define BLANK_MAIN_INDEX 30 // Floors with this index stand for solid rock and have no tile
 #define TREE_KINDS       13
 #define FLAG_BLOCK_WALK  0x01
@@ -611,7 +609,7 @@ static void LevelMap__AllocateCells(LevelMap *map) {
 static void LevelMap__FindInhabitant(LevelMap *map, uint32_t id) {
     for (uint32_t i = 0; i < map->object_count; i++) {
         const DS1Object *object = &map->objects[i];
-        if (object->type == DS1_OBJECT_CHARACTER && object->id == id) {
+        if (id != 0 && object->type == DS1_OBJECT_CHARACTER && object->id == id) {
             map->goal = (PathPoint){object->position.x, object->position.y};
         }
     }
@@ -768,7 +766,7 @@ static bool LevelMap__LoadWilderness(LevelMap *map, const LevelInfo *info, const
         return false;
     }
     if (graveyard) {
-        LevelMap__FindInhabitant(map, BLOOD_RAVEN_ID);
+        LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
     }
     map->start =
         graveyard || plans[index].plan.back || map->warp_count == 0 ? LevelMap_GetArrival(map, 0) : map->warps[0].cell;
@@ -936,7 +934,7 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
         map->pass_count = 1;
         map->start      = LevelMap_GetArrival(map, 0);
     }
-    LevelMap__FindInhabitant(map, BONEBREAK_ID);
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
     return true;
 }
 
@@ -971,6 +969,7 @@ static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const Data
     }
     LevelMap__FillRock(map);
     map->goal = (PathPoint){map->width * SUBTILES_PER_TILE / 2, map->height * SUBTILES_PER_TILE / 2};
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
     if (map->start.x == 0) { // Otherwise the layout tells it
         map->start = map->warp_count > 0 ? map->warps[0].cell : map->goal;
     }

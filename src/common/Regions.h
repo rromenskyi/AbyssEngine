@@ -1,6 +1,7 @@
 #ifndef ABYSS_REGIONS_H
 #define ABYSS_REGIONS_H
 
+#include "HeroSave.h"
 #include "Wilderness.h"
 #include <stdbool.h>
 
@@ -10,6 +11,9 @@ typedef struct Region {
     const char *unique;                        // A monster everybody finds there, or NULL
     bool        has_home;                      // It lives where the road ends
     int         passes[WILDERNESS_MAX_PASSES]; // The levels behind the edges of the map, in the order of the passes
+    unsigned    inhabitant; // The number of the unique monster in the layouts, it lives there. Or zero
+    const char *boss;       // Or a class in the table of monsters, for those that are not in the one of unique monsters
+    int         quest;      // One more than the quest that is done after it died, or zero
 } Region;
 
 // Levels without an entry have no unique monster and no passes. Never returns NULL.

@@ -537,7 +537,7 @@ static MonsterKind *Monsters__CopyKind(Monsters *monsters, const MonsterKind *so
     return result;
 }
 
-void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home) {
+int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home) {
     DataTable         *uniques = Monsters__LoadTable(TABLE_UNIQUE_MONSTERS);
     const int          row     = DataTable_FindRowByText(uniques, "Name", name);
     const int          id      = DataTable_GetInt(uniques, row, "Class");
@@ -559,7 +559,7 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, c
     if (row == DATA_TABLE_NOT_FOUND || source == NULL || monsters->kind_count + 2 > MAX_KINDS ||
         monsters->count + MAX_GROUP_SIZE > (size_t)MAX_MONSTERS) {
         LOG_ERROR("Unique monster '%s' cannot be created", name);
-        return;
+        return NOBODY;
     }
 
     // Shamans have others around them
@@ -603,23 +603,13 @@ void Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, c
             distance = far;
         }
     }
+    const int first = (int)monsters->count; // The leader
     Monsters__AddGroup(monsters, leader, minion, 1 + minions, place, &grid, reachable);
     free(reachable);
+    return first < (int)monsters->count ? first : NOBODY;
 }
 
-int Monsters_AddBloodRaven(Monsters *monsters, PathPoint home) {
-    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
-    DataTable     *table  = Monsters__LoadTable(TABLE_MONSTERS);
-    const int      row    = DataTable_FindRowByText(table, "Class", RAVEN_CLASS);
-    MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
-    const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
-                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
-    DataTable_Destroy(&table);
-    if (!loaded) {
-        LOG_ERROR("Blood Raven cannot be created");
-        return NOBODY;
-    }
-    monsters->kind_count++;
+static void Monsters__PrepareRaven(Monsters *monsters, MonsterKind *kind) {
     monsters->called_kind = NOBODY;
     for (int i = 0; i < monsters->kind_count - 1; i++) {
         if (monsters->kinds[i].undead && Character_HasMode(monsters->kinds[i].images[0], CHARACTER_MODE_SPAWN)) {
@@ -638,9 +628,28 @@ int Monsters_AddBloodRaven(Monsters *monsters, PathPoint home) {
     DataTable_Destroy(&sounds);
     snprintf(kind->treasure, sizeof(kind->treasure), "%s", RAVEN_TREASURE);
     kind->raven     = true;
-    kind->unique    = true;
     kind->min_life *= RAVEN_LIFE;
     kind->max_life *= RAVEN_LIFE;
+}
+
+int Monsters_AddBoss(Monsters *monsters, const char *name, PathPoint home) {
+    const PathGrid grid   = LevelMap_GetCollision(monsters->map);
+    DataTable     *table  = Monsters__LoadTable(TABLE_MONSTERS);
+    const int      row    = DataTable_FindRowByText(table, "Class", name);
+    MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
+    const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
+                        monsters->count < (size_t)MAX_MONSTERS &&
+                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
+    DataTable_Destroy(&table);
+    if (!loaded) {
+        LOG_ERROR("'%s' cannot be created", name);
+        return NOBODY;
+    }
+    monsters->kind_count++;
+    kind->unique = true;
+    if (strcmp(name, RAVEN_CLASS) == 0) {
+        Monsters__PrepareRaven(monsters, kind);
+    }
 
     PathPoint place = home;
     for (int i = 0; i < UNIQUE_ATTEMPTS && PathFinder_IsBlocked(&grid, place.x, place.y); i++) {

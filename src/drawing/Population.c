@@ -86,6 +86,8 @@ static const ObjectKind object_kinds[] = {
     {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",           THING_USE_NONE,   0}, // Stash
     {1, 12,  30,                OBJECT_MODE_NEUTRAL, false, "Tree of Inifuss", THING_USE_TREE,   0},
     {1, 26,  26,                OBJECT_MODE_NEUTRAL, false, "Cain's Gibbet",   THING_USE_GIBBET, 0},
+    {1, 25,  8,                 OBJECT_MODE_NEUTRAL, false, "Moldy Tome",      THING_USE_BOOK,   0}, // About the Countess
+    {1, 36,  108,               OBJECT_MODE_NEUTRAL, false, "Horadric Malus",  THING_USE_MALUS,  0}, // The tools of Charsi
     {1, 43,  160,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // The fires of Tristram
     {1, 44,  161,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //
     {1, 45,  162,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //

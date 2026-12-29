@@ -146,6 +146,9 @@ const char      *GamePanels_GetHirelingName(const HeroHireling *hireling);
 
 // The smith puts the name of the hero on the item that is clicked next
 void GamePanels_StartNaming(GamePanels *panels);
+
+// The reward of Charsi: the next plain item that is clicked becomes a rare one, and her quest is over
+void GamePanels_StartImbuing(GamePanels *panels);
 int  GamePanels_GetNamePrice(const GamePanels *panels);
 
 int GamePanels_IdentifyAll(GamePanels *panels); // Returns how many there were

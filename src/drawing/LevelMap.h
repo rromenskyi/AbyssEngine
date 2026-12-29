@@ -30,7 +30,8 @@ enum LevelId {
     LEVEL_ID_CRYPT       = 18,
     LEVEL_ID_MAUSOLEUM   = 19,
     LEVEL_ID_COURTYARD   = 27, // Of the Monastery
-    LEVEL_ID_TRISTRAM    = 38
+    LEVEL_ID_TRISTRAM    = 38,
+    LEVEL_ID_ACT_2_TOWN  = 40
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision

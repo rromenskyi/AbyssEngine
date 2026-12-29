@@ -137,6 +137,8 @@ typedef struct Area {
     Population *population;
     Monsters   *monsters;
     Loot       *loot;
+    int         boss; // Its death ends a quest, or NOBODY
+    bool        boss_dead;
 } Area;
 
 // The name of something on the ground
@@ -184,10 +186,9 @@ typedef struct SceneGame {
     int          wanted_portal; // The hero is walking to
     int          found_warp;    // The way to another area below the mouse, or NO_WARP
     int          wanted_warp;   // The hero is walking to, or NO_WARP
-    int          raven;         // Blood Raven in the Burial Grounds, or NOBODY
-    bool         raven_dead;
-    bool         escorted; // The hireling is on the map
-    bool         promoted; // The hireling has a new level
+    bool         imbues;        // Charsi waits for an item
+    bool         escorted;      // The hireling is on the map
+    bool         promoted;      // The hireling has a new level
     HeroHireling offers[OFFER_COUNT];
     Person       offer_agent;
     int          offer_level; // Of the hero when they were made, or zero
@@ -426,6 +427,20 @@ static void Game__PlaceQuestThings(SceneGame *scene, int id) {
 // The way to the town leads to the map it shares with another level
 static int Game__GetAreaOf(int level) { return level == LEVEL_ID_ACT_1_TOWN ? LEVEL_ID_BLOOD_MOOR : level; }
 
+// The area with the town of the act that another area belongs to
+static int Game__GetTownOf(const SceneGame *scene, int area) {
+    const LevelInfo *info = World_Find(scene->world, area);
+    const LevelInfo *town = info == NULL ? NULL : World_GetTown(scene->world, info->act);
+    return town == NULL ? LEVEL_ID_BLOOD_MOOR : Game__GetAreaOf(town->id);
+}
+
+// The town itself, if it shares its area
+static int Game__GetTownLevel(const SceneGame *scene, int area) {
+    const LevelInfo *info = World_Find(scene->world, area);
+    const LevelInfo *town = info == NULL ? NULL : World_GetTown(scene->world, info->act);
+    return town == NULL ? LEVEL_ID_ACT_1_TOWN : town->id;
+}
+
 static const char *Game__GetAreaName(const SceneGame *scene, int area) {
     const LevelInfo *info = World_Find(scene->world, area);
     return info == NULL ? "" : GameText_Get(info->name, info->name);
@@ -478,14 +493,16 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
     const PathPoint start = LevelMap_IsCave(area->map) ? Game__FindArrival(area->map, LevelMap_GetStart(area->map))
                                                        : Game__FindFreeSubtile(area->map, LevelMap_GetStart(area->map));
     Population_AddChests(area->population, area->map, id, start, palette, seed);
-    area->monsters = Monsters_Create(area->map, id, start, palette, seed);
+    area->monsters       = Monsters_Create(area->map, id, start, palette, seed);
+    const PathPoint home = LevelMap_GetGoal(area->map);
+    int             boss = NOBODY;
     if (region->unique != NULL) {
-        const PathPoint home = LevelMap_GetGoal(area->map);
-        Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL);
+        boss = Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL);
     }
-    if (id == LEVEL_ID_GRAVEYARD) {
-        scene->raven = Monsters_AddBloodRaven(area->monsters, LevelMap_GetGoal(area->map));
+    if (region->boss != NULL) {
+        boss = Monsters_AddBoss(area->monsters, region->boss, home);
     }
+    area->boss = region->quest != 0 ? boss : NOBODY;
     area->loot = Loot_Create(area->map, palette);
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
@@ -615,7 +632,6 @@ void *Game_Create(void) {
     result->wanted          = NO_LOOT;
     result->found_portal    = NO_PORTAL;
     result->skill           = NO_SKILL;
-    result->raven           = NOBODY;
     result->entered         = NO_AREA;
     result->right_was_down  = true;
     result->wanted_portal   = NO_PORTAL;
@@ -825,7 +841,8 @@ static void Game__DrawPortalName(const SceneGame *scene, int camera_x, int camer
     const PathPoint cell   = Game__GetPortalCell(scene, scene->found_portal);
     const bool      town   = scene->found_portal % PORTAL_END_COUNT == PORTAL_IN_TOWN;
     const char     *name =
-        Game__GetAreaName(scene, town ? scene->portals[player].areas[PORTAL_OUTSIDE] : LEVEL_ID_ACT_1_TOWN);
+        Game__GetAreaName(scene, town ? scene->portals[player].areas[PORTAL_OUTSIDE]
+                                      : Game__GetTownLevel(scene, scene->portals[player].areas[PORTAL_IN_TOWN]));
     char   text[96];
     double x;
     double y;
@@ -1161,7 +1178,7 @@ static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
     return result;
 }
 
-enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE };
+enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE, PROGRESS_QUEST };
 
 // What somebody says about a quest, or false if there is nothing to say
 static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person, SpokenLine *line) {
@@ -1188,6 +1205,15 @@ static unsigned Game__OfferQuests(const SceneGame *scene, Person person) {
         }
     }
     return result;
+}
+
+// Where somebody takes the hero, or NO_AREA
+static int Game__GetJourney(const SceneGame *scene, Person person) {
+    if (person == PERSON_WARRIV_2) {
+        return LEVEL_ID_BLOOD_MOOR;
+    }
+    const bool free = GamePanels_GetQuest(scene->panels, QUEST_ANDARIEL) >= QUEST_STAGE_DONE;
+    return person == PERSON_WARRIV && free ? LEVEL_ID_ACT_2_TOWN : NO_AREA;
 }
 
 static void Game__OpenDialog(SceneGame *scene, int index) {
@@ -1220,6 +1246,13 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     }
     if (person == PERSON_CAIN || person == PERSON_CAIN_2) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
+    }
+    const int journey = Game__GetJourney(scene, person);
+    if (journey != NO_AREA) {
+        char text[64];
+        snprintf(text, sizeof(text), "travel: %s", Game__GetAreaName(scene, Game__GetTownLevel(scene, journey)));
+        Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_TRAVEL, text);
+        choices |= 1U << DIALOG_CHOICE_TRAVEL;
     }
     scene->trader = index;
     Dialog_Open(scene->dialog, Conversation_GetName(person), choices);
@@ -1377,6 +1410,10 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
+    if (scene->imbues && !Dialog_IsOpen(scene->dialog)) {
+        scene->imbues = false;
+        GamePanels_StartImbuing(scene->panels);
+    }
     if (scene->dead || GamePanels_IsOpen(scene->panels)) {
         Dialog_Close(scene->dialog);
     }
@@ -1393,6 +1430,10 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
             Game__AdvanceQuest(scene, quest, person);
             Game__OpenDialog(scene, index); // There may be something else to talk about now
             Dialog_Say(scene->dialog, &line);
+            if (quest == QUEST_TOOLS && person == PERSON_CHARSI &&
+                GamePanels_GetQuest(scene->panels, QUEST_TOOLS) == QUEST_STAGE_DONE) {
+                scene->imbues = true; // After she said it
+            }
         }
         return;
     }
@@ -1412,6 +1453,20 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
         const HeroHireling hireling = scene->offers[choice - DIALOG_CHOICE_OFFER_1];
         Dialog_Close(scene->dialog);
         Game__Hire(scene, &hireling, Hirelings_GetPrice(GamePanels_GetHirelingTable(scene->panels), &hireling));
+        return;
+    }
+    case DIALOG_CHOICE_TRAVEL: {
+        const int journey = Game__GetJourney(scene, person);
+        Dialog_Close(scene->dialog);
+        if (journey == NO_AREA || !Game__LoadArea(scene, journey)) {
+            GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
+            return;
+        }
+        if (GamePanels_GetQuest(scene->panels, QUEST_ANDARIEL) == QUEST_STAGE_DONE) {
+            GamePanels_SetQuest(scene->panels, QUEST_ANDARIEL, QUEST_STAGE_REWARDED);
+        }
+        const LevelMap *map = scene->areas[journey].map;
+        Game__EnterArea(scene, journey, Game__FindFreeSubtile(map, LevelMap_GetStart(map)));
         return;
     }
     case DIALOG_CHOICE_NAME:
@@ -1467,11 +1522,26 @@ static void Game__FinishDen(SceneGame *scene) {
     }
 }
 
-static void Game__FinishRaven(SceneGame *scene) {
-    if (GamePanels_GetQuest(scene->panels, QUEST_RAVEN) < QUEST_STAGE_DONE) {
-        GamePanels_SetQuest(scene->panels, QUEST_RAVEN, QUEST_STAGE_DONE);
-        GamePanels_ShowMessage(scene->panels, "Blood Raven is dead. Return to Kashya for a reward");
-        Game__Comment(scene, "COMPLETE_BURIAL");
+// For everybody in the company, whoever did it
+static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
+    static const struct {
+        const char *message;
+        const char *comment;
+    } ends[QUEST_COUNT] = {
+        [QUEST_RAVEN]    = {"Blood Raven is dead. Return to Kashya for a reward", "COMPLETE_BURIAL"  },
+        [QUEST_TOWER]    = {"The Countess is dead. Her treasure is yours",        "COMPLETE_TOWER"   },
+        [QUEST_TOOLS]    = {"You found the Horadric Malus. Return to Charsi",     NULL               },
+        [QUEST_ANDARIEL] = {"Andariel is dead. Warriv can take you to the east",  "COMPLETE_ANDARIEL"},
+    };
+    if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
+        return;
+    }
+    GamePanels_SetQuest(scene->panels, quest, QUEST_STAGE_DONE);
+    if (ends[quest].message != NULL) {
+        GamePanels_ShowMessage(scene->panels, ends[quest].message);
+    }
+    if (ends[quest].comment != NULL) {
+        Game__Comment(scene, ends[quest].comment);
     }
 }
 
@@ -1522,7 +1592,9 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
     if (progress == PROGRESS_DEN) {
         Game__FinishDen(scene);
     } else if (progress == PROGRESS_RAVEN) {
-        Game__FinishRaven(scene);
+        Game__FinishQuest(scene, QUEST_RAVEN);
+    } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && stage != QUEST_CAIN) {
+        Game__FinishQuest(scene, (QuestId)stage);
     } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
         Game__AdvanceCain(scene, (CainQuest)stage);
     } else if (progress == PROGRESS_STONE && stage > 0 && stage < CAIRN_STONES &&
@@ -1543,17 +1615,23 @@ static void Game__UpdateQuest(SceneGame *scene) {
         GamePanels_SetQuest(scene->panels, QUEST_DEN, QUEST_STAGE_ENTERED);
         Game__Comment(scene, "FIND_DEN");
     }
-    const int raven = GamePanels_GetQuest(scene->panels, QUEST_RAVEN);
-    if (scene->area == LEVEL_ID_GRAVEYARD && raven == QUEST_STAGE_GIVEN) {
-        GamePanels_SetQuest(scene->panels, QUEST_RAVEN, QUEST_STAGE_ENTERED);
-        Game__Comment(scene, "FIND_BURIAL");
+    for (int i = 0; i < QUEST_COUNT; i++) {
+        const int level = Quests_GetInfo((QuestId)i)->level;
+        if (i != QUEST_CAIN && level != 0 && scene->area == level &&
+            GamePanels_GetQuest(scene->panels, (QuestId)i) == QUEST_STAGE_GIVEN) {
+            GamePanels_SetQuest(scene->panels, (QuestId)i, QUEST_STAGE_ENTERED);
+            if (i == QUEST_RAVEN) {
+                Game__Comment(scene, "FIND_BURIAL");
+            }
+        }
     }
-    // She may also be killed by heroes who did not talk to Kashya before, and by allies or poison
-    if (scene->raven != NOBODY && !scene->raven_dead &&
-        !Monsters_IsAlive(scene->areas[LEVEL_ID_GRAVEYARD].monsters, scene->raven)) {
-        scene->raven_dead = true;
-        Game__FinishRaven(scene);
-        Game__TellProgress(scene, PROGRESS_RAVEN, 0);
+    // They may also be killed by heroes who do not have the quest, and by allies or poison
+    Area *area = &scene->areas[scene->area];
+    if (area->boss != NOBODY && !area->boss_dead && !Monsters_IsAlive(area->monsters, area->boss)) {
+        const int quest = Regions_Find(scene->area)->quest - 1;
+        area->boss_dead = true;
+        Game__FinishQuest(scene, (QuestId)quest);
+        Game__TellProgress(scene, PROGRESS_QUEST, quest);
     }
 }
 
@@ -1746,6 +1824,24 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         }
         return true;
     }
+    case THING_USE_BOOK: {
+        const SpokenLine line = {"A1Q5InitQuestTome", "ESOUND_NARRATOR_ACT1_Q5_TOME"};
+        if (GamePanels_GetQuest(scene->panels, QUEST_TOWER) == QUEST_STAGE_UNKNOWN) {
+            GamePanels_SetQuest(scene->panels, QUEST_TOWER, QUEST_STAGE_GIVEN);
+        }
+        scene->trader = NOBODY;
+        Dialog_Open(scene->dialog, Population_GetName(scene->population, index), 1U << DIALOG_CHOICE_LEAVE);
+        Dialog_Say(scene->dialog, &line);
+        return true;
+    }
+    case THING_USE_MALUS:
+        if (GamePanels_GetQuest(scene->panels, QUEST_TOOLS) >= QUEST_STAGE_DONE) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+            return false;
+        }
+        Game__FinishQuest(scene, QUEST_TOOLS);
+        Game__TellProgress(scene, PROGRESS_QUEST, QUEST_TOOLS);
+        return false;
     default:
         return false;
     }
@@ -1898,14 +1994,18 @@ static void Game__OpenPortal(SceneGame *scene) {
         return;
     }
     GameSound_Play(&scene->portal_sound);
+    const int home = Game__GetTownOf(scene, scene->area);
+    if (!Game__LoadArea(scene, home)) {
+        return;
+    }
     Portal         *portal         = &scene->portals[scene->slot];
     const PathPoint hero           = {(int)floor(scene->walker.x), (int)floor(scene->walker.y)};
-    const LevelMap *town           = scene->areas[LEVEL_ID_BLOOD_MOOR].map;
+    const LevelMap *town           = scene->areas[home].map;
     PathPoint       start          = Game__FindFreeSubtile(town, LevelMap_GetStart(town));
     start.x                       += ((scene->slot + 1) / 2) * (scene->slot % 2 == 0 ? PORTAL_SPACE : -PORTAL_SPACE);
     start                          = Game__FindFreeSubtile(town, start); // Not inside of the portal of somebody else
     portal->cells[PORTAL_IN_TOWN]  = Game__FindPortalPlace(town, start);
-    portal->areas[PORTAL_IN_TOWN]  = LEVEL_ID_BLOOD_MOOR;
+    portal->areas[PORTAL_IN_TOWN]  = home;
     portal->areas[PORTAL_OUTSIDE]  = scene->area;
     portal->cells[PORTAL_OUTSIDE]  = Game__FindPortalPlace(scene->map, hero);
     portal->open                   = true;
@@ -2871,7 +2971,8 @@ static void Game__ReviveHero(SceneGame *scene) {
     Character_SetMode(scene->hero, CHARACTER_MODE_NEUTRAL);
     Monsters_DismissAllies(scene->monsters);
     scene->escorted = false; // The hireling comes back
-    Game__UseArea(scene, LEVEL_ID_BLOOD_MOOR);
+    const int town  = Game__GetTownOf(scene, scene->area);
+    Game__UseArea(scene, Game__LoadArea(scene, town) ? town : LEVEL_ID_BLOOD_MOOR);
     Game__SetHeroPosition(scene, Game__FindFreeSubtile(scene->map, LevelMap_GetStart(scene->map)));
     Label_SetText(scene->help_label, "");
 }
@@ -3067,7 +3168,10 @@ static void Game__ReadPortal(SceneGame *scene, int player, Message *content) {
         (portal.open && !Game__LoadPortalImage(scene))) {
         return;
     }
-    portal.areas[PORTAL_IN_TOWN] = LEVEL_ID_BLOOD_MOOR;
+    portal.areas[PORTAL_IN_TOWN] = Game__GetTownOf(scene, area);
+    if (portal.open && !Game__LoadArea(scene, portal.areas[PORTAL_IN_TOWN])) {
+        return;
+    }
     portal.areas[PORTAL_OUTSIDE] = (int)area;
     if (portal.open && !scene->portals[player].open) {
         GameSound_Play(&scene->portal_sound);

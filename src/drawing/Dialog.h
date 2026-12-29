@@ -7,6 +7,7 @@
 typedef enum DialogChoice {
     DIALOG_CHOICE_QUEST_1, // Those of the act, they need a text
     DIALOG_CHOICE_QUEST_6 = DIALOG_CHOICE_QUEST_1 + 5,
+    DIALOG_CHOICE_TRAVEL, // This one needs a text, too
     DIALOG_CHOICE_INTRODUCTION,
     DIALOG_CHOICE_GOSSIP,
     DIALOG_CHOICE_TRADE,

@@ -46,6 +46,10 @@ Working:
   (`src/common/Hirelings.c`; on the map they are allies like those of skills)
 - Guards of Act II with an aura for the hero, Iron Wolves of Act III and barbarians of Act V. Until those acts exist,
   Warriv finds them for heroes who have reached the first level of each kind
+- All six quests of the first act. `src/common/Quests.c` describes them in one table, only the search for Cain has steps
+  of its own. `src/common/Regions.c` tells which monster of a level ends a quest
+- The Tower below the Black Marsh and the Monastery behind the Tamoe Highland down to Andariel, joined at their edges
+- The town of the second act with its people and shops, where Warriv takes heroes after Andariel. Nothing leads out of it yet
 - Waypoints from the town to the Black Marsh with the list of the first act, saved with the hero
 - Potions, javelins, knives and axes that are thrown and used up
 - Loose rocks and hidden stashes with small treasures, and bodies with better ones than chests. Flies buzz around them
@@ -88,7 +92,7 @@ Working:
 - Heroes show their armor, helmet, weapon and shield, and stand and fight as the weapon demands
 - Using items with a right click: putting them on, healing and mana potions, town portal scrolls and books
 
-Not implemented: The Tamoe Highland leads no further, there is no tower, and only three quests exist. Hirelings never
+Not implemented: The quests and the wilderness of the later acts. Andariel only fights with her claws. Hirelings never
 use Inner Sight, show heavy armor and long bows only when they move (the images of those who stand are the same), get
 nothing from sets, resistances and stolen life, and do not wear their things out. The men are silent, and Jab is one
 hard blow of a guard. Their prices, how fast they learn, their auras and the damage of their arrows, spells and hard

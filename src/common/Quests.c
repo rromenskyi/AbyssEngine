@@ -7,7 +7,7 @@ static const QuestInfo quests[QUEST_COUNT] = {
     [QUEST_CAIN]  = {1, 4, PERSON_AKARA,  PERSON_AKARA,  0,  QUEST_DEN,  {NULL}                                        },
     // A book in the wilderness tells about it, and the treasure is the reward
     [QUEST_TOWER] = {1, 5, NO_PERSON,     NO_PERSON,     20, NO_QUEST,   {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
-    [QUEST_TOOLS] = {1, 3, PERSON_CHARSI, PERSON_CHARSI, 28, QUEST_DEN,  {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
+    [QUEST_TOOLS] = {1, 3, PERSON_CHARSI, NO_PERSON,     28, QUEST_DEN,  {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
     [QUEST_ANDARIEL] =
         {1, 6, PERSON_CAIN,   PERSON_WARRIV, 37, QUEST_CAIN, {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
 };

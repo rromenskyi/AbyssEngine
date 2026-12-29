@@ -106,6 +106,7 @@
 #define RESISTANCE_MAX          75
 #define RESISTANCE_LIMIT        95  // With items that raise the other one
 #define ABSORB_MAX              40  // Percent
+#define IMBUE_LEVELS            4   // Above the hero, our own choice
 #define NAME_PRICE              400 // Of the name on an item, and for each level of the hero
 #define NAME_PRICE_GAIN         40
 #define SELF_REPAIR_TIME        400000 // Milliseconds, divided by the value of the property
@@ -341,7 +342,8 @@ struct GamePanels {
     uint32_t         hireling_state;                       // Changes with everything that is worn
     bool             hireling_changed;
     uint32_t         repair_time;
-    bool             naming; // The next item that is clicked gets the name of the hero
+    bool             naming;  // The next item that is clicked gets the name of the hero
+    bool             imbuing; // Or it becomes a rare one, naming is set as well
     double           hireling_healing;
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
@@ -2279,13 +2281,47 @@ void GamePanels_StartNaming(GamePanels *panels) {
         return;
     }
     panels->naming     = true;
+    panels->imbuing    = false;
     panels->identifier = NO_ITEM;
     panels->right      = RIGHT_INVENTORY;
     GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch the item that gets your name"
                                                             : "Click the item that gets your name");
 }
 
+void GamePanels_StartImbuing(GamePanels *panels) {
+    panels->naming     = true;
+    panels->imbuing    = true;
+    panels->identifier = NO_ITEM;
+    panels->right      = RIGHT_INVENTORY;
+    GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch a plain item without sockets"
+                                                            : "Click a plain item without sockets");
+}
+
+static void GamePanels__ImbueItem(GamePanels *panels, int index) {
+    InventoryItem *item = index == NO_ITEM ? NULL : &panels->inventory.items[index];
+    panels->naming      = false;
+    if (item == NULL || (!item->kind->weapon && item->kind->defense <= 0) || !ItemMagic_IsPossible(item->kind) ||
+        item->saved.quality != ITEM_QUALITY_NORMAL || item->saved.socket_count > 0) {
+        GamePanels__ShowMessage(panels, "Charsi can only improve a plain weapon or armor without sockets");
+        return;
+    }
+    // Only its magic is new
+    HeroItem *saved       = &item->saved;
+    saved->grade          = ITEM_GRADE_NORMAL;
+    saved->property_count = 0;
+    ItemMagic_Enchant(&panels->magic, item->kind, panels->hero.level + IMBUE_LEVELS, ITEM_QUALITY_RARE, &panels->random,
+                      saved);
+    saved->unidentified = false;
+    GameSound_Play(&panels->repair_sound);
+    GamePanels__ShowMessage(panels, saved->title);
+    GamePanels_SetQuest(panels, QUEST_TOOLS, QUEST_STAGE_REWARDED);
+}
+
 static void GamePanels__NameItem(GamePanels *panels, int index) {
+    if (panels->imbuing) {
+        GamePanels__ImbueItem(panels, index);
+        return;
+    }
     InventoryItem *item = index == NO_ITEM ? NULL : &panels->inventory.items[index];
     panels->naming      = false;
     if (item == NULL || item->saved.unidentified || item->saved.maker[0] != '\0' ||

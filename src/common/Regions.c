@@ -3,22 +3,28 @@
 
 // The names of the monsters are keys of the table of unique monsters
 static const Region regions[] = {
-    {2,  NULL,                false, {3, 0, 0}  },
-    {3,  "Bishibosh",         true,  {2, 4, 17} },
-    {4,  "Rakanishu",         true,  {3, 0, 0}  },
-    {5,  "Treehead WoodFist", true,  {6, 0, 0}  },
-    {6,  NULL,                false, {5, 7, 0}  },
-    {7,  NULL,                false, {6, 26, 0} },
-    {8,  "Corpsefire",        false, {0, 0, 0}  },
-    {9,  "Coldcrow",          false, {0, 0, 0}  },
-    {17, NULL,                false, {3, 0, 0}  },
-    {18, "Bonebreak",         true,  {0, 0, 0}  },
-    {26, NULL,                false, {7, 27, 0} },
-    {27, NULL,                false, {26, 28, 0}},
-    {28, NULL,                false, {27, 0, 0} }, // The generator knows where
-    {32, NULL,                false, {33, 0, 0} },
-    {33, NULL,                false, {32, 0, 0} },
-    {38, "Griswold",          true,  {0, 0, 0}  },
+    {.level = 2, .passes = {3}},
+    {.level = 3, .unique = "Bishibosh", .has_home = true, .passes = {2, 4, 17}},
+    {.level = 4, .unique = "Rakanishu", .has_home = true, .passes = {3}},
+    {.level = 5, .unique = "Treehead WoodFist", .has_home = true, .passes = {6}},
+    {.level = 6, .passes = {5, 7}},
+    {.level = 7, .passes = {6, 26}},
+    {.level = 8, .unique = "Corpsefire"},
+    {.level = 9, .unique = "Coldcrow"},
+    {.level = 17, .passes = {3}, .inhabitant = 12, .boss = "Bloodraven", .quest = QUEST_RAVEN + 1},
+    {.level = 18, .unique = "Bonebreak", .has_home = true, .inhabitant = 35},
+    {.level = 25, .unique = "The Countess", .has_home = true, .inhabitant = 40, .quest = QUEST_TOWER + 1},
+    {.level = 26, .passes = {7, 27}},
+    {.level = 27, .passes = {26, 28}},
+    {.level      = 28,
+     .unique     = "The Smith",
+     .has_home   = true,
+     .passes     = {27},
+     .inhabitant = 44}, // The generator knows where
+    {.level = 32, .passes = {33}},
+    {.level = 33, .unique = "Boneash", .has_home = true, .passes = {32}, .inhabitant = 43},
+    {.level = 37, .inhabitant = 27, .boss = "Andariel", .quest = QUEST_ANDARIEL + 1},
+    {.level = 38, .unique = "Griswold", .has_home = true},
 };
 
 static const struct {
