@@ -9,15 +9,23 @@
 int Detail_GetScale(void) { return AbyssConfiguration_GetFineTextures() ? 2 : 1; }
 
 SDL_Texture *Detail_CreateTexture(uint32_t *pixels, int width, int height, bool soft_edges) {
-    const int scale = Detail_GetScale();
+    return Detail_CreateLargeTexture(pixels, width, height, soft_edges, 1);
+}
+
+SDL_Texture *Detail_CreateLargeTexture(uint32_t *pixels, int width, int height, bool soft_edges, int size) {
+    const int scale = Detail_GetScale() * size;
     uint32_t *fine  = NULL;
-    if (scale > 1) {
-        fine = malloc((size_t)width * (size_t)height * (size_t)(scale * scale) * sizeof(uint32_t));
-        FAIL_IF_NULL(fine);
-        if (!Enlarge_Double(pixels, width, height, soft_edges, fine)) {
+    for (int done = 1; done < scale; done *= 2) {
+        const int columns = width * done;
+        const int rows    = height * done;
+        uint32_t *larger  = malloc((size_t)columns * (size_t)rows * 4 * sizeof(uint32_t));
+        if (larger == NULL || !Enlarge_Double(fine == NULL ? pixels : fine, columns, rows, soft_edges, larger)) {
             LOG_FATAL("Failed to allocate memory.");
         }
-    } else {
+        free(fine);
+        fine = larger;
+    }
+    if (fine == NULL) {
         // Neighboring images have to fit together, so hard edges stay as they are
         Blur_Apply(pixels, width, height, AbyssConfiguration_GetTextureBlur(), soft_edges);
     }

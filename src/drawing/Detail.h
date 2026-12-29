@@ -13,4 +13,7 @@ int Detail_GetScale(void); // Pixels of the picture for each of the game, 1 or 2
 // It has to be drawn with the size of the image. Changes the pixels. Returns NULL if it cannot be created.
 SDL_Texture *Detail_CreateTexture(uint32_t *pixels, int width, int height, bool soft_edges);
 
+// The same for an image that is drawn larger than it is, 1 or 2 times
+SDL_Texture *Detail_CreateLargeTexture(uint32_t *pixels, int width, int height, bool soft_edges, int size);
+
 #endif // ABYSS_DETAIL_H

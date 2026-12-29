@@ -26,7 +26,7 @@ struct Sprite {
     uint32_t            animation_index;
 };
 
-void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name);
+void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name, int size);
 
 char *get_extension(const char *path) {
     const char *ext = strrchr(path, '.') + 1;
@@ -42,7 +42,9 @@ char *get_extension(const char *path) {
     return result;
 }
 
-Sprite *Sprite_Create(const char *path, const char *palette_name) {
+Sprite *Sprite_Create(const char *path, const char *palette_name) { return Sprite_CreateLarge(path, palette_name, 1); }
+
+Sprite *Sprite_CreateLarge(const char *path, const char *palette_name, int size) {
     Sprite *result = malloc(sizeof(Sprite));
     FAIL_IF_NULL(result);
 
@@ -51,7 +53,7 @@ Sprite *Sprite_Create(const char *path, const char *palette_name) {
     char *file_ext = get_extension(path);
 
     if (strcmp(file_ext, "dc6") == 0) {
-        Sprite__LoadDC6(result, path, palette_name);
+        Sprite__LoadDC6(result, path, palette_name, size);
     } else {
         LOG_FATAL("Could not load Sprite: '%s' is an unsupported file extension.", file_ext);
     }
@@ -60,7 +62,7 @@ Sprite *Sprite_Create(const char *path, const char *palette_name) {
     return result;
 }
 
-void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name) {
+void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name, int size) {
     struct DC6 *dc6 = DC6_Load(path);
     if (dc6 == NULL) {
         sprite->frame_count     = 1;
@@ -109,7 +111,8 @@ void Sprite__LoadDC6(Sprite *sprite, const char *path, const char *palette_name)
         }
 
         // Panels consist of several images that have to fit together
-        spr_frame->texture = Detail_CreateTexture(pixels, (int)spr_frame->width, (int)spr_frame->height, false);
+        spr_frame->texture =
+            Detail_CreateLargeTexture(pixels, (int)spr_frame->width, (int)spr_frame->height, false, size);
         free(pixels);
     }
 

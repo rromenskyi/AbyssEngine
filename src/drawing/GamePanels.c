@@ -739,6 +739,13 @@ static void GamePanels__UpdatePortrait(GamePanels *panels) {
     panels->portrait_kind = kind;
 }
 
+// Grows from the middle of its lower edge
+static SDL_Rect GamePanels__GetMiniArea(void) {
+    const int scale = TouchManager_IsActive() ? MINI_TOUCH_SCALE : 1;
+    return (SDL_Rect){MINI_X - (MINI_WIDTH * (scale - 1) / 2), MINI_Y - (MINI_HEIGHT * (scale - 1)), MINI_WIDTH * scale,
+                      MINI_HEIGHT * scale};
+}
+
 GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     GamePanels *result = calloc(1, sizeof(GamePanels));
     FAIL_IF_NULL(result);
@@ -758,20 +765,22 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->chosen_waypoint  = NO_WAYPOINT;
     result->hero.waypoints  |= 1; // The one of the town
 
-    result->control_sprite     = GamePanels__CreateSprite(PANEL_CONTROL, palette_name);
-    result->globe_sprite       = GamePanels__CreateSprite(PANEL_GLOBES, palette_name);
-    result->overlap_sprite     = GamePanels__CreateSprite(PANEL_GLOBE_OVERLAP, palette_name);
-    result->inventory_sprite   = GamePanels__CreateSprite(PANEL_INVENTORY, palette_name);
-    result->stash_sprite       = GamePanels__CreateSprite(PANEL_STASH, palette_name);
-    result->shop_sprite        = GamePanels__CreateSprite(PANEL_SHOP, palette_name);
-    result->tab_sprite         = GamePanels__CreateSprite(PANEL_SHOP_TABS, palette_name);
-    result->border_sprite      = GamePanels__CreateSprite(PANEL_BORDER, palette_name);
-    result->button_sprite      = GamePanels__CreateSprite(PANEL_BUTTONS, palette_name);
-    result->run_sprite         = GamePanels__CreateSprite(PANEL_RUN_BUTTON, palette_name);
-    result->running            = TouchManager_IsActive(); // There is no key to hold or to press
-    result->menu_sprite        = GamePanels__CreateSprite(PANEL_MENU_BUTTON, palette_name);
-    result->mini_sprite        = GamePanels__CreateSprite(PANEL_MINI, palette_name);
-    result->mini_button_sprite = GamePanels__CreateSprite(PANEL_MINI_BUTTONS, palette_name);
+    result->control_sprite   = GamePanels__CreateSprite(PANEL_CONTROL, palette_name);
+    result->globe_sprite     = GamePanels__CreateSprite(PANEL_GLOBES, palette_name);
+    result->overlap_sprite   = GamePanels__CreateSprite(PANEL_GLOBE_OVERLAP, palette_name);
+    result->inventory_sprite = GamePanels__CreateSprite(PANEL_INVENTORY, palette_name);
+    result->stash_sprite     = GamePanels__CreateSprite(PANEL_STASH, palette_name);
+    result->shop_sprite      = GamePanels__CreateSprite(PANEL_SHOP, palette_name);
+    result->tab_sprite       = GamePanels__CreateSprite(PANEL_SHOP_TABS, palette_name);
+    result->border_sprite    = GamePanels__CreateSprite(PANEL_BORDER, palette_name);
+    result->button_sprite    = GamePanels__CreateSprite(PANEL_BUTTONS, palette_name);
+    result->run_sprite       = GamePanels__CreateSprite(PANEL_RUN_BUTTON, palette_name);
+    result->running          = TouchManager_IsActive(); // There is no key to hold or to press
+    result->menu_sprite      = GamePanels__CreateSprite(PANEL_MENU_BUTTON, palette_name);
+    // Fingers get larger ones
+    const int mini_size        = GamePanels__GetMiniArea().w / MINI_WIDTH;
+    result->mini_sprite        = Sprite_CreateLarge(PANEL_MINI, palette_name, mini_size);
+    result->mini_button_sprite = Sprite_CreateLarge(PANEL_MINI_BUTTONS, palette_name, mini_size);
     result->skill_sprite       = GamePanels__CreateSprite(PANEL_SKILL_ICONS, palette_name);
     result->weapon_tabs        = GamePanels__CreateSprite(PANEL_WEAPON_TABS, palette_name);
     result->point_buttons      = GamePanels__CreateSprite(PANEL_NEW_POINTS, palette_name);
@@ -941,13 +950,6 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     default:
         return button < BUTTON_MINI_FIRST || panels->mini_open;
     }
-}
-
-// Grows from the middle of its lower edge
-static SDL_Rect GamePanels__GetMiniArea(void) {
-    const int scale = TouchManager_IsActive() ? MINI_TOUCH_SCALE : 1;
-    return (SDL_Rect){MINI_X - (MINI_WIDTH * (scale - 1) / 2), MINI_Y - (MINI_HEIGHT * (scale - 1)), MINI_WIDTH * scale,
-                      MINI_HEIGHT * scale};
 }
 
 static SDL_Rect GamePanels__GetButtonArea(const GamePanels *panels, enum PanelButton button) {

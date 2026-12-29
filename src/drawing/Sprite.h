@@ -8,6 +8,7 @@
 typedef struct Sprite Sprite;
 
 Sprite  *Sprite_Create(const char *path, const char *palette_name);
+Sprite  *Sprite_CreateLarge(const char *path, const char *palette_name, int size); // Is drawn that many times larger
 void     Sprite_Destroy(Sprite **sprite);
 void     Sprite_SetBlendMode(const Sprite *sprite, SDL_BlendMode blend_mode);
 void     Sprite_SetColorMod(const Sprite *sprite, uint8_t r, uint8_t g, uint8_t b);
