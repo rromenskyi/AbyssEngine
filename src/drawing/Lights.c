@@ -10,6 +10,12 @@
 #define MAP_HEIGHT 300
 #define SPOT_SIZE  128
 #define SPOT_CORE  0.3 // This part of the radius is fully lit
+#define RAY_HEIGHT 520 // Pixels of the game
+#define RAY_SLOPE  150 // How far to the side it comes from
+#define RAY_TOP    18  // Half of its width there, and on the ground
+#define RAY_BOTTOM 46
+#define RAY_LIGHT  0.34F
+#define RAY_ROWS   5
 
 struct Lights {
     SDL_Texture *map;  // NULL if the renderer cannot do it
@@ -100,4 +106,44 @@ void Lights_End(Lights *lights) {
     }
     SDL_SetRenderTarget(sdl_renderer, lights->old_target);
     Draw_Texture(lights->map, NULL, NULL);
+}
+
+void Lights_DrawRay(int x, int y, float strength) {
+    // Bright in the middle, and fading to both sides and to both ends
+    static const struct {
+        float way; // From the top to the ground
+        float light;
+    } rows[RAY_ROWS] = {
+        {0.0F,  0.0F},
+        {0.4F,  0.5F},
+        {0.82F, 1.0F},
+        {0.95F, 0.6F},
+        {1.03F, 0.0F}
+    };
+    SDL_Vertex corners[RAY_ROWS * 3];
+    int        order[(RAY_ROWS - 1) * 12];
+    int        count = 0;
+    for (int i = 0; i < RAY_ROWS * 3; i++) {
+        const float way   = rows[i / 3].way;
+        const int   side  = (i % 3) - 1;
+        const float width = RAY_TOP + ((RAY_BOTTOM - RAY_TOP) * way);
+        const float alpha = side == 0 ? RAY_LIGHT * strength * rows[i / 3].light : 0;
+        corners[i]        = (SDL_Vertex){
+                   .position = {(float)x + ((float)side * width) + (RAY_SLOPE * (1 - way)),
+                                (float)y - (RAY_HEIGHT * (1 - way))},
+                   .color    = {1.0F, 0.95F, 0.78F, alpha}
+        };
+    }
+    for (int i = 0; i < (RAY_ROWS - 1) * 2; i++) {
+        const int first  = (i / 2 * 3) + (i % 2);
+        const int quad[] = {first, first + 1, first + 3, first + 1, first + 4, first + 3};
+        for (int k = 0; k < 6; k++) {
+            order[count++] = quad[k];
+        }
+    }
+    SDL_BlendMode old;
+    SDL_GetRenderDrawBlendMode(sdl_renderer, &old);
+    SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_ADD);
+    SDL_RenderGeometry(sdl_renderer, NULL, corners, RAY_ROWS * 3, order, count);
+    SDL_SetRenderDrawBlendMode(sdl_renderer, old);
 }

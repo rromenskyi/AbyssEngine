@@ -75,6 +75,11 @@
 #define MAX_LIGHTS       256   // As many as there can be missiles
 #define CAVE_BRIGHTNESS  0.18F // These are our own choice
 #define HERO_LIGHT       420   // Pixels
+#define DAWN_BRIGHTNESS  0.5F  // Of the Den of Evil after it was cleared
+#define DAWN_TIME        4000  // Milliseconds until it is that bright
+#define RAY_DISTANCE     22    // Subtiles between two rays
+#define RAY_COUNT        256
+#define RAY_LIGHT        300
 #define MIN_LIGHT        160
 #define LIGHT_UNIT       40
 #define TORCH_LIGHT      260
@@ -176,6 +181,9 @@ typedef struct SceneGame {
     GameSound    flies_sound;
     Character   *portal_image; // Shared by all, NULL until one is opened
     Portal       portals[SESSION_MAX_PLAYERS];
+    PathPoint    rays[RAY_COUNT]; // Where light falls into the Den of Evil after it was cleared
+    int          ray_count;
+    uint64_t     dawn; // Milliseconds since then
     int          slot; // Of the own portal, the number of the player
     uint64_t     portal_time;
     MapPanel    *map_panel;
@@ -908,10 +916,59 @@ static void Game__AddLight(const SceneGame *scene, double x, double y, int camer
 }
 
 // Caves are dark. How far heroes see depends on what they wear.
+// From 0 to 1 after the last monster of the Den of Evil is dead
+static float Game__GetDawn(const SceneGame *scene) {
+    return scene->area == LEVEL_ID_DEN_OF_EVIL ? (float)SDL_min(scene->dawn, DAWN_TIME) / DAWN_TIME : 0;
+}
+
+// The places are spread over the whole cave
+static void Game__PlaceRays(SceneGame *scene) {
+    const PathGrid grid = LevelMap_GetCollision(scene->map);
+    for (int i = 0; i < grid.width * grid.height && scene->ray_count < RAY_COUNT; i++) {
+        const PathPoint cell = {i % grid.width, i / grid.width};
+        bool            free = cell.x > 1 && cell.y > 1 && cell.x < grid.width - 2 && cell.y < grid.height - 2;
+        for (int k = 0; k < 9 && free; k++) {
+            free = !PathFinder_IsBlocked(&grid, cell.x + (k % 3) - 1, cell.y + (k / 3) - 1);
+        }
+        for (int k = 0; k < scene->ray_count && free; k++) {
+            free = hypot(scene->rays[k].x - cell.x, scene->rays[k].y - cell.y) >= RAY_DISTANCE;
+        }
+        if (free) {
+            scene->rays[scene->ray_count++] = cell;
+        }
+    }
+}
+
+static void Game__UpdateDawn(SceneGame *scene, uint64_t delta) {
+    if (scene->area != LEVEL_ID_DEN_OF_EVIL || Monsters_CountAlive(scene->monsters) > 0) {
+        return;
+    }
+    if (scene->ray_count == 0) {
+        Game__PlaceRays(scene);
+    }
+    scene->dawn += delta;
+}
+
+static void Game__DrawRays(const SceneGame *scene, int camera_x, int camera_y) {
+    const float dawn = Game__GetDawn(scene);
+    for (int i = 0; dawn > 0 && i < scene->ray_count; i++) {
+        double x;
+        double y;
+        LevelMap_SubtileToWorld(scene->rays[i].x + 0.5, scene->rays[i].y + 0.5, &x, &y);
+        // They flicker a little, each one on its own
+        const float wave = 0.85F + (0.15F * sinf(((float)scene->dawn / 900.0F) + ((float)i * 1.7F)));
+        Lights_DrawRay((int)floor(x) - camera_x, (int)floor(y) - camera_y, dawn * wave);
+    }
+}
+
 static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
-    const int light = GamePanels_GetItemStat(scene->panels, ITEM_STAT_LIGHT);
-    MapObject missiles[MAX_LIGHTS];
-    Lights_Begin(scene->lights, CAVE_BRIGHTNESS);
+    const int   light = GamePanels_GetItemStat(scene->panels, ITEM_STAT_LIGHT);
+    MapObject   missiles[MAX_LIGHTS];
+    const float dawn = Game__GetDawn(scene);
+    Lights_Begin(scene->lights, CAVE_BRIGHTNESS + ((DAWN_BRIGHTNESS - CAVE_BRIGHTNESS) * dawn));
+    for (int i = 0; dawn > 0 && i < scene->ray_count; i++) {
+        Game__AddLight(scene, scene->rays[i].x, scene->rays[i].y, camera_x, camera_y, RAY_LIGHT, 0.6F * dawn);
+    }
     Game__AddLight(scene, scene->walker.x, scene->walker.y, camera_x, camera_y,
                    SDL_max(HERO_LIGHT + (light * LIGHT_UNIT), MIN_LIGHT), 1);
     if (scene->companions != NULL) {
@@ -991,6 +1048,7 @@ void Game_Render(void *scene_ref) {
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
         if (LevelMap_IsCave(scene->map)) {
             Game__DrawDarkness(scene, x, y);
+            Game__DrawRays(scene, x, y);
         }
         if (others > 0) {
             Companions_DrawNames(scene->companions, scene->area, x, y);
@@ -3837,6 +3895,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     }
     Population_Update(scene->population, step);
     Game__UpdateFlies(scene);
+    Game__UpdateDawn(scene, step);
     Loot_Update(scene->loot, step);
 
     // Nobody is attacked in the town
