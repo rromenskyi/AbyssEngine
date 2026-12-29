@@ -1972,23 +1972,17 @@ static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
 }
 
 // Returns why an item is of no use now, or NULL
-// TODO: Stamina, poison and cold do not exist yet
 static const char *GamePanels__GetObstacle(const ItemKind *kind) {
-    static const struct {
-        const char *type;
-        const char *text;
-    } obstacles[] = {
-        {"spot", "You are not tired"         },
-        {"apot", "You are not poisoned"      },
-        {"wpot", "You are not frozen"        },
-        {"key",  "There is nothing to unlock"}
-    };
-    for (size_t i = 0; i < sizeof(obstacles) / sizeof(obstacles[0]); i++) {
-        if (strcmp(kind->type, obstacles[i].type) == 0) {
-            return obstacles[i].text;
-        }
+    if (strcmp(kind->type, "key") == 0) {
+        return "There is nothing to unlock";
     }
     return kind->socketable ? "Put it into an item with an empty socket" : NULL;
+}
+
+// Potions for stamina, against poison and cold can be drunk like all others
+// TODO: What they are for does not exist yet
+static bool GamePanels__IsOtherPotion(const ItemKind *kind) {
+    return strcmp(kind->type, "spot") == 0 || strcmp(kind->type, "apot") == 0 || strcmp(kind->type, "wpot") == 0;
 }
 
 static bool GamePanels__IsIdentifier(const ItemKind *kind) {
@@ -2087,19 +2081,18 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
     }
     const Potion *potion = GamePanels__FindPotion(kind);
     if (potion != NULL) {
-        const int  max_life = GamePanels_GetMaxLife(panels);
-        const int  max_mana = GamePanels__GetMaxMana(panels);
-        const bool healthy  = panels->life >= max_life || potion->mana > 0;
-        const bool fresh    = panels->mana >= max_mana || potion->life > 0;
-        if (healthy && fresh) {
-            GamePanels__ShowMessage(panels, potion->mana > 0 ? "Your mana is full" : "You are not hurt");
-            return;
-        }
+        const int max_life    = GamePanels_GetMaxLife(panels);
+        const int max_mana    = GamePanels__GetMaxMana(panels);
         panels->healing      += potion->life;
         panels->mana_healing += potion->mana;
         panels->life          = SDL_min(panels->life + (max_life * potion->percent / 100.0), max_life);
         panels->mana          = SDL_min(panels->mana + (max_mana * potion->percent / 100.0), max_mana);
         panels->changed       = true;
+        Inventory_Remove(&panels->inventory, index);
+        return;
+    }
+    if (GamePanels__IsOtherPotion(kind)) {
+        panels->changed = true;
         Inventory_Remove(&panels->inventory, index);
         return;
     }

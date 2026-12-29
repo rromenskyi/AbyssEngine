@@ -98,8 +98,8 @@ special abilities, and how much stronger he is than others is our own approximat
 cave is cleared, all of its monsters come back. The rules that arrange the wilderness and the cave are our own, only
 the pieces come from the game files. The level at which they offer better items is our own
 choice, and so are the prices and the luck of gambling. Animated tiles stand still. Items can be moved around,
-equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold, and keys only say that there is
-no need for them, because what they are for does not exist yet. A town portal is gone when the game is left. Affixes
+equipped, dropped, picked up, bought and sold. Potions for stamina, poison and cold can be drunk but do nothing, and keys only say that
+there is no need for them, because what they are for does not exist yet. A town portal is gone when the game is left. Affixes
 with an effect that does not exist yet are never used, and unique items tell how many of their properties do not work,
 like shorter poison, magic arrows and everything about stamina; the ones that work are in
 `src/common/ItemProperties.c`. How often items are magic, rare, unique, part of a set or have sockets is our own
