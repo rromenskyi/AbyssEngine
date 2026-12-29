@@ -48,21 +48,18 @@ Dialog *Dialog_Create(void) {
         const char *key;
         const char *fallback;
     } names[DIALOG_CHOICE_COUNT] = {
-        [DIALOG_CHOICE_QUEST]        = {"qstsa1q1",        "Den of Evil"            },
-        [DIALOG_CHOICE_RAVEN]        = {"qstsa1q2",        "Sisters' Burial Grounds"},
-        [DIALOG_CHOICE_HIRE]         = {"NPCMenuHire",     "hire"                   },
-        [DIALOG_CHOICE_REVIVE]       = {"hireresurrect",   "resurrect"              },
-        [DIALOG_CHOICE_OFFER_1]      = {"NPCMenuHire",     "hire"                   },
-        [DIALOG_CHOICE_OFFER_2]      = {"NPCMenuHire",     "hire"                   },
-        [DIALOG_CHOICE_OFFER_3]      = {"NPCMenuHire",     "hire"                   },
-        [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"           },
-        [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"                 },
-        [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"                  },
-        [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"                 },
-        [DIALOG_CHOICE_CAIN]         = {"qstsa1q4",        "The Search for Cain"    },
-        [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"         },
-        [DIALOG_CHOICE_NAME]         = {"",                "your name on an item"   },
-        [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"                  },
+        [DIALOG_CHOICE_HIRE]         = {"NPCMenuHire",     "hire"                },
+        [DIALOG_CHOICE_REVIVE]       = {"hireresurrect",   "resurrect"           },
+        [DIALOG_CHOICE_OFFER_1]      = {"NPCMenuHire",     "hire"                },
+        [DIALOG_CHOICE_OFFER_2]      = {"NPCMenuHire",     "hire"                },
+        [DIALOG_CHOICE_OFFER_3]      = {"NPCMenuHire",     "hire"                },
+        [DIALOG_CHOICE_INTRODUCTION] = {"Intro",           "introduction"        },
+        [DIALOG_CHOICE_GOSSIP]       = {"NPCGossipMenu",   "gossip"              },
+        [DIALOG_CHOICE_TRADE]        = {"NPCMenuTrade",    "trade"               },
+        [DIALOG_CHOICE_GAMBLE]       = {"NPCMenuGamble",   "gamble"              },
+        [DIALOG_CHOICE_IDENTIFY]     = {"NPCMenuIdentify", "identify items"      },
+        [DIALOG_CHOICE_NAME]         = {"",                "your name on an item"},
+        [DIALOG_CHOICE_LEAVE]        = {"NPCMenuLeave",    "leave"               },
     };
     Dialog *result = calloc(1, sizeof(Dialog));
     FAIL_IF_NULL(result);
@@ -73,7 +70,9 @@ Dialog *Dialog_Create(void) {
     for (int i = 0; i < DIALOG_CHOICE_COUNT; i++) {
         result->choice_labels[i] = Label_Create(TouchManager_IsActive() ? FONTS_FONT24 : FONTS_FONT16, PALETTE_UNITS);
         Label_SetAlignment(result->choice_labels[i], LABEL_ALIGN_CENTER, LABEL_ALIGN_CENTER);
-        Label_SetText(result->choice_labels[i], GameText_Get(names[i].key, names[i].fallback));
+        if (names[i].key != NULL) {
+            Label_SetText(result->choice_labels[i], GameText_Get(names[i].key, names[i].fallback));
+        }
     }
     for (int i = 0; i <= VISIBLE_LINES; i++) {
         result->line_labels[i] = Label_Create(FONTS_FONT16, PALETTE_UNITS);

@@ -39,17 +39,16 @@ SpokenLine  Conversation_GetGreeting(Person person); // Has no text
 SpokenLine  Conversation_GetIntroduction(Person person, HeroClass hero_class);
 SpokenLine  Conversation_GetGossip(Person person, HeroClass hero_class, unsigned turn); // Starts over at the end
 
-// What somebody says about the Den of Evil. Returns false if there is nothing to say.
-bool     Conversation_GetDenLine(Person person, DenQuest quest, SpokenLine *line);
-DenQuest Conversation_AdvanceDen(Person person, DenQuest quest); // The state of the quest after that was said
+int Conversation_GetAct(Person person); // Where somebody lives
 
-// The same for the search for Cain, which begins after the Den of Evil
-bool      Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, SpokenLine *line);
-CainQuest Conversation_AdvanceCain(Person person, CainQuest quest);
+// What somebody says about a quest of the own act, with the names that the game files have for its stage. Returns false
+// if there is no such text.
+bool Conversation_MakeQuestLine(Person person, int quest, const char *text, const char *sound, SpokenLine *line);
 
-// The same for Blood Raven. Kashya asks for help after the Den of Evil
-bool       Conversation_GetRavenLine(Person person, DenQuest den, RavenQuest quest, SpokenLine *line);
-RavenQuest Conversation_AdvanceRaven(Person person, RavenQuest quest);
+// What somebody says about the search for Cain, which begins after the Den of Evil. Returns false if there is nothing
+// to say.
+bool      Conversation_GetCainLine(Person person, bool offered, CainQuest quest, SpokenLine *line);
+CainQuest Conversation_AdvanceCain(Person person, CainQuest quest); // The state of the quest after that was said
 
 #define CAIRN_STONES 5
 

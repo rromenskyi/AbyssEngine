@@ -1,6 +1,7 @@
 #include "QuestPanel.h"
 #include "../common/GameText.h"
 #include "../common/Logging.h"
+#include "../common/Quests.h"
 #include "../common/ResourcePaths.h"
 #include "../common/TextLines.h"
 #include "Label.h"
@@ -26,8 +27,6 @@
 #define TEXT_ROWS     6
 #define TEXT_COLUMNS  36
 #define ROW_HEIGHT    18
-#define RAVEN_INDEX   1 // Their places in the list
-#define CAIN_INDEX    3
 #define FRAME_ACTIVE  0
 #define FRAME_DONE    24
 #define FRAME_LOCKED  26
@@ -113,42 +112,39 @@ void QuestPanel_DescribeMonsters(int monsters_left, char *text, size_t size) {
     }
 }
 
-static void QuestPanel__DescribeDen(const HeroSave *hero, int monsters_left, char *text, size_t size) {
-    char left[64] = "";
-    switch (hero->den_quest) {
-    case DEN_QUEST_GIVEN:
-        snprintf(text, size, "%s", GameText_Get("qstsa1q11", "Look for the Den in the wilderness."));
-        break;
-    case DEN_QUEST_ENTERED:
-        if (monsters_left != UNKNOWN_MONSTER_COUNT) {
-            QuestPanel_DescribeMonsters(monsters_left, left, sizeof(left));
-        }
-        snprintf(text, size, "%s\n%s", GameText_Get("qstsa1q12", "Kill all the monsters in the Den."), left);
-        break;
-    case DEN_QUEST_CLEARED:
-        snprintf(text, size, "%s", GameText_Get("qstsa1q15", "Return to Akara for a reward."));
-        break;
-    case DEN_QUEST_REWARDED:
-        snprintf(text, size, "%s\n \nSkill points: %d. Press S to spend them.",
-                 GameText_Get("qstsComplete", "Quest completed."), hero->skill_points);
-        break;
-    default:
-        snprintf(text, size, "Talk to Akara in the Rogue Encampment.");
-        break;
+// Who gives the next quest, and which one comes before it
+static void QuestPanel__DescribeStart(const HeroSave *hero, const QuestInfo *info, QuestId quest, char *text,
+                                      size_t size) {
+    if (!Quests_IsOffered(quest, hero->quests)) {
+        char             key[16];
+        const QuestInfo *required = Quests_GetInfo((QuestId)info->required);
+        snprintf(key, sizeof(key), "qstsa%dq%d", required->act, required->number);
+        snprintf(text, size, "First: %s", GameText_Get(key, "another quest"));
+    } else if (info->giver != NO_PERSON) {
+        snprintf(text, size, "Talk to %s.", Conversation_GetName(info->giver));
+    } else {
+        snprintf(text, size, "%s", GameText_Get("noactivequest", "Nobody knows about it yet."));
     }
 }
 
-static void QuestPanel__DescribeRaven(const HeroSave *hero, char *text, size_t size) {
-    static const char *const keys[RAVEN_QUEST_COUNT] = {[RAVEN_QUEST_GIVEN]    = "qstsa1q21",
-                                                        [RAVEN_QUEST_ENTERED]  = "qstsa1q22",
-                                                        [RAVEN_QUEST_KILLED]   = "qstsa1q23",
-                                                        [RAVEN_QUEST_REWARDED] = "qstsComplete"};
-    if (keys[hero->raven_quest] != NULL) {
-        snprintf(text, size, "%s", GameText_Get(keys[hero->raven_quest], "Kill Blood Raven."));
-    } else if (hero->den_quest == DEN_QUEST_REWARDED) {
-        snprintf(text, size, "Talk to Kashya in the Rogue Encampment.");
+static void QuestPanel__Describe(const HeroSave *hero, QuestId quest, int monsters_left, char *text, size_t size) {
+    const QuestInfo *info  = Quests_GetInfo(quest);
+    const int        stage = hero->quests[quest];
+    char             left[64];
+    if (stage == QUEST_STAGE_UNKNOWN) {
+        QuestPanel__DescribeStart(hero, info, quest, text, size);
+    } else if (stage == QUEST_STAGE_REWARDED || info->texts[stage] == NULL) {
+        snprintf(text, size, "%s", GameText_Get("qstsComplete", "Quest completed."));
     } else {
-        snprintf(text, size, "Help Akara with the Den of Evil first.");
+        snprintf(text, size, "%s", GameText_Get(info->texts[stage], ""));
+    }
+    const size_t length = strlen(text);
+    if (quest == QUEST_DEN && stage == QUEST_STAGE_ENTERED && monsters_left != UNKNOWN_MONSTER_COUNT) {
+        QuestPanel_DescribeMonsters(monsters_left, left, sizeof(left));
+        snprintf(text + length, size - length, "\n%s", left);
+    }
+    if (quest == QUEST_DEN && stage == QUEST_STAGE_REWARDED) {
+        snprintf(text + length, size - length, "\n \nSkill points: %d. Press S to spend them.", hero->skill_points);
     }
 }
 
@@ -161,18 +157,19 @@ static void QuestPanel__DescribeCain(const HeroSave *hero, const int order[CAIRN
     static const char *const keys[CAIN_QUEST_COUNT] = {
         [CAIN_QUEST_GIVEN] = "qstsa1q41",  [CAIN_QUEST_SCROLL] = "qstsa1q42",   [CAIN_QUEST_KEY] = "qstsa1q43",
         [CAIN_QUEST_OPENED] = "qstsa1q44", [CAIN_QUEST_RESCUED] = "qstsa1q46b", [CAIN_QUEST_REWARDED] = "qstsComplete"};
-    if (keys[hero->cain_quest] == NULL) {
-        snprintf(text, size, "Help Akara with the Den of Evil first.");
+    const int stage = hero->quests[QUEST_CAIN];
+    if (keys[stage] == NULL) {
+        QuestPanel__DescribeStart(hero, Quests_GetInfo(QUEST_CAIN), QUEST_CAIN, text, size);
         return;
     }
     size_t length = 0;
-    if (hero->cain_quest == CAIN_QUEST_KEY) {
+    if (stage == CAIN_QUEST_KEY) {
         for (int i = 0; i < CAIRN_STONES; i++) {
             length += (size_t)snprintf(text + length, size - length, "%s%s", QuestPanel_GetStoneName(order[i]),
                                        i + 1 < CAIRN_STONES ? ", " : "\n");
         }
     }
-    snprintf(text + length, size - length, "%s", GameText_Get(keys[hero->cain_quest], "Find Deckard Cain."));
+    snprintf(text + length, size - length, "%s", GameText_Get(keys[stage], "Find Deckard Cain."));
 }
 
 void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left, const int cairn_order[CAIRN_STONES]) {
@@ -184,16 +181,10 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
     }
     for (int i = 0; i < QUEST_COUNT; i++) {
         const SDL_Rect socket = QuestPanel__GetSocket(panel, i);
-        int            frame  = FRAME_LOCKED;
-        if (i == 0 && hero->den_quest != DEN_QUEST_UNKNOWN) {
-            frame = hero->den_quest == DEN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
-        }
-        if (i == RAVEN_INDEX && hero->raven_quest != RAVEN_QUEST_UNKNOWN) {
-            frame = hero->raven_quest == RAVEN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
-        }
-        if (i == CAIN_INDEX && hero->cain_quest != CAIN_QUEST_UNKNOWN) {
-            frame = hero->cain_quest == CAIN_QUEST_REWARDED ? FRAME_DONE : FRAME_ACTIVE;
-        }
+        const int      quest  = Quests_Find(1, i + 1);
+        const int      stage  = quest == NO_QUEST ? 0 : hero->quests[quest];
+        const int      last   = quest == QUEST_CAIN ? (int)CAIN_QUEST_REWARDED : (int)QUEST_STAGE_REWARDED;
+        const int      frame  = stage == 0 ? FRAME_LOCKED : (stage == last ? FRAME_DONE : FRAME_ACTIVE);
         Sprite_DrawMulti(panel->socket, panel->selected == i ? 1 : 0, socket.x, socket.y, 1, 1);
         Sprite_DrawMulti(panel->images[i], (uint8_t)frame, socket.x + IMAGE_OFFSET, socket.y + IMAGE_OFFSET, 1, 1);
     }
@@ -204,14 +195,11 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
     snprintf(key, sizeof(key), "qstsa1q%d", panel->selected + 1);
     Label_SetText(panel->title, GameText_Get(key, "Quest"));
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
-    if (panel->selected == 0) {
-        QuestPanel__DescribeDen(hero, monsters_left, text, sizeof(text));
-    }
-    if (panel->selected == RAVEN_INDEX) {
-        QuestPanel__DescribeRaven(hero, text, sizeof(text));
-    }
-    if (panel->selected == CAIN_INDEX) {
+    const int quest = Quests_Find(1, panel->selected + 1);
+    if (quest == QUEST_CAIN) {
         QuestPanel__DescribeCain(hero, cairn_order, text, sizeof(text));
+    } else if (quest != NO_QUEST) {
+        QuestPanel__Describe(hero, (QuestId)quest, monsters_left, text, sizeof(text));
     }
     TextLines_Split(&lines, text, TEXT_COLUMNS);
     for (int i = 0; i < lines.count && i < TEXT_ROWS; i++) {

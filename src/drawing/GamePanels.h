@@ -69,9 +69,10 @@ int      GamePanels_GetMaxLife(const GamePanels *panels);
 void     GamePanels_Revive(GamePanels *panels);
 void     GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
 
-DenQuest GamePanels_GetDenQuest(const GamePanels *panels);
-void     GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest); // Saves it. The reward is given at the end
-void     GamePanels_SetMonstersLeft(GamePanels *panels, int count);  // In the Den of Evil, for the list of quests
+int        GamePanels_GetQuest(const GamePanels *panels, QuestId quest); // The stage
+const int *GamePanels_GetQuests(const GamePanels *panels);               // Of all quests
+void       GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage);
+void       GamePanels_SetMonstersLeft(GamePanels *panels, int count); // In the Den of Evil, for the list of quests
 
 const ItemTable *GamePanels_GetItemTable(const GamePanels *panels);
 bool GamePanels_PickUp(GamePanels *panels, const ItemKind *kind, const HeroItem *found); // Returns false without room
@@ -127,11 +128,7 @@ const ItemKind *GamePanels_GetThrow(const GamePanels *panels, Hit *hit);
 
 const ItemKind *GamePanels_GetWeapon(const GamePanels *panels); // In the hand of the hero, or NULL
 
-CainQuest  GamePanels_GetCainQuest(const GamePanels *panels);
-void       GamePanels_SetCainQuest(GamePanels *panels, CainQuest quest);
-void       GamePanels_SetCairnOrder(GamePanels *panels, const int order[CAIRN_STONES]); // For the list of quests
-RavenQuest GamePanels_GetRavenQuest(const GamePanels *panels);
-void       GamePanels_SetRavenQuest(GamePanels *panels, RavenQuest quest);
+void GamePanels_SetCairnOrder(GamePanels *panels, const int order[CAIRN_STONES]); // For the list of quests
 
 // Somebody hired by the hero. Changes are saved. Returns false if the hero has not enough gold.
 const HeroHireling *GamePanels_GetHireling(const GamePanels *panels);

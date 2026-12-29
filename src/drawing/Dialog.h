@@ -5,9 +5,8 @@
 #include <stdint.h>
 
 typedef enum DialogChoice {
-    DIALOG_CHOICE_QUEST,
-    DIALOG_CHOICE_RAVEN,
-    DIALOG_CHOICE_CAIN,
+    DIALOG_CHOICE_QUEST_1, // Those of the act, they need a text
+    DIALOG_CHOICE_QUEST_6 = DIALOG_CHOICE_QUEST_1 + 5,
     DIALOG_CHOICE_INTRODUCTION,
     DIALOG_CHOICE_GOSSIP,
     DIALOG_CHOICE_TRADE,

@@ -162,6 +162,10 @@ add_executable(hero_pace_test ./HeroPaceTest.c ../src/common/HeroPace.c)
 
 add_test(NAME hero_pace_test COMMAND $<TARGET_FILE:hero_pace_test>)
 
+add_executable(quests_test ./QuestsTest.c ../src/common/Quests.c ../src/common/Conversation.c)
+
+add_test(NAME quests_test COMMAND $<TARGET_FILE:quests_test>)
+
 add_executable(regions_test ./RegionsTest.c ../src/common/Regions.c)
 
 add_test(NAME regions_test COMMAND $<TARGET_FILE:regions_test>)

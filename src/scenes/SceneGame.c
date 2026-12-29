@@ -11,6 +11,7 @@
 #include "../common/Hirelings.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
+#include "../common/Quests.h"
 #include "../common/Regions.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Shop.h"
@@ -403,8 +404,8 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 
 // Puts what the search for Cain changed into an area that is loaded already
 static void Game__PlaceQuestThings(SceneGame *scene, int id) {
-    const Area     *area  = &scene->areas[id];
-    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    const Area *area  = &scene->areas[id];
+    const int   quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
     if (id == LEVEL_ID_BLOOD_MOOR && quest >= CAIN_QUEST_RESCUED) {
         Population_AddCain(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
                            PALETTE_ACT_1);
@@ -1160,24 +1161,42 @@ static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
     return result;
 }
 
+enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE };
+
+// What somebody says about a quest, or false if there is nothing to say
+static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person, SpokenLine *line) {
+    const int *stages = GamePanels_GetQuests(scene->panels);
+    if (quest == NO_QUEST || person == NO_PERSON) {
+        return false;
+    }
+    return quest == QUEST_CAIN ? Conversation_GetCainLine(person, Quests_IsOffered(QUEST_CAIN, stages),
+                                                          (CainQuest)stages[QUEST_CAIN], line)
+                               : Quests_GetLine((QuestId)quest, person, stages, line);
+}
+
+// Returns the choices for all quests that somebody has something to say about
+static unsigned Game__OfferQuests(const SceneGame *scene, Person person) {
+    unsigned  result = 0;
+    const int act    = LevelMap_GetAct(scene->map);
+    for (int i = 0; i < QUESTS_PER_ACT; i++) {
+        SpokenLine line;
+        if (Game__GetQuestLine(scene, Quests_Find(act, i + 1), person, &line)) {
+            char key[16];
+            snprintf(key, sizeof(key), "qstsa%dq%d", act, i + 1);
+            Dialog_SetChoiceText(scene->dialog, (DialogChoice)(DIALOG_CHOICE_QUEST_1 + i), GameText_Get(key, "quest"));
+            result |= 1U << (DIALOG_CHOICE_QUEST_1 + i);
+        }
+    }
+    return result;
+}
+
 static void Game__OpenDialog(SceneGame *scene, int index) {
     const Person person = Game__GetPerson(scene, index);
-    unsigned choices = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
-    SpokenLine line;
-    if (Conversation_GetDenLine(person, GamePanels_GetDenQuest(scene->panels), &line)) {
-        choices |= 1U << DIALOG_CHOICE_QUEST;
-    }
-    if (Conversation_GetCainLine(person, GamePanels_GetDenQuest(scene->panels), GamePanels_GetCainQuest(scene->panels),
-                                 &line)) {
-        choices |= 1U << DIALOG_CHOICE_CAIN;
-    }
-    if (Conversation_GetRavenLine(person, GamePanels_GetDenQuest(scene->panels),
-                                  GamePanels_GetRavenQuest(scene->panels), &line)) {
-        choices |= 1U << DIALOG_CHOICE_RAVEN;
-    }
+    unsigned choices  = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
+    choices          |= Game__OfferQuests(scene, person);
     if (person == PERSON_KASHYA || person == PERSON_WARRIV) {
         const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
-        const bool          known    = GamePanels_GetRavenQuest(scene->panels) == RAVEN_QUEST_REWARDED ||
+        const bool          known    = GamePanels_GetQuest(scene->panels, QUEST_RAVEN) == QUEST_STAGE_REWARDED ||
                            GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
         const bool travels  = Game__CountTravellers(scene, NULL) > 0;
         choices            |= (person == PERSON_WARRIV ? travels : known) ? 1U << DIALOG_CHOICE_HIRE : 0;
@@ -1314,7 +1333,6 @@ static void Game__UpdateHireling(SceneGame *scene) {
 }
 
 // Which quest it was, for the other players
-enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE };
 
 // The whole company did it, wherever they are
 static void Game__TellProgress(const SceneGame *scene, enum Progress progress, int stage) {
@@ -1328,6 +1346,36 @@ static void Game__TellProgress(const SceneGame *scene, enum Progress progress, i
     Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_PROGRESS, 0, &content);
 }
 
+// Kashya sends somebody along, unless another one would lose the place
+static void Game__GiveHireling(SceneGame *scene) {
+    const HeroHireling *current = GamePanels_GetHireling(scene->panels);
+    if (current->name == 0 || current->dead) {
+        const HeroHireling gift = Hirelings_Roll(GamePanels_GetHirelingTable(scene->panels),
+                                                 GamePanels_GetHeroLevel(scene->panels), &scene->random);
+        Game__Hire(scene, &gift, 0);
+    }
+}
+
+// The stage of the quest after somebody spoke about it, with everything that comes with it
+static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
+    const int old = GamePanels_GetQuest(scene->panels, (QuestId)quest);
+    if (quest == QUEST_CAIN) {
+        GamePanels_SetQuest(scene->panels, QUEST_CAIN, Conversation_AdvanceCain(person, (CainQuest)old));
+        if (old == CAIN_QUEST_SCROLL && person == PERSON_AKARA) {
+            Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_KEY); // She only needs to read it once
+        }
+        if (old == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
+            Game__GiveRing(scene);
+        }
+        return;
+    }
+    const int stage = Quests_Advance((QuestId)quest, person, GamePanels_GetQuests(scene->panels));
+    GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
+    if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED) {
+        Game__GiveHireling(scene);
+    }
+}
+
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (scene->dead || GamePanels_IsOpen(scene->panels)) {
         Dialog_Close(scene->dialog);
@@ -1336,27 +1384,19 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     if (choice == NO_DIALOG_CHOICE || scene->trader == NOBODY) {
         return;
     }
-    const int        index  = scene->trader;
-    const Person     person = Game__GetPerson(scene, index);
-    const DenQuest   quest  = GamePanels_GetDenQuest(scene->panels);
-    const CainQuest  cain   = GamePanels_GetCainQuest(scene->panels);
-    const RavenQuest raven  = GamePanels_GetRavenQuest(scene->panels);
-    SpokenLine       line;
+    const int    index  = scene->trader;
+    const Person person = Game__GetPerson(scene, index);
+    SpokenLine   line;
+    if (choice >= DIALOG_CHOICE_QUEST_1 && choice <= DIALOG_CHOICE_QUEST_6) {
+        const int quest = Quests_Find(LevelMap_GetAct(scene->map), choice - DIALOG_CHOICE_QUEST_1 + 1);
+        if (Game__GetQuestLine(scene, quest, person, &line)) {
+            Game__AdvanceQuest(scene, quest, person);
+            Game__OpenDialog(scene, index); // There may be something else to talk about now
+            Dialog_Say(scene->dialog, &line);
+        }
+        return;
+    }
     switch (choice) {
-    case DIALOG_CHOICE_RAVEN:
-        if (!Conversation_GetRavenLine(person, quest, raven, &line)) {
-            return;
-        }
-        GamePanels_SetRavenQuest(scene->panels, Conversation_AdvanceRaven(person, raven));
-        if (raven == RAVEN_QUEST_KILLED && person == PERSON_KASHYA) {
-            const HeroHireling *current = GamePanels_GetHireling(scene->panels);
-            if (current->name == 0 || current->dead) { // Otherwise somebody would lose the place
-                const HeroHireling gift = Hirelings_Roll(GamePanels_GetHirelingTable(scene->panels),
-                                                         GamePanels_GetHeroLevel(scene->panels), &scene->random);
-                Game__Hire(scene, &gift, 0);
-            }
-        }
-        break;
     case DIALOG_CHOICE_HIRE:
         Game__OpenOffers(scene, person);
         return;
@@ -1374,24 +1414,6 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
         Game__Hire(scene, &hireling, Hirelings_GetPrice(GamePanels_GetHirelingTable(scene->panels), &hireling));
         return;
     }
-    case DIALOG_CHOICE_QUEST:
-        if (!Conversation_GetDenLine(person, quest, &line)) {
-            return;
-        }
-        GamePanels_SetDenQuest(scene->panels, Conversation_AdvanceDen(person, quest));
-        break;
-    case DIALOG_CHOICE_CAIN:
-        if (!Conversation_GetCainLine(person, quest, cain, &line)) {
-            return;
-        }
-        GamePanels_SetCainQuest(scene->panels, Conversation_AdvanceCain(person, cain));
-        if (cain == CAIN_QUEST_SCROLL && person == PERSON_AKARA) {
-            Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_KEY); // She only needs to read it once
-        }
-        if (cain == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
-            Game__GiveRing(scene);
-        }
-        break;
     case DIALOG_CHOICE_NAME:
         Dialog_Close(scene->dialog);
         GamePanels_StartNaming(scene->panels);
@@ -1438,16 +1460,16 @@ static void Game__Comment(const SceneGame *scene, const char *event) {
 }
 
 static void Game__FinishDen(SceneGame *scene) {
-    if (GamePanels_GetDenQuest(scene->panels) < DEN_QUEST_CLEARED) {
-        GamePanels_SetDenQuest(scene->panels, DEN_QUEST_CLEARED);
+    if (GamePanels_GetQuest(scene->panels, QUEST_DEN) < QUEST_STAGE_DONE) {
+        GamePanels_SetQuest(scene->panels, QUEST_DEN, QUEST_STAGE_DONE);
         GamePanels_ShowMessage(scene->panels, "The Den of Evil is cleared. Return to Akara for a reward");
         Game__Comment(scene, "COMPLETE_DEN");
     }
 }
 
 static void Game__FinishRaven(SceneGame *scene) {
-    if (GamePanels_GetRavenQuest(scene->panels) < RAVEN_QUEST_KILLED) {
-        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_KILLED);
+    if (GamePanels_GetQuest(scene->panels, QUEST_RAVEN) < QUEST_STAGE_DONE) {
+        GamePanels_SetQuest(scene->panels, QUEST_RAVEN, QUEST_STAGE_DONE);
         GamePanels_ShowMessage(scene->panels, "Blood Raven is dead. Return to Kashya for a reward");
         Game__Comment(scene, "COMPLETE_BURIAL");
     }
@@ -1466,11 +1488,11 @@ static void Game__ActivateThing(const SceneGame *scene, int area, ThingUse use, 
 
 // Goes on with the search for Cain. The stages in between do not matter for those who come later.
 static void Game__AdvanceCain(SceneGame *scene, CainQuest stage) {
-    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    const CainQuest quest = (CainQuest)GamePanels_GetQuest(scene->panels, QUEST_CAIN);
     if (quest >= stage) {
         return;
     }
-    GamePanels_SetCainQuest(scene->panels, stage);
+    GamePanels_SetQuest(scene->panels, QUEST_CAIN, stage);
     if (stage == CAIN_QUEST_SCROLL) {
         GamePanels_ShowMessage(scene->panels, "The Scroll of Inifuss was found. Akara may be able to read it");
         Game__ActivateThing(scene, LEVEL_ID_DARK_WOOD, THING_USE_TREE, -1);
@@ -1504,7 +1526,7 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
     } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
         Game__AdvanceCain(scene, (CainQuest)stage);
     } else if (progress == PROGRESS_STONE && stage > 0 && stage < CAIRN_STONES &&
-               GamePanels_GetCainQuest(scene->panels) == CAIN_QUEST_KEY) {
+               GamePanels_GetQuest(scene->panels, QUEST_CAIN) == CAIN_QUEST_KEY) {
         int order[CAIRN_STONES];
         Conversation_GetCairnOrder(Game__GetSeed(), order);
         for (; scene->stones < stage; scene->stones++) {
@@ -1517,13 +1539,13 @@ static void Game__UpdateQuest(SceneGame *scene) {
     if (scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters != NULL) {
         GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters));
     }
-    if (scene->area == LEVEL_ID_DEN_OF_EVIL && GamePanels_GetDenQuest(scene->panels) == DEN_QUEST_GIVEN) {
-        GamePanels_SetDenQuest(scene->panels, DEN_QUEST_ENTERED);
+    if (scene->area == LEVEL_ID_DEN_OF_EVIL && GamePanels_GetQuest(scene->panels, QUEST_DEN) == QUEST_STAGE_GIVEN) {
+        GamePanels_SetQuest(scene->panels, QUEST_DEN, QUEST_STAGE_ENTERED);
         Game__Comment(scene, "FIND_DEN");
     }
-    const RavenQuest raven = GamePanels_GetRavenQuest(scene->panels);
-    if (scene->area == LEVEL_ID_GRAVEYARD && raven == RAVEN_QUEST_GIVEN) {
-        GamePanels_SetRavenQuest(scene->panels, RAVEN_QUEST_ENTERED);
+    const int raven = GamePanels_GetQuest(scene->panels, QUEST_RAVEN);
+    if (scene->area == LEVEL_ID_GRAVEYARD && raven == QUEST_STAGE_GIVEN) {
+        GamePanels_SetQuest(scene->panels, QUEST_RAVEN, QUEST_STAGE_ENTERED);
         Game__Comment(scene, "FIND_BURIAL");
     }
     // She may also be killed by heroes who did not talk to Kashya before, and by allies or poison
@@ -1544,7 +1566,7 @@ static void Game__CountDenKill(SceneGame *scene) {
     if (left == 0) {
         Game__TellProgress(scene, PROGRESS_DEN, 0); // Also if only the others needed that
     }
-    if (GamePanels_GetDenQuest(scene->panels) >= DEN_QUEST_CLEARED) {
+    if (GamePanels_GetQuest(scene->panels, QUEST_DEN) >= QUEST_STAGE_DONE) {
         return;
     }
     char text[128];
@@ -1665,7 +1687,7 @@ static void Game__TouchStone(SceneGame *scene, int index, int stone) {
     int  order[CAIRN_STONES];
     char sound[32];
     Conversation_GetCairnOrder(Game__GetSeed(), order);
-    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    const int quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
     if (quest != CAIN_QUEST_KEY || order[scene->stones] != stone) {
         char text[64];
         snprintf(text, sizeof(text), quest > CAIN_QUEST_KEY ? "Nothing happens" : "Nothing happens at the stone %s",
@@ -1687,9 +1709,9 @@ static void Game__TouchStone(SceneGame *scene, int index, int stone) {
 
 // Returns true if the hero left the area
 static bool Game__UseThing(SceneGame *scene, int index) {
-    int             number;
-    const ThingUse  use   = Population_GetUse(scene->population, index, &number);
-    const CainQuest quest = GamePanels_GetCainQuest(scene->panels);
+    int            number;
+    const ThingUse use   = Population_GetUse(scene->population, index, &number);
+    const int      quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
     switch (use) {
     case THING_USE_TREE:
         if (quest <= CAIN_QUEST_GIVEN) {

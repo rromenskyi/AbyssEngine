@@ -30,6 +30,7 @@ target_sources(${PROJECT_NAME}
         Network.c Network.h
         PathFinder.c PathFinder.h
         ResourcePaths.h
+        Quests.c Quests.h
         Regions.c Regions.h
         RingBuffer.c RingBuffer.h
         Session.c Session.h

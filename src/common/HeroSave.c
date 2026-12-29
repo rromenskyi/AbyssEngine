@@ -49,14 +49,22 @@ static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HIRELING] = "hireling",
 };
 
-static const char *const den_quest_names[DEN_QUEST_COUNT] = {
-    [DEN_QUEST_UNKNOWN] = "unknown", [DEN_QUEST_GIVEN] = "given",       [DEN_QUEST_ENTERED] = "entered",
-    [DEN_QUEST_CLEARED] = "cleared", [DEN_QUEST_REWARDED] = "rewarded",
+// Lines of the file, and the word for a quest that is done. The first two quests had their own ones.
+static const struct {
+    const char *key;
+    const char *done;
+} quest_names[QUEST_COUNT] = {
+    [QUEST_DEN] = {"den",      "cleared"},
+      [QUEST_RAVEN] = {"raven",    "killed" },
+      [QUEST_CAIN] = {"cain",     NULL     },
+    [QUEST_TOWER] = {"tower",    "done"   },
+      [QUEST_TOOLS] = {"tools",    "done"   },
+      [QUEST_ANDARIEL] = {"andariel", "done"   },
 };
 
-static const char *const raven_quest_names[RAVEN_QUEST_COUNT] = {
-    [RAVEN_QUEST_UNKNOWN] = "unknown", [RAVEN_QUEST_GIVEN] = "given",       [RAVEN_QUEST_ENTERED] = "entered",
-    [RAVEN_QUEST_KILLED] = "killed",   [RAVEN_QUEST_REWARDED] = "rewarded",
+static const char *const quest_stage_names[QUEST_STAGE_COUNT] = {
+    [QUEST_STAGE_UNKNOWN] = "unknown", [QUEST_STAGE_GIVEN] = "given",       [QUEST_STAGE_ENTERED] = "entered",
+    [QUEST_STAGE_DONE] = "done",       [QUEST_STAGE_REWARDED] = "rewarded",
 };
 
 static const char *const hireling_kind_names[HIRELING_KIND_COUNT] = {
@@ -71,6 +79,42 @@ static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
     [CAIN_QUEST_KEY] = "key",           [CAIN_QUEST_OPENED] = "opened", [CAIN_QUEST_RESCUED] = "rescued",
     [CAIN_QUEST_REWARDED] = "rewarded",
 };
+
+static int HeroSave__CountStages(int quest) {
+    return quest == QUEST_CAIN ? (int)CAIN_QUEST_COUNT : (int)QUEST_STAGE_COUNT;
+}
+
+static const char *HeroSave__GetStageName(int quest, int stage) {
+    if (quest == QUEST_CAIN) {
+        return cain_quest_names[stage];
+    }
+    return stage == QUEST_STAGE_DONE ? quest_names[quest].done : quest_stage_names[stage];
+}
+
+// Returns false if the line is about something else
+static bool HeroSave__ParseQuest(const char *key, const char *value, HeroSave *hero) {
+    for (int quest = 0; quest < QUEST_COUNT; quest++) {
+        if (strcmp(key, quest_names[quest].key) != 0) {
+            continue;
+        }
+        for (int stage = 0; stage < HeroSave__CountStages(quest); stage++) {
+            if (strcmp(value, HeroSave__GetStageName(quest, stage)) == 0) {
+                hero->quests[quest] = stage;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool HeroSave__AreQuestsValid(const HeroSave *hero) {
+    for (int i = 0; i < QUEST_COUNT; i++) {
+        if (hero->quests[i] < 0 || hero->quests[i] >= HeroSave__CountStages(i)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 static char save_directory[MAX_DIRECTORY_LEN];
 
@@ -159,9 +203,12 @@ static void HeroSave__WriteMagic(FILE *file, const HeroItem *item) {
 static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
     fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
             HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
-    fprintf(file, "den=%s\nskillpoints=%d\n", den_quest_names[hero->den_quest], hero->skill_points);
-    fprintf(file, "cain=%s\nwaypoints=%u\n", cain_quest_names[hero->cain_quest], hero->waypoints);
-    fprintf(file, "raven=%s\n", raven_quest_names[hero->raven_quest]);
+    fprintf(file, "skillpoints=%d\nwaypoints=%u\n", hero->skill_points, hero->waypoints);
+    for (int i = 0; i < QUEST_COUNT; i++) {
+        if (hero->quests[i] > 0) {
+            fprintf(file, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, hero->quests[i]));
+        }
+    }
     if (hero->hireling.name != 0) {
         const HeroHireling *hireling = &hero->hireling;
         fprintf(file, "hireling=%d %s %d %lld %d\n", hireling->name, hireling_kind_names[hireling->kind],
@@ -193,10 +240,9 @@ static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
 
 HeroSaveResult HeroSave_Save(const HeroSave *hero) {
     if (!HeroSave_IsNameValid(hero->name) || (int)hero->hero_class < 0 || hero->hero_class >= HERO_CLASS_COUNT ||
-        (int)hero->den_quest < 0 || hero->den_quest >= DEN_QUEST_COUNT || (int)hero->cain_quest < 0 ||
-        hero->cain_quest >= CAIN_QUEST_COUNT || (int)hero->raven_quest < 0 || hero->raven_quest >= RAVEN_QUEST_COUNT ||
-        (int)hero->hireling.kind < 0 || hero->hireling.kind >= HIRELING_KIND_COUNT || hero->item_count < 0 ||
-        hero->item_count > HERO_ITEMS_MAX || hero->skill_count < 0 || hero->skill_count > HERO_SKILL_COUNT) {
+        !HeroSave__AreQuestsValid(hero) || (int)hero->hireling.kind < 0 || hero->hireling.kind >= HIRELING_KIND_COUNT ||
+        hero->item_count < 0 || hero->item_count > HERO_ITEMS_MAX || hero->skill_count < 0 ||
+        hero->skill_count > HERO_SKILL_COUNT) {
         return HERO_SAVE_INVALID;
     }
     char file_name[64];
@@ -482,24 +528,8 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             hero->right_skill = (int)strtol(value, NULL, 10);
         } else if (strcmp(line, "hotkey") == 0) {
             HeroSave__ParseHotkey(value, hero);
-        } else if (strcmp(line, "den") == 0) {
-            for (int i = 0; i < DEN_QUEST_COUNT; i++) {
-                if (strcmp(value, den_quest_names[i]) == 0) {
-                    hero->den_quest = (DenQuest)i;
-                }
-            }
-        } else if (strcmp(line, "cain") == 0) {
-            for (int i = 0; i < CAIN_QUEST_COUNT; i++) {
-                if (strcmp(value, cain_quest_names[i]) == 0) {
-                    hero->cain_quest = (CainQuest)i;
-                }
-            }
-        } else if (strcmp(line, "raven") == 0) {
-            for (int i = 0; i < RAVEN_QUEST_COUNT; i++) {
-                if (strcmp(value, raven_quest_names[i]) == 0) {
-                    hero->raven_quest = (RavenQuest)i;
-                }
-            }
+        } else if (HeroSave__ParseQuest(line, value, hero)) {
+            continue;
         } else if (strcmp(line, "hireling") == 0) {
             valid = HeroSave__ParseHireling(value, hero);
         } else if (strcmp(line, "items") == 0) {

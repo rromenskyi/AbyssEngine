@@ -100,15 +100,26 @@ typedef enum HeroAttribute {
     HERO_ATTRIBUTE_COUNT
 } HeroAttribute;
 
-// How far the hero got with the first quest
-typedef enum DenQuest {
-    DEN_QUEST_UNKNOWN,
-    DEN_QUEST_GIVEN,
-    DEN_QUEST_ENTERED, // Was in the cave after that
-    DEN_QUEST_CLEARED,
-    DEN_QUEST_REWARDED,
-    DEN_QUEST_COUNT
-} DenQuest;
+// The order is that of the messages, new ones belong to the end
+typedef enum QuestId {
+    QUEST_DEN,
+    QUEST_RAVEN,
+    QUEST_CAIN, // Has its own stages, see CainQuest
+    QUEST_TOWER,
+    QUEST_TOOLS,
+    QUEST_ANDARIEL,
+    QUEST_COUNT
+} QuestId;
+
+// How far a hero got. All quests but the search for Cain go this way.
+typedef enum QuestStage {
+    QUEST_STAGE_UNKNOWN,
+    QUEST_STAGE_GIVEN,
+    QUEST_STAGE_ENTERED, // Was at the right place after that
+    QUEST_STAGE_DONE,
+    QUEST_STAGE_REWARDED,
+    QUEST_STAGE_COUNT
+} QuestStage;
 
 // The search for Cain
 typedef enum CainQuest {
@@ -121,16 +132,6 @@ typedef enum CainQuest {
     CAIN_QUEST_REWARDED,
     CAIN_QUEST_COUNT
 } CainQuest;
-
-// The hunt for Blood Raven
-typedef enum RavenQuest {
-    RAVEN_QUEST_UNKNOWN,
-    RAVEN_QUEST_GIVEN,
-    RAVEN_QUEST_ENTERED, // Was in the Burial Grounds after that
-    RAVEN_QUEST_KILLED,
-    RAVEN_QUEST_REWARDED,
-    RAVEN_QUEST_COUNT
-} RavenQuest;
 
 typedef enum HirelingKind {
     HIRELING_KIND_FIRE, // Rogues of the first act
@@ -169,9 +170,7 @@ typedef struct HeroSave {
     int64_t      experience;
     int          gold;
     int          stash_gold;
-    DenQuest     den_quest;
-    CainQuest    cain_quest;
-    RavenQuest   raven_quest;
+    int          quests[QUEST_COUNT]; // Stages
     HeroHireling hireling;
     unsigned     waypoints; // One bit for each that was found, by their numbers in the table of levels
     int          attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class

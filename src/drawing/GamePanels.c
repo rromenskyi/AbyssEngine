@@ -1253,40 +1253,22 @@ void GamePanels_LoseLife(GamePanels *panels, double amount) {
     panels->life = SDL_max(panels->life - amount, SDL_min(panels->life, 1));
 }
 
-DenQuest GamePanels_GetDenQuest(const GamePanels *panels) { return panels->hero.den_quest; }
+int GamePanels_GetQuest(const GamePanels *panels, QuestId quest) { return panels->hero.quests[quest]; }
 
-void GamePanels_SetDenQuest(GamePanels *panels, DenQuest quest) {
+const int *GamePanels_GetQuests(const GamePanels *panels) { return panels->hero.quests; }
+
+void GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage) {
     HeroSave *hero = &panels->hero;
-    if (quest == hero->den_quest) {
+    if (stage == hero->quests[quest]) {
         return;
     }
-    if (quest == DEN_QUEST_REWARDED) {
+    if (quest == QUEST_DEN && stage == QUEST_STAGE_REWARDED) {
         hero->skill_points = SDL_min(hero->skill_points + 1, HERO_SKILL_POINT_MAX);
         GamePanels__ShowMessage(panels, "You got a skill point");
     }
-    hero->den_quest = quest;
-    panels->changed = true;
+    hero->quests[quest] = stage;
+    panels->changed     = true;
     GamePanels__Save(panels);
-}
-
-CainQuest GamePanels_GetCainQuest(const GamePanels *panels) { return panels->hero.cain_quest; }
-
-void GamePanels_SetCainQuest(GamePanels *panels, CainQuest quest) {
-    if (panels->hero.cain_quest != quest) {
-        panels->hero.cain_quest = quest;
-        panels->changed         = true;
-        GamePanels__Save(panels);
-    }
-}
-
-RavenQuest GamePanels_GetRavenQuest(const GamePanels *panels) { return panels->hero.raven_quest; }
-
-void GamePanels_SetRavenQuest(GamePanels *panels, RavenQuest quest) {
-    if (panels->hero.raven_quest != quest) {
-        panels->hero.raven_quest = quest;
-        panels->changed          = true;
-        GamePanels__Save(panels);
-    }
 }
 
 const HeroHireling *GamePanels_GetHireling(const GamePanels *panels) { return &panels->hero.hireling; }

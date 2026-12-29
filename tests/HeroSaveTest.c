@@ -58,43 +58,43 @@ int main(void) {
 
     // Items survive a round trip
     assert(!heroes[0].has_items);
-    HeroSave hero     = heroes[0];
-    hero.has_items    = true;
-    hero.level        = 2;
-    hero.experience   = 3837739017;
-    hero.gold         = 1234;
-    hero.item_count   = 2;
-    hero.den_quest    = DEN_QUEST_CLEARED;
-    hero.waypoints    = 5;
-    hero.cain_quest   = CAIN_QUEST_OPENED;
-    hero.raven_quest  = RAVEN_QUEST_KILLED;
-    hero.hireling     = (HeroHireling){7, HIRELING_KIND_COLD, 9, 12345678901, true};
-    hero.skill_points = 3;
-    hero.skill_count  = 2;
-    hero.skills[0]    = (HeroSkill){225, 4};
-    hero.skills[1]    = (HeroSkill){229, 1};
-    hero.left_skill   = 225;
-    hero.right_skill  = 229;
-    hero.hotkeys[7]   = 225;
-    hero.items[0]     = (HeroItem){.code = "jav", .place = ITEM_PLACE_EQUIPMENT, .x = 3, .quantity = 60};
-    hero.items[1]     = (HeroItem){.code     = "hp1",
-                                   .place    = ITEM_PLACE_STASH,
-                                   .x        = 5,
-                                   .y        = 7,
-                                   .grade    = ITEM_GRADE_LOW,
-                                   .ethereal = true,
-                                   .maker    = "Bob"};
-    hero.stash_gold   = 777;
+    HeroSave hero            = heroes[0];
+    hero.has_items           = true;
+    hero.level               = 2;
+    hero.experience          = 3837739017;
+    hero.gold                = 1234;
+    hero.item_count          = 2;
+    hero.quests[QUEST_DEN]   = QUEST_STAGE_DONE;
+    hero.waypoints           = 5;
+    hero.quests[QUEST_CAIN]  = CAIN_QUEST_OPENED;
+    hero.quests[QUEST_RAVEN] = QUEST_STAGE_DONE;
+    hero.hireling            = (HeroHireling){7, HIRELING_KIND_COLD, 9, 12345678901, true};
+    hero.skill_points        = 3;
+    hero.skill_count         = 2;
+    hero.skills[0]           = (HeroSkill){225, 4};
+    hero.skills[1]           = (HeroSkill){229, 1};
+    hero.left_skill          = 225;
+    hero.right_skill         = 229;
+    hero.hotkeys[7]          = 225;
+    hero.items[0]            = (HeroItem){.code = "jav", .place = ITEM_PLACE_EQUIPMENT, .x = 3, .quantity = 60};
+    hero.items[1]            = (HeroItem){.code     = "hp1",
+                                          .place    = ITEM_PLACE_STASH,
+                                          .x        = 5,
+                                          .y        = 7,
+                                          .grade    = ITEM_GRADE_LOW,
+                                          .ethereal = true,
+                                          .maker    = "Bob"};
+    hero.stash_gold          = 777;
     assert(HeroSave_Save(&hero) == HERO_SAVE_OK);
     free(heroes);
     heroes = HeroSave_List(&count);
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
-    assert(heroes[0].waypoints == 5 && heroes[0].cain_quest == CAIN_QUEST_OPENED);
+    assert(heroes[0].waypoints == 5 && heroes[0].quests[QUEST_CAIN] == CAIN_QUEST_OPENED);
     const HeroHireling *hireling = &heroes[0].hireling;
-    assert(heroes[0].raven_quest == RAVEN_QUEST_KILLED && hireling->name == 7 && hireling->dead);
+    assert(heroes[0].quests[QUEST_RAVEN] == QUEST_STAGE_DONE && hireling->name == 7 && hireling->dead);
     assert(hireling->kind == HIRELING_KIND_COLD && hireling->level == 9 && hireling->experience == 12345678901);
-    assert(heroes[0].den_quest == DEN_QUEST_CLEARED && heroes[0].skill_points == 3);
+    assert(heroes[0].quests[QUEST_DEN] == QUEST_STAGE_DONE && heroes[0].skill_points == 3);
     assert(heroes[0].skill_count == 2 && heroes[0].skills[0].id == 225 && heroes[0].skills[0].level == 4);
     assert(heroes[0].skills[1].id == 229 && heroes[0].left_skill == 225 && heroes[0].right_skill == 229);
     assert(heroes[0].hotkeys[7] == 225 && heroes[0].hotkeys[0] == 0);
@@ -131,7 +131,7 @@ int main(void) {
 
     // Files without gold or with a nonsensical amount, and those from before there were quests
     heroes = HeroSave_List(&count);
-    assert(count == 1 && heroes[0].den_quest == DEN_QUEST_UNKNOWN && heroes[0].skill_points == 0);
+    assert(count == 1 && heroes[0].quests[QUEST_DEN] == QUEST_STAGE_UNKNOWN && heroes[0].skill_points == 0);
     assert(count == 1 && heroes[0].gold == 0);
     free(heroes);
     write_file(TEST_DIRECTORY "/bob.hero", "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\ngold=-5\n");

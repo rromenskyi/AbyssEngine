@@ -92,39 +92,34 @@ SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned 
     return result;
 }
 
-bool Conversation_GetDenLine(Person person, DenQuest quest, SpokenLine *line) {
-    static const char *const texts[DEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
-    static const char *const sounds[DEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
-    if (persons[person].act != 1 || texts[quest] == NULL || person == PERSON_CAIN ||
-        (quest == DEN_QUEST_UNKNOWN && person != PERSON_AKARA)) {
-        return false;
+int Conversation_GetAct(Person person) { return persons[person].act; }
+
+static const char *Conversation__GetShortName(Person person) {
+    return person == PERSON_CAIN || person == PERSON_CAIN_2 ? "Cain" : persons[person].name;
+}
+
+bool Conversation_MakeQuestLine(Person person, int quest, const char *text, const char *sound, SpokenLine *line) {
+    const PersonInfo *info = &persons[person];
+    const char       *name = Conversation__GetShortName(person);
+    // One text of the first quest has another name
+    const char *suffix = person == PERSON_CHARSI && quest == 1 && strcmp(text, "AfterInit") == 0 ? "Main" : "";
+    if (person == PERSON_CAIN && quest <= 2) {
+        return false; // He was not there yet
     }
-    const char *suffix = person == PERSON_CHARSI && quest == DEN_QUEST_GIVEN ? "Main" : "";
-    snprintf(line->text, sizeof(line->text), "A1Q1%s%s%s", texts[quest], persons[person].name, suffix);
-    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT1_Q1_%s", persons[person].sound_name, sounds[quest]);
+    if (person == PERSON_WARRIV_2) {
+        name = "WarrivAct2";
+    }
+    snprintf(line->text, sizeof(line->text), "A%dQ%d%s%s%s", info->act, quest, text, name, suffix);
+    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT%d_Q%d_%s", info->sound_name, info->act, quest, sound);
     return true;
 }
 
-DenQuest Conversation_AdvanceDen(Person person, DenQuest quest) {
-    if (person == PERSON_AKARA && quest == DEN_QUEST_UNKNOWN) {
-        return DEN_QUEST_GIVEN;
-    }
-    if (person == PERSON_AKARA && quest == DEN_QUEST_CLEARED) {
-        return DEN_QUEST_REWARDED;
-    }
-    return quest;
-}
-
-static const char *Conversation__GetShortName(Person person) {
-    return person == PERSON_CAIN ? "Cain" : persons[person].name;
-}
-
-bool Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, SpokenLine *line) {
+bool Conversation_GetCainLine(Person person, bool offered, CainQuest quest, SpokenLine *line) {
     const char *text  = NULL;
     const char *sound = NULL;
     switch (quest) {
     case CAIN_QUEST_UNKNOWN:
-        text  = person == PERSON_AKARA && den == DEN_QUEST_REWARDED ? "Init" : NULL;
+        text  = person == PERSON_AKARA && offered ? "Init" : NULL;
         sound = "INIT";
         break;
     case CAIN_QUEST_GIVEN:
@@ -158,23 +153,6 @@ bool Conversation_GetCainLine(Person person, DenQuest den, CainQuest quest, Spok
 CainQuest Conversation_AdvanceCain(Person person, CainQuest quest) {
     const bool goes_on = quest == CAIN_QUEST_UNKNOWN || quest == CAIN_QUEST_SCROLL || quest == CAIN_QUEST_RESCUED;
     return person == PERSON_AKARA && goes_on ? (CainQuest)(quest + 1) : quest;
-}
-
-bool Conversation_GetRavenLine(Person person, DenQuest den, RavenQuest quest, SpokenLine *line) {
-    static const char *const texts[RAVEN_QUEST_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
-    static const char *const sounds[RAVEN_QUEST_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
-    if (persons[person].act != 1 || texts[quest] == NULL || person == PERSON_CAIN ||
-        (quest == RAVEN_QUEST_UNKNOWN && (person != PERSON_KASHYA || den != DEN_QUEST_REWARDED))) {
-        return false;
-    }
-    snprintf(line->text, sizeof(line->text), "A1Q2%s%s", texts[quest], persons[person].name);
-    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT1_Q2_%s", persons[person].sound_name, sounds[quest]);
-    return true;
-}
-
-RavenQuest Conversation_AdvanceRaven(Person person, RavenQuest quest) {
-    const bool goes_on = quest == RAVEN_QUEST_UNKNOWN || quest == RAVEN_QUEST_KILLED;
-    return person == PERSON_KASHYA && goes_on ? (RavenQuest)(quest + 1) : quest;
 }
 
 void Conversation_GetCairnOrder(uint32_t seed, int order[CAIRN_STONES]) {
