@@ -129,6 +129,7 @@ enum PanelButton {
     BUTTON_CLOSE_INVENTORY,
     BUTTON_CLOSE_STASH,
     BUTTON_CLOSE_QUESTS,
+    BUTTON_CLOSE_WAYPOINTS,
     BUTTON_CLOSE_SKILLS,
     BUTTON_CLOSE_CHARACTER,
     BUTTON_NEW_STATS,
@@ -178,6 +179,7 @@ static const ButtonInfo button_infos[BUTTON_COUNT] = {
     [BUTTON_PUT_GOLD]        = {{95, 455, 100, 30},  "Store Gold",       0,  false},
     [BUTTON_TAKE_GOLD]       = {{205, 455, 100, 30}, "Take Gold",        0,  false},
     [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32},  "Close",            0,  false},
+    [BUTTON_CLOSE_WAYPOINTS] = {{352, 446, 32, 32},  "Close",            0,  false},
     [BUTTON_MINI_CHARACTER]  = {{327, 522, 20, 20},  "Character (C)",    0,  false},
     [BUTTON_MINI_INVENTORY]  = {{348, 522, 20, 20},  "Inventory (I)",    2,  false},
     [BUTTON_MINI_SKILLS]     = {{369, 522, 20, 20},  "Skill Tree (S)",   4,  false},
@@ -913,7 +915,9 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
     case BUTTON_CLOSE_INVENTORY:
         return panels->right == RIGHT_INVENTORY;
     case BUTTON_CLOSE_QUESTS:
-        return panels->left == LEFT_QUESTS || panels->left == LEFT_WAYPOINTS;
+        return panels->left == LEFT_QUESTS;
+    case BUTTON_CLOSE_WAYPOINTS:
+        return panels->left == LEFT_WAYPOINTS;
     case BUTTON_CLOSE_STASH:
         return panels->left >= LEFT_STASH;
     case BUTTON_CLOSE_SKILLS:
@@ -3281,7 +3285,7 @@ static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton press
         int y;
         InputManager_GetMousePosition(&x, &y);
         WaypointPanel_Draw(panels->waypoints, panels->hero.waypoints, panels->waypoint, x, y);
-        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_QUESTS, pressed);
+        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_WAYPOINTS, pressed);
     } else if (panels->left == LEFT_CHARACTER) {
         const CharacterView view = GamePanels__GetView(panels);
         CharacterPanel_Draw(panels->character_panel, &view, panels->point_buttons);
