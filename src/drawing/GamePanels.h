@@ -60,6 +60,7 @@ Shot     GamePanels_TakeShot(GamePanels *panels);         // The same, but uses 
 void     GamePanels_ExplainEmpty(GamePanels *panels);     // Tells the player what the bow needs
 HeroLook GamePanels_GetLook(const GamePanels *panels);
 void     GamePanels_SetInTown(GamePanels *panels, bool in_town); // Portals only lead to the town
+void     GamePanels_SetAct(GamePanels *panels, int act);         // Whose quests are shown
 bool     GamePanels_TakePortal(GamePanels *panels);              // True once after the hero used a town portal
 bool     GamePanels_TakeMap(GamePanels *panels);                 // True once after the button of the automap
 bool     GamePanels_TakeGameMenu(GamePanels *panels);            // The same for the button of the game menu

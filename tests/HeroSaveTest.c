@@ -65,7 +65,8 @@ int main(void) {
     hero.gold                = 1234;
     hero.item_count          = 2;
     hero.quests[QUEST_DEN]   = QUEST_STAGE_DONE;
-    hero.waypoints           = 5;
+    hero.waypoints           = 5 | (1ULL << 38);
+    hero.quests[QUEST_STAFF] = STAFF_QUEST_CUBE | STAFF_QUEST_READ;
     hero.quests[QUEST_CAIN]  = CAIN_QUEST_OPENED;
     hero.quests[QUEST_RAVEN] = QUEST_STAGE_DONE;
     hero.hireling            = (HeroHireling){7, HIRELING_KIND_COLD, 9, 12345678901, true};
@@ -90,7 +91,8 @@ int main(void) {
     heroes = HeroSave_List(&count);
     assert(heroes[0].level == 2 && heroes[0].experience == 3837739017);
     assert(heroes[0].gold == 1234);
-    assert(heroes[0].waypoints == 5 && heroes[0].quests[QUEST_CAIN] == CAIN_QUEST_OPENED);
+    assert(heroes[0].waypoints == (5 | (1ULL << 38)) && heroes[0].quests[QUEST_STAFF] == 18 &&
+           heroes[0].quests[QUEST_CAIN] == CAIN_QUEST_OPENED);
     const HeroHireling *hireling = &heroes[0].hireling;
     assert(heroes[0].quests[QUEST_RAVEN] == QUEST_STAGE_DONE && hireling->name == 7 && hireling->dead);
     assert(hireling->kind == HIRELING_KIND_COLD && hireling->level == 9 && hireling->experience == 12345678901);

@@ -102,7 +102,7 @@ static const SpecialRoom special_rooms[] = {
     {MAZE_KIND_TOMB,         MAZE_SPECIAL_CHEST,     472,  1, false, 0          },
     {MAZE_KIND_TOMB,         MAZE_SPECIAL_WAYPOINT,  476,  1, false, 0          },
     {MAZE_KIND_LAIR,         MAZE_SPECIAL_NEXT,      501,  1, false, 0          },
-    {MAZE_KIND_LAIR,         MAZE_SPECIAL_TREASURE,  505,  1, false, 0          },
+    {MAZE_KIND_LAIR,         MAZE_SPECIAL_TREASURE,  507,  1, false, SOUTH      },
     {MAZE_KIND_DUNGEON,      MAZE_SPECIAL_NEXT,      699,  3, false, 0          },
     {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_DOWN,      739,  1, false, 0          },
     {MAZE_KIND_KURAST_SEWER, MAZE_SPECIAL_CHEST,     743,  1, false, 0          },
@@ -216,10 +216,24 @@ static const RingStyle *Maze__FindRing(MazeKind kind) {
 bool Maze_HasSpecial(MazeKind kind, MazeSpecial special) {
     const RingStyle *ring = Maze__FindRing(kind);
     if (ring != NULL) {
-        return (special == MAZE_SPECIAL_WAYPOINT && ring->waypoints[1] != 0) ||
+        return ((special == MAZE_SPECIAL_WAYPOINT || special == MAZE_SPECIAL_PORTAL) && kind == MAZE_KIND_CELLAR) ||
+               (special == MAZE_SPECIAL_WAYPOINT && ring->waypoints[1] != 0) ||
                (special == MAZE_SPECIAL_NEXT && ring->nexts[1] != 0);
     }
-    return Maze__FindSpecial(kind, special) != NULL;
+    return Maze__FindSpecial(kind, special) != NULL || (kind == MAZE_KIND_TOMB && special == MAZE_SPECIAL_ALTAR);
+}
+
+#define CELLAR_WAYPOINT_FILE 3
+#define CELLAR_LAST_FILE     4 // Of the first and the last room, which have the stairs down otherwise
+
+// The layouts of the cellars have files for everything
+static void Maze__ChangeCellar(Maze *maze, MazeSpecial special, int room) {
+    if (special == MAZE_SPECIAL_WAYPOINT) {
+        maze->rooms[room].file = CELLAR_WAYPOINT_FILE;
+    } else if (special == MAZE_SPECIAL_PORTAL) {
+        maze->rooms[0].file              = CELLAR_LAST_FILE;
+        maze->rooms[RING_ROOMS - 1].file = CELLAR_LAST_FILE;
+    }
 }
 
 // The first room keeps the way out, every special takes one of the others
@@ -236,7 +250,11 @@ static void Maze__GenerateRing(Maze *maze, const RingStyle *ring, const MazePlan
                                     .file   = 1 + Maze__Random(random, ring->layouts)};
     }
     for (int i = 0; i < plan->special_count && i < RING_ROOMS - 1; i++) {
-        const int room   = 1 + ((first - 1 + i) % (RING_ROOMS - 1));
+        const int room = 1 + ((first - 1 + i) % (RING_ROOMS - 1));
+        if (ring->kind == MAZE_KIND_CELLAR) {
+            Maze__ChangeCellar(maze, plan->specials[i], room);
+            continue;
+        }
         const int preset = plan->specials[i] == MAZE_SPECIAL_WAYPOINT ? ring->waypoints[room] : ring->nexts[room];
         if (preset != 0) {
             maze->rooms[room].preset = preset;
@@ -294,11 +312,13 @@ static void Maze__Arrange(Maze *maze) {
 #define ARMS           4
 #define ARCANE_ROOMS   509 // The exits are added to these
 #define ARCANE_LAYOUTS 3
+#define ARCANE_CENTER  5   // The file with the waypoint and the portal
 #define ARCANE_LAST    525 // The end of the arm with the summoner, the direction is added
 
 // Every arm only goes outwards and to one side, so they never meet
 static void Maze__GenerateArms(Maze *maze, const MazePlan *plan, uint32_t *random) {
     static const int sides[DIRECTIONS] = {2, 3, 1, 0};
+    static const int files[]           = {1, 2, 4}; // The third one has gaps with teleporters
     const int        rooms             = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
     const int        length            = rooms > ARMS ? (rooms - 1) / ARMS : 1;
     const int        last              = Maze__Random(random, ARMS);
@@ -316,7 +336,8 @@ static void Maze__GenerateArms(Maze *maze, const MazePlan *plan, uint32_t *rando
         MazeRoom  *room = &maze->rooms[i];
         const bool end  = (room->exits & (room->exits - 1)) == 0;
         room->preset    = ARCANE_ROOMS + (int)room->exits;
-        room->file      = end || i == 0 ? 1 : 1 + Maze__Random(random, ARCANE_LAYOUTS);
+        room->file      = end ? 1 : files[Maze__Random(random, ARCANE_LAYOUTS)];
+        room->file      = i == 0 ? ARCANE_CENTER : room->file;
         if (i == (last + 1) * length) {
             room->preset = ARCANE_LAST + Maze__GetDirection(room);
         }
@@ -345,6 +366,40 @@ static void Maze__GenerateLine(Maze *maze, uint32_t *random) {
     Maze__Arrange(maze);
 }
 
+#define MAX_TRIES 10000
+
+// Connects all rooms, the special ones come last. Returns the number of the others, or zero if it got stuck.
+static int Maze__Grow(Maze *maze, const MazeStyle *style, const MazePlan *plan, uint32_t *random) {
+    int       count  = Maze__Begin(maze, style, random);
+    const int least  = count + plan->special_count;
+    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
+    maze->room_count = rooms < least ? least : rooms;
+    const int common = maze->room_count - plan->special_count;
+    for (int tries = 0; tries < MAX_TRIES && count < maze->room_count; tries++) {
+        // The entrance keeps its exits
+        const int          others    = count < common ? count : common;
+        const int          from      = 1 + Maze__Random(random, others - 1);
+        const int          direction = Maze__Random(random, DIRECTIONS);
+        const SpecialRoom *special =
+            count < common ? NULL : Maze__FindSpecial(plan->kind, plan->specials[count - common]);
+        if (special == NULL || special->directions == 0 || (special->directions & (1U << (direction ^ 1))) != 0) {
+            count += Maze__AddRoom(maze, count, from, direction, Maze__IsCourt(style));
+        }
+    }
+    return count == maze->room_count ? common : 0;
+}
+
+#define ALTAR_ROOM 480
+
+static bool Maze__IsAltar(const MazePlan *plan) {
+    for (int i = 0; i < plan->special_count; i++) {
+        if (plan->specials[i] == MAZE_SPECIAL_ALTAR) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Maze_Generate(Maze *maze, const MazePlan *plan) {
     const MazeStyle *style  = &styles[plan->kind];
     uint32_t         random = plan->seed == 0 ? 1 : plan->seed;
@@ -365,21 +420,14 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         Maze__GenerateLine(maze, &random);
         return;
     }
-    int       count  = Maze__Begin(maze, style, &random);
-    const int least  = count + plan->special_count;
-    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
-    maze->room_count = rooms < least ? least : rooms;
-    const int common = maze->room_count - plan->special_count;
-    while (count < maze->room_count) {
-        // The entrance keeps its exits
-        const int          others    = count < common ? count : common;
-        const int          from      = 1 + Maze__Random(&random, others - 1);
-        const int          direction = Maze__Random(&random, DIRECTIONS);
-        const SpecialRoom *special =
-            count < common ? NULL : Maze__FindSpecial(plan->kind, plan->specials[count - common]);
-        if (special == NULL || special->directions == 0 || (special->directions & (1U << (direction ^ 1))) != 0) {
-            count += Maze__AddRoom(maze, count, from, direction, Maze__IsCourt(style));
-        }
+    if (Maze__IsAltar(plan)) {
+        *maze = (Maze){.rooms = {{.preset = ALTAR_ROOM, .file = 1}}, .room_count = 1, .columns = 1, .rows = 1};
+        return;
+    }
+    int common = Maze__Grow(maze, style, plan, &random);
+    while (common == 0) { // There was no room for everything
+        memset(maze, 0, sizeof(*maze));
+        common = Maze__Grow(maze, style, plan, &random);
     }
     Maze__Furnish(maze, plan, style, common, &random);
     Maze__Arrange(maze);

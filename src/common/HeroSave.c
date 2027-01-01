@@ -68,10 +68,16 @@ static const struct {
 } quest_names[QUEST_COUNT] = {
     [QUEST_DEN] = {"den",      "cleared"},
       [QUEST_RAVEN] = {"raven",    "killed" },
-      [QUEST_CAIN] = {"cain",     NULL     },
-    [QUEST_TOWER] = {"tower",    "done"   },
-      [QUEST_TOOLS] = {"tools",    "done"   },
+    [QUEST_CAIN] = {"cain",     NULL     },
+      [QUEST_TOWER] = {"tower",    "done"   },
+    [QUEST_TOOLS] = {"tools",    "done"   },
       [QUEST_ANDARIEL] = {"andariel", "done"   },
+    [QUEST_RADAMENT] = {"radament", "done"   },
+      [QUEST_STAFF] = {"staff",    NULL     },
+    [QUEST_SUN] = {"sun",      "done"   },
+      [QUEST_ARCANE] = {"arcane",   "done"   },
+    [QUEST_SUMMONER] = {"summoner", "done"   },
+      [QUEST_TOMBS] = {"tombs",    "done"   },
 };
 
 static const char *const quest_stage_names[QUEST_STAGE_COUNT] = {
@@ -93,6 +99,9 @@ static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
 };
 
 static int HeroSave__CountStages(int quest) {
+    if (quest == QUEST_STAFF) {
+        return STAFF_QUEST_COUNT;
+    }
     return quest == QUEST_CAIN ? (int)CAIN_QUEST_COUNT : (int)QUEST_STAGE_COUNT;
 }
 
@@ -108,6 +117,11 @@ static bool HeroSave__ParseQuest(const char *key, const char *value, HeroSave *h
     for (int quest = 0; quest < QUEST_COUNT; quest++) {
         if (strcmp(key, quest_names[quest].key) != 0) {
             continue;
+        }
+        if (quest == QUEST_STAFF) {
+            const long parts    = strtol(value, NULL, 10);
+            hero->quests[quest] = parts > 0 && parts < STAFF_QUEST_COUNT ? (int)parts : 0;
+            return true;
         }
         for (int stage = 0; stage < HeroSave__CountStages(quest); stage++) {
             if (strcmp(value, HeroSave__GetStageName(quest, stage)) == 0) {
@@ -260,7 +274,9 @@ static void HeroSave__Write(HeroText *text, const HeroSave *hero) {
         }
     }
     for (int i = 0; i < QUEST_COUNT; i++) {
-        if (hero->quests[i] > 0) {
+        if (i == QUEST_STAFF && hero->quests[i] > 0) {
+            HeroSave__Print(text, "%s=%d\n", quest_names[i].key, hero->quests[i]);
+        } else if (hero->quests[i] > 0) {
             HeroSave__Print(text, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, hero->quests[i]));
         }
     }

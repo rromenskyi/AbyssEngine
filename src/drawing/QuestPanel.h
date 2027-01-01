@@ -11,6 +11,7 @@ typedef struct QuestPanel QuestPanel;
 
 QuestPanel *QuestPanel_Create(int x, int y, const char *palette_name);
 void        QuestPanel_Destroy(QuestPanel **panel);
+void        QuestPanel_ShowAct(QuestPanel *panel, int act);
 void        QuestPanel_Click(QuestPanel *panel, int x, int y);
 
 // The monsters are those in the Den of Evil. The order is that of the Cairn Stones.

@@ -11,9 +11,11 @@
 #include <string.h>
 
 #define WIDTH         320
-#define QUEST_COUNT   6
+#define PANEL_QUESTS  6
 #define COLUMNS       3
 #define ACT_COUNT     5
+#define SHOWN_ACTS    2 // That have quests already
+#define TAB_HEIGHT    30
 #define TAB_WIDTH     63
 #define SOCKET_X      15 // Of the first one, relative to the panel
 #define SOCKET_Y      34
@@ -34,11 +36,12 @@
 struct QuestPanel {
     int     x;
     int     y;
+    int     act; // That is shown, starts at 1
     int     selected;
     Sprite *background;
     Sprite *socket;
     Sprite *tabs;
-    Sprite *images[QUEST_COUNT];
+    Sprite *images[SHOWN_ACTS * PANEL_QUESTS];
     Label  *title;
     Label  *lines[TEXT_ROWS];
 };
@@ -57,9 +60,10 @@ QuestPanel *QuestPanel_Create(int x, int y, const char *palette_name) {
     result->background = QuestPanel__CreateSprite(PANEL_QUEST_BACK, palette_name);
     result->socket     = QuestPanel__CreateSprite(PANEL_QUEST_SOCKET, palette_name);
     result->tabs       = QuestPanel__CreateSprite(PANEL_QUEST_TABS, palette_name);
-    for (int i = 0; i < QUEST_COUNT; i++) {
+    result->act        = 1;
+    for (int i = 0; i < SHOWN_ACTS * PANEL_QUESTS; i++) {
         char path[64];
-        snprintf(path, sizeof(path), PANEL_QUEST_IMAGE, i + 1);
+        snprintf(path, sizeof(path), PANEL_QUEST_IMAGE, (i / PANEL_QUESTS) + 1, (i % PANEL_QUESTS) + 1);
         result->images[i] = QuestPanel__CreateSprite(path, palette_name);
     }
     result->title = Label_Create(FONTS_FONT16, PALETTE_UNITS);
@@ -78,7 +82,7 @@ void QuestPanel_Destroy(QuestPanel **panel) {
     Sprite_Destroy(&(*panel)->background);
     Sprite_Destroy(&(*panel)->socket);
     Sprite_Destroy(&(*panel)->tabs);
-    for (int i = 0; i < QUEST_COUNT; i++) {
+    for (int i = 0; i < SHOWN_ACTS * PANEL_QUESTS; i++) {
         Sprite_Destroy(&(*panel)->images[i]);
     }
     Label_Destroy(&(*panel)->title);
@@ -94,9 +98,15 @@ static SDL_Rect QuestPanel__GetSocket(const QuestPanel *panel, int quest) {
                       panel->y + SOCKET_Y + (quest / COLUMNS * SOCKET_HEIGHT), SOCKET_WIDTH, SOCKET_HEIGHT};
 }
 
+void QuestPanel_ShowAct(QuestPanel *panel, int act) { panel->act = SDL_clamp(act, 1, SHOWN_ACTS); }
+
 void QuestPanel_Click(QuestPanel *panel, int x, int y) {
     const SDL_Point point = {x, y};
-    for (int i = 0; i < QUEST_COUNT; i++) {
+    const int       tab   = (x - panel->x - 2) / TAB_WIDTH;
+    if (x >= panel->x + 2 && tab < SHOWN_ACTS && y >= panel->y && y < panel->y + TAB_HEIGHT) {
+        panel->act = tab + 1;
+    }
+    for (int i = 0; i < PANEL_QUESTS; i++) {
         const SDL_Rect socket = QuestPanel__GetSocket(panel, i);
         if (SDL_PointInRect(&point, &socket)) {
             panel->selected = i;
@@ -176,28 +186,33 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
     Sprite_DrawMulti(panel->background, 0, panel->x, panel->y, 2, 2);
     for (int i = 0; i < ACT_COUNT; i++) {
         // Each tab has an image in front and one in the background
-        Sprite_DrawMulti(panel->tabs, (uint8_t)((i * 2) + (i == 0 ? 0 : 1)), panel->x + 2 + (i * TAB_WIDTH), panel->y,
-                         1, 1);
+        Sprite_DrawMulti(panel->tabs, (uint8_t)((i * 2) + (i + 1 == panel->act ? 0 : 1)),
+                         panel->x + 2 + (i * TAB_WIDTH), panel->y, 1, 1);
     }
-    for (int i = 0; i < QUEST_COUNT; i++) {
+    for (int i = 0; i < PANEL_QUESTS; i++) {
         const SDL_Rect socket   = QuestPanel__GetSocket(panel, i);
-        const int      quest    = Quests_Find(1, i + 1);
+        const int      quest    = Quests_Find(panel->act, i + 1);
         const int      stage    = quest == NO_QUEST ? 0 : hero->quests[quest];
         const bool     finished = quest != NO_QUEST && Quests_IsFinished((QuestId)quest, stage);
         const int      frame    = stage == 0 ? FRAME_LOCKED : (finished ? FRAME_DONE : FRAME_ACTIVE);
         Sprite_DrawMulti(panel->socket, panel->selected == i ? 1 : 0, socket.x, socket.y, 1, 1);
-        Sprite_DrawMulti(panel->images[i], (uint8_t)frame, socket.x + IMAGE_OFFSET, socket.y + IMAGE_OFFSET, 1, 1);
+        Sprite_DrawMulti(panel->images[((panel->act - 1) * PANEL_QUESTS) + i], (uint8_t)frame, socket.x + IMAGE_OFFSET,
+                         socket.y + IMAGE_OFFSET, 1, 1);
     }
 
     char      key[16];
     char      text[256] = "This quest is not implemented yet.";
     TextLines lines;
-    snprintf(key, sizeof(key), "qstsa1q%d", panel->selected + 1);
+    snprintf(key, sizeof(key), "qstsa%dq%d", panel->act, panel->selected + 1);
     Label_SetText(panel->title, GameText_Get(key, "Quest"));
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
-    const int quest = Quests_Find(1, panel->selected + 1);
+    const int quest = Quests_Find(panel->act, panel->selected + 1);
     if (quest == QUEST_CAIN) {
         QuestPanel__DescribeCain(hero, cairn_order, text, sizeof(text));
+    } else if (quest == QUEST_STAFF) {
+        const char *staff = Quests_GetStaffText(hero->quests[QUEST_STAFF]);
+        snprintf(text, sizeof(text), "%s",
+                 staff == NULL ? GameText_Get("noactivequest", "Nobody knows about it yet.") : GameText_Get(staff, ""));
     } else if (quest != NO_QUEST) {
         QuestPanel__Describe(hero, (QuestId)quest, monsters_left, text, sizeof(text));
     }

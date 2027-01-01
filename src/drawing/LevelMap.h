@@ -33,7 +33,12 @@ enum LevelId {
     LEVEL_ID_TRISTRAM    = 38,
     LEVEL_ID_ACT_2_TOWN  = 40,
     LEVEL_ID_ROCKY_WASTE = 41, // The levels of the desert follow
-    LEVEL_ID_CANYON      = 46
+    LEVEL_ID_CANYON      = 46,
+    LEVEL_ID_HAREM       = 50,
+    LEVEL_ID_CELLAR_3    = 54,
+    LEVEL_ID_SERPENT     = 61, // The second level of the Claw Viper Temple
+    LEVEL_ID_DURIEL      = 73,
+    LEVEL_ID_ARCANE      = 74
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision

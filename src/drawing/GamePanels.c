@@ -1071,6 +1071,7 @@ void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint) {
         panels->changed         = true;
         GamePanels__ShowMessage(panels, "You found a waypoint");
     }
+    WaypointPanel_Open(panels->waypoints, waypoint);
     panels->waypoint = waypoint;
     panels->left     = LEFT_WAYPOINTS;
 }
@@ -1296,7 +1297,7 @@ void GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage) {
     if (stage == hero->quests[quest]) {
         return;
     }
-    if (quest == QUEST_DEN && stage == QUEST_STAGE_REWARDED) {
+    if ((quest == QUEST_DEN || quest == QUEST_RADAMENT) && stage == QUEST_STAGE_REWARDED) {
         hero->skill_points = SDL_min(hero->skill_points + 1, HERO_SKILL_POINT_MAX);
         GamePanels__ShowMessage(panels, "You got a skill point");
     }
@@ -1549,6 +1550,8 @@ void GamePanels_ExplainEmpty(GamePanels *panels) {
 HeroLook GamePanels_GetLook(const GamePanels *panels) { return HeroLook_Create(&panels->inventory); }
 
 void GamePanels_SetInTown(GamePanels *panels, bool in_town) { panels->in_town = in_town; }
+
+void GamePanels_SetAct(GamePanels *panels, int act) { QuestPanel_ShowAct(panels->quests, act); }
 
 bool GamePanels_TakePortal(GamePanels *panels) {
     const bool result   = panels->portal_used;
@@ -2962,7 +2965,8 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
             QuestPanel_Click(panels->quests, x, y);
         }
         if (button == BUTTON_NONE && panels->left == LEFT_WAYPOINTS) {
-            const int waypoint = WaypointPanel_FindAt(panels->waypoints, x, y);
+            const bool tab      = WaypointPanel_ClickTab(panels->waypoints, x, y);
+            const int  waypoint = tab ? NO_WAYPOINT : WaypointPanel_FindAt(panels->waypoints, x, y);
             if (waypoint != panels->waypoint && GamePanels_KnowsWaypoint(panels, waypoint)) {
                 panels->chosen_waypoint = waypoint;
                 GamePanels_Close(panels);

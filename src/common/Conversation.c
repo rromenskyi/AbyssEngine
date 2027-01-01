@@ -108,6 +108,8 @@ bool Conversation_MakeQuestLine(Person person, int quest, const char *text, cons
     }
     if (person == PERSON_WARRIV_2) {
         name = "WarrivAct2";
+    } else if (person == PERSON_GREIZ && quest == 4 && strcmp(text, "Successful") == 0) {
+        name = "Griez"; // Spelled like this in the game files
     }
     snprintf(line->text, sizeof(line->text), "A%dQ%d%s%s%s", info->act, quest, text, name, suffix);
     snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT%d_Q%d_%s", info->sound_name, info->act, quest, sound);

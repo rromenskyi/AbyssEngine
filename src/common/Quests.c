@@ -1,15 +1,42 @@
 #include "Quests.h"
 #include <stdio.h>
 
+#define FIRST_TOMB 66
+#define TOMB_COUNT 7
+
 static const QuestInfo quests[QUEST_COUNT] = {
-    [QUEST_DEN]   = {1, 1, PERSON_AKARA,  PERSON_AKARA,  8,  NO_QUEST,   {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"} },
-    [QUEST_RAVEN] = {1, 2, PERSON_KASHYA, PERSON_KASHYA, 17, QUEST_DEN,  {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"} },
-    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,  PERSON_AKARA,  0,  QUEST_DEN,  {NULL}                                        },
+    [QUEST_DEN] =
+        {1, 1, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  8,  NO_QUEST,   {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"} },
+    [QUEST_RAVEN] = {1,
+                     2,    PERSON_KASHYA,
+                     NO_PERSON,                       PERSON_KASHYA,
+                     0,                                                   17,
+                     QUEST_DEN,                                                           {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"} },
+    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  0,  QUEST_DEN,  {NULL}                                        },
     // A book in the wilderness tells about it, and the treasure is the reward
-    [QUEST_TOWER] = {1, 5, NO_PERSON,     NO_PERSON,     20, NO_QUEST,   {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
-    [QUEST_TOOLS] = {1, 3, PERSON_CHARSI, NO_PERSON,     28, QUEST_DEN,  {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
+    [QUEST_TOWER] = {1, 5, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  20, NO_QUEST,   {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
+    [QUEST_TOOLS] =
+        {1, 3, PERSON_CHARSI,  NO_PERSON, NO_PERSON,      0,  28, QUEST_DEN,  {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
     [QUEST_ANDARIEL] =
-        {1, 6, PERSON_CAIN,   PERSON_WARRIV, 37, QUEST_CAIN, {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
+        {1, 6, PERSON_CAIN,    NO_PERSON, PERSON_WARRIV,  0,  37, QUEST_CAIN, {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
+    [QUEST_RADAMENT] =
+        {2, 1, PERSON_ATMA,    NO_PERSON, PERSON_ATMA,    0,  49, NO_QUEST,   {NULL, "qstsa2q11", "qstsa2q12", "qstsa2q13"} },
+    [QUEST_STAFF] = {2, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,  NO_QUEST,   {NULL}                                        },
+    // The sun goes out when somebody comes to the Lost City
+    [QUEST_SUN] = {2,
+                     3,    NO_PERSON,
+                     PERSON_DROGNAN,                  PERSON_DROGNAN,
+                     44,                                                  61,
+                     NO_QUEST,                                                            {NULL, "qstsa2q31a", "qstsa2q32", "qstsa2q33"}},
+    [QUEST_ARCANE] =
+        {2, 4, PERSON_DROGNAN, NO_PERSON, NO_PERSON,      0,  74, QUEST_SUN,  {NULL, "qstsa2q41", "qstsa2q42", NULL}        },
+    [QUEST_SUMMONER] =
+        {2, 5, NO_PERSON,      NO_PERSON, PERSON_DROGNAN, 74, 0,  NO_QUEST,   {NULL, "qstsa2q52", "qstsa2q52", "qstsa2q53"} },
+    [QUEST_TOMBS] = {2,
+                     6,    PERSON_JERHYN,
+                     NO_PERSON,                       PERSON_JERHYN,
+                     0,                                                   73,
+                     QUEST_SUMMONER,                                                      {NULL, "qstsa2q61", "qstsa2q62", "qstsa2q64"} },
 };
 
 const QuestInfo *Quests_GetInfo(QuestId quest) { return &quests[quest]; }
@@ -39,8 +66,8 @@ bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT],
     static const char *const sounds[QUEST_STAGE_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
     const QuestInfo         *info                      = &quests[quest];
     const int                stage                     = stages[quest];
-    if (quest == QUEST_CAIN || person == NO_PERSON || Conversation_GetAct(person) != info->act ||
-        stage >= QUEST_STAGE_COUNT || texts[stage] == NULL ||
+    if (quest == QUEST_CAIN || quest == QUEST_STAFF || person == NO_PERSON ||
+        Conversation_GetAct(person) != info->act || stage >= QUEST_STAGE_COUNT || texts[stage] == NULL ||
         (stage == QUEST_STAGE_UNKNOWN && (person != info->giver || !Quests_IsOffered(quest, stages)))) {
         return false;
     }
@@ -53,12 +80,85 @@ QuestStage Quests_Advance(QuestId quest, Person person, const int stages[QUEST_C
     if (person == info->giver && person != NO_PERSON && Quests_IsOffered(quest, stages)) {
         return QUEST_STAGE_GIVEN;
     }
+    if (stage == QUEST_STAGE_GIVEN && person == info->adviser && person != NO_PERSON) {
+        return QUEST_STAGE_ENTERED;
+    }
     return stage == QUEST_STAGE_DONE && person == info->rewarder && person != NO_PERSON ? QUEST_STAGE_REWARDED : stage;
+}
+
+QuestStage Quests_Enter(QuestId quest, int level, const int stages[QUEST_COUNT]) {
+    const QuestInfo *info  = &quests[quest];
+    QuestStage       stage = (QuestStage)stages[quest];
+    if (quest == QUEST_CAIN || quest == QUEST_STAFF || level == 0) {
+        return stage;
+    }
+    if (stage == QUEST_STAGE_UNKNOWN && level == info->begin && Quests_IsOffered(quest, stages)) {
+        stage = QUEST_STAGE_GIVEN;
+    }
+    return stage == QUEST_STAGE_GIVEN && level == info->level ? QUEST_STAGE_ENTERED : stage;
+}
+
+bool Quests_GetStaffLine(Person person, int parts, SpokenLine *line) {
+    const char *text  = NULL;
+    const char *sound = NULL;
+    if (person != PERSON_CAIN_2 || parts == 0) {
+        return false;
+    }
+    if ((parts & STAFF_QUEST_SCROLL) != 0 && (parts & STAFF_QUEST_READ) == 0) {
+        text  = "EarlyReturnScroll";
+        sound = "EARLY_SCROLL";
+    } else if ((parts & STAFF_QUEST_WHOLE) == STAFF_QUEST_WHOLE) {
+        text  = "SuccessfulStaff";
+        sound = "SUCCESS";
+    } else if ((parts & STAFF_QUEST_AMULET) != 0) {
+        text  = "EarlyReturnCap";
+        sound = "EARLY_CAP";
+    } else if ((parts & STAFF_QUEST_SHAFT) != 0) {
+        text  = "EarlyReturnStave";
+        sound = "EARLY_STAVE";
+    } else if ((parts & STAFF_QUEST_CUBE) != 0) {
+        text  = "EarlyReturnCube";
+        sound = "EARLY_CUBE";
+    } else {
+        text  = "EarlyReturnScroll";
+        sound = "EARLY_SCROLL";
+    }
+    return Conversation_MakeQuestLine(person, 2, text, sound, line);
+}
+
+int Quests_AdvanceStaff(Person person, int parts) {
+    return person == PERSON_CAIN_2 && (parts & STAFF_QUEST_SCROLL) != 0 ? parts | STAFF_QUEST_READ : parts;
+}
+
+const char *Quests_GetStaffText(int parts) {
+    if (parts == 0) {
+        return NULL;
+    }
+    if ((parts & STAFF_QUEST_PLACED) != 0) {
+        return "qstsComplete";
+    }
+    if ((parts & STAFF_QUEST_WHOLE) == STAFF_QUEST_WHOLE) {
+        return "qstsa2q24";
+    }
+    if ((parts & STAFF_QUEST_READ) != 0) {
+        return "qstsa2q22";
+    }
+    return (parts & STAFF_QUEST_SCROLL) != 0 ? "qstsa2q21" : "qstsa2q25";
+}
+
+int Quests_GetTrueTomb(uint32_t seed) {
+    seed ^= seed >> 16;
+    seed *= 0x45D9F3BU;
+    seed ^= seed >> 16;
+    return FIRST_TOMB + (int)(seed % TOMB_COUNT);
 }
 
 bool Quests_IsFinished(QuestId quest, int stage) {
     if (quest == QUEST_CAIN) {
         return stage >= CAIN_QUEST_REWARDED;
+    }
+    if (quest == QUEST_STAFF) {
+        return (stage & STAFF_QUEST_PLACED) != 0;
     }
     // Without a text about the reward there is none to wait for
     return stage >= QUEST_STAGE_REWARDED || (stage == QUEST_STAGE_DONE && quests[quest].texts[stage] == NULL);

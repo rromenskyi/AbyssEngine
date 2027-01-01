@@ -109,7 +109,7 @@
 #define PANEL_QUEST_BACK     "/data/global/ui/MENU/questbackground.dc6"
 #define PANEL_QUEST_SOCKET   "/data/global/ui/MENU/questsockets.dc6"
 #define PANEL_QUEST_TABS     "/data/global/ui/MENU/expquesttabs.dc6"
-#define PANEL_QUEST_IMAGE    "/data/global/ui/MENU/a1q%d.dc6"
+#define PANEL_QUEST_IMAGE    "/data/global/ui/MENU/a%dq%d.dc6"
 #define PANEL_CONTROL        "/data/global/ui/PANEL/800ctrlpnl7.dc6"
 #define PANEL_GLOBES         "/data/global/ui/PANEL/hlthmana.dc6"
 #define PANEL_GLOBE_OVERLAP  "/data/global/ui/PANEL/overlap.dc6"

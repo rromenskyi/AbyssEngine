@@ -53,6 +53,49 @@ int main(void) {
     assert(!Quests_GetLine(QUEST_TOWER, PERSON_AKARA, stages, &line));
     assert(Quests_Advance(QUEST_TOWER, NO_PERSON, stages) == QUEST_STAGE_UNKNOWN);
 
+    // The second act
+    check(stages, QUEST_RADAMENT, PERSON_ATMA, "A2Q1InitAtma", "ESOUND_ATMA_ACT2_Q1_INIT");
+    assert(Quests_Enter(QUEST_RADAMENT, 49, stages) == QUEST_STAGE_UNKNOWN);
+    stages[QUEST_RADAMENT] = Quests_Advance(QUEST_RADAMENT, PERSON_ATMA, stages);
+    assert(stages[QUEST_RADAMENT] == QUEST_STAGE_GIVEN);
+    assert(Quests_Enter(QUEST_RADAMENT, 48, stages) == QUEST_STAGE_GIVEN);
+    assert(Quests_Enter(QUEST_RADAMENT, 49, stages) == QUEST_STAGE_ENTERED);
+
+    // A place gives this one, and Drognan knows more
+    assert(Quests_Enter(QUEST_SUN, 43, stages) == QUEST_STAGE_UNKNOWN);
+    stages[QUEST_SUN] = Quests_Enter(QUEST_SUN, 44, stages);
+    assert(stages[QUEST_SUN] == QUEST_STAGE_GIVEN);
+    check(stages, QUEST_SUN, PERSON_DROGNAN, "A2Q3AfterInitDrognan", "ESOUND_DROGNAN_ACT2_Q3_AFTER");
+    assert(Quests_Advance(QUEST_SUN, PERSON_ATMA, stages) == QUEST_STAGE_GIVEN);
+    assert(Quests_Advance(QUEST_SUN, PERSON_DROGNAN, stages) == QUEST_STAGE_ENTERED);
+    assert(!Quests_IsOffered(QUEST_ARCANE, stages));
+    stages[QUEST_SUN] = QUEST_STAGE_DONE;
+    assert(Quests_Advance(QUEST_SUN, PERSON_DROGNAN, stages) == QUEST_STAGE_REWARDED);
+    stages[QUEST_ARCANE] = QUEST_STAGE_DONE;
+    check(stages, QUEST_ARCANE, PERSON_GREIZ, "A2Q4SuccessfulGriez", "ESOUND_GREIZ_ACT2_Q4_SUCCESS");
+
+    // The staff, in any order
+    assert(!Quests_GetStaffLine(PERSON_CAIN_2, 0, &line) && Quests_GetStaffText(0) == NULL);
+    assert(!Quests_GetStaffLine(PERSON_ATMA, STAFF_QUEST_SCROLL, &line));
+    assert(Quests_GetStaffLine(PERSON_CAIN_2, STAFF_QUEST_SCROLL, &line));
+    assert(strcmp(line.text, "A2Q2EarlyReturnScrollCain") == 0 &&
+           strcmp(line.sound, "ESOUND_CAIN_ACT2_Q2_EARLY_SCROLL") == 0);
+    const int read = Quests_AdvanceStaff(PERSON_CAIN_2, STAFF_QUEST_SCROLL | STAFF_QUEST_CUBE);
+    assert(read == (STAFF_QUEST_SCROLL | STAFF_QUEST_CUBE | STAFF_QUEST_READ));
+    assert(strcmp(Quests_GetStaffText(read), "qstsa2q22") == 0);
+    assert(Quests_GetStaffLine(PERSON_CAIN_2, read | STAFF_QUEST_WHOLE, &line));
+    assert(strcmp(line.text, "A2Q2SuccessfulStaffCain") == 0);
+    assert(!Quests_IsFinished(QUEST_STAFF, read) && Quests_IsFinished(QUEST_STAFF, STAFF_QUEST_PLACED));
+    int tombs[7] = {0};
+    for (uint32_t seed = 0; seed < 700; seed++) {
+        const int tomb = Quests_GetTrueTomb(seed);
+        assert(tomb >= 66 && tomb <= 72);
+        tombs[tomb - 66]++;
+    }
+    for (int i = 0; i < 7; i++) {
+        assert(tombs[i] > 50);
+    }
+
     for (int i = 0; i < QUEST_COUNT; i++) {
         const QuestInfo *info = Quests_GetInfo((QuestId)i);
         assert(info->number >= 1 && info->number <= QUESTS_PER_ACT && Quests_Find(info->act, info->number) == i);

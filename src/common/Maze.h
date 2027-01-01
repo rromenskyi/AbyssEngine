@@ -59,6 +59,8 @@ typedef enum MazeSpecial {
     MAZE_SPECIAL_CUBE,
     MAZE_SPECIAL_ORIFICE,
     MAZE_SPECIAL_CHEST,
+    MAZE_SPECIAL_ALTAR,  // The only room of its level
+    MAZE_SPECIAL_PORTAL, // To the Arcane Sanctuary, without stairs down
     MAZE_SPECIAL_COUNT
 } MazeSpecial;
 

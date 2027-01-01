@@ -52,12 +52,17 @@ typedef enum ThingUse {
     THING_USE_GIBBET,
     THING_USE_PORTAL,
     THING_USE_BOOK,
-    THING_USE_MALUS
+    THING_USE_MALUS,
+    THING_USE_PART,    // Of the Horadric Staff, the number is that of StaffQuest
+    THING_USE_ALTAR,   // Where the snakes have put out the sun
+    THING_USE_ORIFICE, // Where the staff belongs
+    THING_USE_JOURNAL
 } ThingUse;
 
 ThingUse Population_GetUse(const Population *population, int index, int *number);
 void     Population_Activate(Population *population, int index); // Plays its animation and goes on with the last images
 double Population_GetBodyDistance(const Population *population, double x, double y); // To the closest one, in subtiles
+int    Population_FindUse(const Population *population, ThingUse use);               // NOBODY if there is none
 void   Population_AddPortal(Population *population, PathPoint cell, int level_id, const char *palette_name);
 void   Population_AddCain(Population *population, PathPoint cell, const char *palette_name);
 

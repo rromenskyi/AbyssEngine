@@ -31,13 +31,13 @@ static const Region regions[] = {
     {.level = 43, .unique = "Beetleburst", .has_home = true, .passes = {42, 44}, .inhabitant = 48},
     {.level = 44, .unique = "Dark Elder", .has_home = true, .passes = {43, 45}, .inhabitant = 52},
     {.level = 45, .passes = {44}},
-    {.level = 49, .unique = "Radament", .has_home = true, .inhabitant = 18},
+    {.level = 49, .unique = "Radament", .has_home = true, .inhabitant = 18, .quest = QUEST_RADAMENT + 1},
     {.level = 54, .unique = "Fire Eye", .has_home = true, .inhabitant = 51},
     {.level = 60, .unique = "Bloodwitch the Wild", .has_home = true, .inhabitant = 46},
     {.level = 61, .unique = "Fangskin", .has_home = true, .inhabitant = 47},
     {.level = 64, .unique = "Coldworm the Burrower", .has_home = true, .inhabitant = 50},
-    {.level = 73, .inhabitant = 19, .boss = "duriel"},
-    {.level = 74, .unique = "The Summoner", .has_home = true, .inhabitant = 17},
+    {.level = 73, .inhabitant = 19, .boss = "Duriel", .quest = QUEST_TOMBS + 1},
+    {.level = 74, .unique = "The Summoner", .has_home = true, .inhabitant = 17, .quest = QUEST_SUMMONER + 1},
 };
 
 static const struct {

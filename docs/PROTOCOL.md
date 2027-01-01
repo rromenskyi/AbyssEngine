@@ -1,4 +1,4 @@
-# Network protocol, version 8
+# Network protocol, version 9
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -24,6 +24,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 6       | How well an item is made, whether it is ethereal and whose name it has in *item*, more stats for items |
 | 7       | Areas have the ids of their levels in the table of the game |
 | 8       | The Stony Field, the Black Marsh and the Tamoe Highland lead to more levels, so their maps are others. PROGRESS tells about all quests (4) |
+| 9       | The levels and quests of the second act, and the parts of the Horadric Staff in PROGRESS (5) |
 
 ## Roles
 
@@ -160,7 +161,7 @@ until the end of the message.
 | 6    | ALLIES   | everybody in the area | list of *allies*, all that the sender has there               |
 | 7    | WOUND    | a player             | u8 area, u16 number of the ally, u16 damage                    |
 | 8    | PORTAL   | everybody            | u8 1 if it is open, u8 area outside, then the ends in the town and outside: u16 x, u16 y in subtiles |
-| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, or how many stones |
+| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done, 5 parts of the Horadric Staff), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, how many stones, or the sum of `StaffQuest` |
 | 10   | DROP     | the host             | list of *items* with id 0                                      |
 | 11   | ITEMS    | everybody in the area | u8 1 if they lie there for a while, list of *items*           |
 | 12   | TAKE     | the host             | u32 id                                                         |

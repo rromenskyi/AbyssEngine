@@ -9,7 +9,7 @@
 
 // Has to change when heroes get something that older versions would lose, like another quest. Devices with different
 // formats do not exchange heroes, and newer files are not touched.
-#define HERO_SAVE_FORMAT 2
+#define HERO_SAVE_FORMAT 3
 
 #define HERO_NAME_MIN_LENGTH  2
 #define HERO_NAME_MAX_LENGTH  15
@@ -113,6 +113,12 @@ typedef enum QuestId {
     QUEST_TOWER,
     QUEST_TOOLS,
     QUEST_ANDARIEL,
+    QUEST_RADAMENT,
+    QUEST_STAFF, // Has its own stages as well, see StaffQuest
+    QUEST_SUN,
+    QUEST_ARCANE,
+    QUEST_SUMMONER,
+    QUEST_TOMBS,
     QUEST_COUNT
 } QuestId;
 
@@ -137,6 +143,19 @@ typedef enum CainQuest {
     CAIN_QUEST_REWARDED,
     CAIN_QUEST_COUNT
 } CainQuest;
+
+// The Horadric Staff. Its parts can be found in any order, so the stage is the sum of these.
+typedef enum StaffQuest {
+    STAFF_QUEST_SCROLL = 1,
+    STAFF_QUEST_CUBE   = 2,
+    STAFF_QUEST_SHAFT  = 4,
+    STAFF_QUEST_AMULET = 8,
+    STAFF_QUEST_READ   = 16, // Cain knows the scroll
+    STAFF_QUEST_PLACED = 32, // In the tomb of Tal Rasha
+    STAFF_QUEST_COUNT  = 64
+} StaffQuest;
+
+#define STAFF_QUEST_WHOLE (STAFF_QUEST_CUBE | STAFF_QUEST_SHAFT | STAFF_QUEST_AMULET)
 
 typedef enum HirelingKind {
     HIRELING_KIND_FIRE, // Rogues of the first act

@@ -50,63 +50,64 @@
 #include <string.h>
 #include <time.h>
 
-#define REVIVE_DELAY     1500 // Milliseconds in which touches still belong to the fight
-#define PI               3.14159265358979323846
-#define VIEW_WIDTH       800
-#define MAX_PENDING      512
-#define GOODBYE_STEP     10 // Milliseconds
-#define GOODBYE_STEPS    30
-#define SHARE_DISTANCE   60  // How far away from the hero others may kill something for both of them
-#define CHANGES_INTERVAL 100 // Milliseconds between two reports about monsters
-#define VIEW_HEIGHT      600
-#define THING_RANGE      4.5
-#define STASH_RANGE      3 // Subtiles
-#define WARP_RANGE       3
-#define WARP_LIMIT       10  // The way may end a bit earlier
-#define MIN_REGION       500 // Smaller places without a way out are not entered
-#define SHOT_RANGE       25
-#define CAST_SIGHT       12 // Of skills that answer a blow
-#define AIM_RANGE        20 // In which buttons find somebody to fight
-#define AIM_AHEAD        8  // Without anybody, in front of the hero
-#define AIM_SCALE        4  // How much further than the finger the hero aims
-#define THROW_RANGE      14 // Our own choice
-#define SWING_REACH      1.5
-#define LOOT_RANGE       2
-#define MAX_PLATES       64
-#define MAX_LIGHTS       256   // As many as there can be missiles
-#define CAVE_BRIGHTNESS  0.18F // These are our own choice
-#define HERO_LIGHT       420   // Pixels
-#define DAWN_BRIGHTNESS  0.5F  // Of the Den of Evil after it was cleared
-#define DAWN_TIME        4000  // Milliseconds until it is that bright
-#define RAY_DISTANCE     22    // Subtiles between two rays
-#define RAY_COUNT        256
-#define RAY_LIGHT        300
-#define MIN_LIGHT        160
-#define LIGHT_UNIT       40
-#define TORCH_LIGHT      260
-#define MISSILE_LIGHT    140
-#define PLATE_HEIGHT     17
-#define GOLD_CODE        "gld"
-#define DASH_RANGE       25 // Subtiles
-#define DASH_STEP        0.25
-#define CHARGE_SPEED     28 // Subtiles per second
-#define LEAP_SPEED       26
-#define WHIRL_SPEED      13
-#define WHIRL_PAUSE      160 // Milliseconds between two blows
-#define WHIRL_TURN       40.0
-#define LANDING_RADIUS   2.5
-#define LANDING_STUN     400
-#define SEARCH_RADIUS    3
-#define POTION_LEVELS    12 // Better potions come with every step of this many levels
-#define TELEPORT_SOUND   "ESOUND_SORCERESS_TELEPORT"
-#define SEARCH_SOUND     "ESOUND_BARBARIAN_FINDOBJECT"
-#define HIT_RANGE        2.6
-#define HIDDEN_ROLLS     2   // How often a body or a hiding place may have something
-#define BODY_ROLLS       50  // Until something falls out
-#define BODY_LUCK        200 // Percent, as if the hero had things for it
-#define FLIES_SOUND      "ESOUND_OBJECT_FLIES_LOOP"
-#define FLIES_RANGE      14 // Subtiles
-#define FEW_LEFT         5  // From this number on every kill in the Den of Evil is announced
+#define REVIVE_DELAY       1500 // Milliseconds in which touches still belong to the fight
+#define PI                 3.14159265358979323846
+#define VIEW_WIDTH         800
+#define MAX_PENDING        512
+#define GOODBYE_STEP       10 // Milliseconds
+#define GOODBYE_STEPS      30
+#define SHARE_DISTANCE     60  // How far away from the hero others may kill something for both of them
+#define CHANGES_INTERVAL   100 // Milliseconds between two reports about monsters
+#define VIEW_HEIGHT        600
+#define THING_RANGE        4.5
+#define STASH_RANGE        3 // Subtiles
+#define WARP_RANGE         3
+#define WARP_LIMIT         10  // The way may end a bit earlier
+#define MIN_REGION         500 // Smaller places without a way out are not entered
+#define SHOT_RANGE         25
+#define CAST_SIGHT         12 // Of skills that answer a blow
+#define AIM_RANGE          20 // In which buttons find somebody to fight
+#define AIM_AHEAD          8  // Without anybody, in front of the hero
+#define AIM_SCALE          4  // How much further than the finger the hero aims
+#define THROW_RANGE        14 // Our own choice
+#define SWING_REACH        1.5
+#define LOOT_RANGE         2
+#define MAX_PLATES         64
+#define MAX_LIGHTS         256   // As many as there can be missiles
+#define CAVE_BRIGHTNESS    0.18F // These are our own choice
+#define ECLIPSE_BRIGHTNESS 0.38F
+#define HERO_LIGHT         420  // Pixels
+#define DAWN_BRIGHTNESS    0.5F // Of the Den of Evil after it was cleared
+#define DAWN_TIME          4000 // Milliseconds until it is that bright
+#define RAY_DISTANCE       22   // Subtiles between two rays
+#define RAY_COUNT          256
+#define RAY_LIGHT          300
+#define MIN_LIGHT          160
+#define LIGHT_UNIT         40
+#define TORCH_LIGHT        260
+#define MISSILE_LIGHT      140
+#define PLATE_HEIGHT       17
+#define GOLD_CODE          "gld"
+#define DASH_RANGE         25 // Subtiles
+#define DASH_STEP          0.25
+#define CHARGE_SPEED       28 // Subtiles per second
+#define LEAP_SPEED         26
+#define WHIRL_SPEED        13
+#define WHIRL_PAUSE        160 // Milliseconds between two blows
+#define WHIRL_TURN         40.0
+#define LANDING_RADIUS     2.5
+#define LANDING_STUN       400
+#define SEARCH_RADIUS      3
+#define POTION_LEVELS      12 // Better potions come with every step of this many levels
+#define TELEPORT_SOUND     "ESOUND_SORCERESS_TELEPORT"
+#define SEARCH_SOUND       "ESOUND_BARBARIAN_FINDOBJECT"
+#define HIT_RANGE          2.6
+#define HIDDEN_ROLLS       2   // How often a body or a hiding place may have something
+#define BODY_ROLLS         50  // Until something falls out
+#define BODY_LUCK          200 // Percent, as if the hero had things for it
+#define FLIES_SOUND        "ESOUND_OBJECT_FLIES_LOOP"
+#define FLIES_RANGE        14 // Subtiles
+#define FEW_LEFT           5  // From this number on every kill in the Den of Evil is announced
 
 #define RING_CODE       "rin"
 #define RING_LEVEL      15
@@ -349,6 +350,7 @@ static void Game__UpdateLevel(SceneGame *scene) {
     scene->level = level;
     Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
     GamePanels_SetInTown(scene->panels, Game__IsInTown(scene));
+    GamePanels_SetAct(scene->panels, LevelMap_GetAct(scene->map));
     const LevelInfo *info = World_Find(scene->world, level);
     char             music[128];
     if (info != NULL && GameSound_FindMusic(scene->sounds, info->sound, music, sizeof(music))) {
@@ -418,7 +420,21 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 // Puts what the search for Cain changed into an area that is loaded already
 static void Game__PlaceQuestThings(SceneGame *scene, int id) {
     const Area *area  = &scene->areas[id];
-    const int   quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
+    const int   tomb  = Quests_GetTrueTomb(Game__GetSeed());
+    const int   staff = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+    if (id == LEVEL_ID_DURIEL) {
+        Population_AddPortal(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), tomb,
+                             PALETTE_ACT_2);
+    } else if ((id == tomb && (staff & STAFF_QUEST_PLACED) != 0) ||
+               (id == LEVEL_ID_ARCANE && GamePanels_GetQuest(scene->panels, QUEST_ARCANE) >= QUEST_STAGE_DONE)) {
+        const int thing = Population_FindUse(area->population, id == tomb ? THING_USE_ORIFICE : THING_USE_JOURNAL);
+        if (thing != NOBODY) {
+            const PathPoint place = Game__FindFreeSubtile(area->map, Population_GetSubtile(area->population, thing));
+            Population_AddPortal(area->population, Game__FindPortalPlace(area->map, place),
+                                 id == tomb ? LEVEL_ID_DURIEL : LEVEL_ID_CANYON, PALETTE_ACT_2);
+        }
+    }
+    const int quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
     if (id == LEVEL_ID_BLOOD_MOOR && quest >= CAIN_QUEST_RESCUED) {
         Population_AddCain(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
                            PALETTE_ACT_1);
@@ -873,7 +889,12 @@ static void Game__DrawWarpName(const SceneGame *scene, int camera_x, int camera_
     if (scene->found_warp != NO_WARP) {
         const SDL_Rect bounds = LevelMap_GetWarpBounds(scene->map, scene->found_warp);
         const int      area   = LevelMap_GetWarpLevel(scene->map, scene->found_warp);
-        Label_SetText(scene->loot_label, Game__GetAreaName(scene, area));
+        char           text[96];
+        // The journal tells which of the seven tombs is the right one
+        const bool real = area == Quests_GetTrueTomb(Game__GetSeed()) &&
+                          GamePanels_GetQuest(scene->panels, QUEST_ARCANE) >= QUEST_STAGE_DONE;
+        snprintf(text, sizeof(text), real ? "%s (the Seventh Sign)" : "%s", Game__GetAreaName(scene, area));
+        Label_SetText(scene->loot_label, text);
         Label_Draw(scene->loot_label, bounds.x + (bounds.w / 2) - camera_x, SDL_max(bounds.y - camera_y, 30));
     }
 }
@@ -965,11 +986,19 @@ static void Game__DrawRays(const SceneGame *scene, int camera_x, int camera_y) {
     }
 }
 
+// The snakes have put out the sun of the desert
+static bool Game__IsEclipse(const SceneGame *scene) {
+    const int stage = GamePanels_GetQuest(scene->panels, QUEST_SUN);
+    return LevelMap_GetAct(scene->map) == 2 && !LevelMap_IsCave(scene->map) &&
+           (stage == QUEST_STAGE_GIVEN || stage == QUEST_STAGE_ENTERED);
+}
+
 static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
     const int   light = GamePanels_GetItemStat(scene->panels, ITEM_STAT_LIGHT);
     MapObject   missiles[MAX_LIGHTS];
-    const float dawn = Game__GetDawn(scene);
-    Lights_Begin(scene->lights, CAVE_BRIGHTNESS + ((DAWN_BRIGHTNESS - CAVE_BRIGHTNESS) * dawn));
+    const float dawn  = Game__GetDawn(scene);
+    const float night = LevelMap_IsCave(scene->map) ? CAVE_BRIGHTNESS : ECLIPSE_BRIGHTNESS;
+    Lights_Begin(scene->lights, night + ((DAWN_BRIGHTNESS - night) * dawn));
     for (int i = 0; dawn > 0 && i < scene->ray_count; i++) {
         Game__AddLight(scene, scene->rays[i].x, scene->rays[i].y, camera_x, camera_y, RAY_LIGHT, 0.6F * dawn);
     }
@@ -1050,7 +1079,7 @@ void Game_Render(void *scene_ref) {
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
-        if (LevelMap_IsCave(scene->map)) {
+        if (LevelMap_IsCave(scene->map) || Game__IsEclipse(scene)) {
             Game__DrawDarkness(scene, x, y);
             Game__DrawRays(scene, x, y);
         }
@@ -1240,13 +1269,16 @@ static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
     return result;
 }
 
-enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE, PROGRESS_QUEST };
+enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE, PROGRESS_QUEST, PROGRESS_STAFF };
 
 // What somebody says about a quest, or false if there is nothing to say
 static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person, SpokenLine *line) {
     const int *stages = GamePanels_GetQuests(scene->panels);
     if (quest == NO_QUEST || person == NO_PERSON) {
         return false;
+    }
+    if (quest == QUEST_STAFF) {
+        return Quests_GetStaffLine(person, stages[QUEST_STAFF], line);
     }
     return quest == QUEST_CAIN ? Conversation_GetCainLine(person, Quests_IsOffered(QUEST_CAIN, stages),
                                                           (CainQuest)stages[QUEST_CAIN], line)
@@ -1466,6 +1498,10 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
         }
         return;
     }
+    if (quest == QUEST_STAFF) {
+        GamePanels_SetQuest(scene->panels, QUEST_STAFF, Quests_AdvanceStaff(person, old));
+        return;
+    }
     const int stage = Quests_Advance((QuestId)quest, person, GamePanels_GetQuests(scene->panels));
     if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED && !Game__GiveHireling(scene)) {
         return;
@@ -1571,15 +1607,17 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     Dialog_Say(scene->dialog, &line);
 }
 
-// The hero says something about the first act
-static void Game__Comment(const SceneGame *scene, const char *event) {
+// The hero says something about what happens in an act
+static void Game__CommentAct(const SceneGame *scene, int act, const char *event) {
     char sound[64];
-    snprintf(sound, sizeof(sound), "ESOUND_%s_ACT1_%s", HeroClass_GetName(current_hero.hero_class), event);
+    snprintf(sound, sizeof(sound), "ESOUND_%s_ACT%d_%s", HeroClass_GetName(current_hero.hero_class), act, event);
     for (char *ch = sound; *ch != '\0'; ch++) {
         *ch = (char)toupper((unsigned char)*ch);
     }
     Dialog_PlayVoice(scene->dialog, sound);
 }
+
+static void Game__Comment(const SceneGame *scene, const char *event) { Game__CommentAct(scene, 1, event); }
 
 static void Game__FinishDen(SceneGame *scene) {
     if (GamePanels_GetQuest(scene->panels, QUEST_DEN) < QUEST_STAGE_DONE) {
@@ -1595,10 +1633,15 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         const char *message;
         const char *comment;
     } ends[QUEST_COUNT] = {
-        [QUEST_RAVEN]    = {"Blood Raven is dead. Return to Kashya for a reward", "COMPLETE_BURIAL"  },
-        [QUEST_TOWER]    = {"The Countess is dead. Her treasure is yours",        "COMPLETE_TOWER"   },
-        [QUEST_TOOLS]    = {"You found the Horadric Malus. Return to Charsi",     NULL               },
-        [QUEST_ANDARIEL] = {"Andariel is dead. Warriv can take you to the east",  "COMPLETE_ANDARIEL"},
+        [QUEST_RAVEN]    = {"Blood Raven is dead. Return to Kashya for a reward",   "COMPLETE_BURIAL"  },
+        [QUEST_TOWER]    = {"The Countess is dead. Her treasure is yours",          "COMPLETE_TOWER"   },
+        [QUEST_TOOLS]    = {"You found the Horadric Malus. Return to Charsi",       NULL               },
+        [QUEST_ANDARIEL] = {"Andariel is dead. Warriv can take you to the east",    "COMPLETE_ANDARIEL"},
+        [QUEST_RADAMENT] = {"Radament is dead. Return to Atma for a reward",        "COMPLETE_RADAMENT"},
+        [QUEST_SUN]      = {"The sun shines again. Return to Drognan",              "COMPLETE_TAINTED" },
+        [QUEST_ARCANE]   = {"The journal opens a portal to the Canyon of the Magi", NULL               },
+        [QUEST_SUMMONER] = {"The Summoner is dead. Return to Drognan",              "COMPLETE_SUMMONER"},
+        [QUEST_TOMBS]    = {"Duriel is dead. Return to Jerhyn",                     "COMPLETE_TOMBS"   },
     };
     if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
         return;
@@ -1608,7 +1651,37 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         GamePanels_ShowMessage(scene->panels, ends[quest].message);
     }
     if (ends[quest].comment != NULL) {
-        Game__Comment(scene, ends[quest].comment);
+        Game__CommentAct(scene, Quests_GetInfo(quest)->act, ends[quest].comment);
+    }
+    if (quest == QUEST_ARCANE && scene->areas[LEVEL_ID_ARCANE].map != NULL) {
+        Game__PlaceQuestThings(scene, LEVEL_ID_ARCANE);
+    }
+}
+
+// Parts of the staff, for everybody in the company
+static void Game__AddStaffParts(SceneGame *scene, int parts) {
+    const int old  = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+    const int next = old | parts;
+    if (next == old) {
+        return;
+    }
+    GamePanels_SetQuest(scene->panels, QUEST_STAFF, next);
+    if ((parts & STAFF_QUEST_PLACED) != 0) {
+        const int tomb = Quests_GetTrueTomb(Game__GetSeed());
+        GamePanels_ShowMessage(scene->panels, "The staff opens the way into the chamber of Tal Rasha");
+        if (scene->areas[tomb].map != NULL) {
+            Game__PlaceQuestThings(scene, tomb);
+        }
+    } else if ((next & STAFF_QUEST_WHOLE) == STAFF_QUEST_WHOLE && (old & STAFF_QUEST_WHOLE) != STAFF_QUEST_WHOLE) {
+        GamePanels_ShowMessage(scene->panels, "The cube joins the shaft and the amulet: you have the Horadric Staff");
+    } else if ((parts & STAFF_QUEST_CUBE) != 0) {
+        GamePanels_ShowMessage(scene->panels, "You found the Horadric Cube");
+    } else if ((parts & STAFF_QUEST_SHAFT) != 0) {
+        GamePanels_ShowMessage(scene->panels, "You found the Staff of Kings");
+    } else if ((parts & STAFF_QUEST_AMULET) != 0) {
+        GamePanels_ShowMessage(scene->panels, "You found the Amulet of the Viper");
+    } else if ((parts & STAFF_QUEST_SCROLL) != 0) {
+        GamePanels_ShowMessage(scene->panels, "You found the Horadric Scroll. Cain may be able to read it");
     }
 }
 
@@ -1660,7 +1733,9 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
         Game__FinishDen(scene);
     } else if (progress == PROGRESS_RAVEN) {
         Game__FinishQuest(scene, QUEST_RAVEN);
-    } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && stage != QUEST_CAIN) {
+    } else if (progress == PROGRESS_STAFF && stage > 0 && stage < STAFF_QUEST_COUNT) {
+        Game__AddStaffParts(scene, stage & ~(int)STAFF_QUEST_READ);
+    } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && stage != QUEST_CAIN && stage != QUEST_STAFF) {
         Game__FinishQuest(scene, (QuestId)stage);
     } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
         Game__AdvanceCain(scene, (CainQuest)stage);
@@ -1678,18 +1753,21 @@ static void Game__UpdateQuest(SceneGame *scene) {
     if (scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters != NULL) {
         GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters));
     }
-    if (scene->area == LEVEL_ID_DEN_OF_EVIL && GamePanels_GetQuest(scene->panels, QUEST_DEN) == QUEST_STAGE_GIVEN) {
-        GamePanels_SetQuest(scene->panels, QUEST_DEN, QUEST_STAGE_ENTERED);
-        Game__Comment(scene, "FIND_DEN");
-    }
     for (int i = 0; i < QUEST_COUNT; i++) {
-        const int level = Quests_GetInfo((QuestId)i)->level;
-        if (i != QUEST_CAIN && level != 0 && scene->area == level &&
-            GamePanels_GetQuest(scene->panels, (QuestId)i) == QUEST_STAGE_GIVEN) {
-            GamePanels_SetQuest(scene->panels, (QuestId)i, QUEST_STAGE_ENTERED);
-            if (i == QUEST_RAVEN) {
-                Game__Comment(scene, "FIND_BURIAL");
-            }
+        static const char *const comments[QUEST_COUNT] = {
+            [QUEST_DEN] = "FIND_DEN",       [QUEST_RAVEN] = "FIND_BURIAL",  [QUEST_RADAMENT] = "FIND_RADAMENT",
+            [QUEST_SUN] = "FIND_CLAWVIPER", [QUEST_ARCANE] = "FIND_ARCANE", [QUEST_TOMBS] = "FIND_TOMB_TRUE"};
+        const int old  = GamePanels_GetQuest(scene->panels, (QuestId)i);
+        const int next = (int)Quests_Enter((QuestId)i, scene->area, GamePanels_GetQuests(scene->panels));
+        if (next == old) {
+            continue;
+        }
+        GamePanels_SetQuest(scene->panels, (QuestId)i, next);
+        if (i == QUEST_SUN && next == QUEST_STAGE_GIVEN) {
+            GamePanels_ShowMessage(scene->panels, "The sun goes out. Somebody in the town may know why");
+        }
+        if (next == QUEST_STAGE_ENTERED && comments[i] != NULL) {
+            Game__CommentAct(scene, Quests_GetInfo((QuestId)i)->act, comments[i]);
         }
     }
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
@@ -1885,8 +1963,15 @@ static bool Game__UseThing(SceneGame *scene, int index) {
             GamePanels_ShowMessage(scene->panels, "The portal leads nowhere");
             return false;
         }
-        const LevelMap *map   = scene->areas[other].map;
-        const PathPoint place = other == LEVEL_ID_STONY_FIELD ? LevelMap_GetGoal(map) : LevelMap_GetStart(map);
+        const LevelMap   *map   = scene->areas[other].map;
+        PathPoint         place = LevelMap_GetStart(map);
+        const Population *there = scene->areas[other].population;
+        for (int i = 0; i < (int)Population_GetCount(there); i++) { // Where the way back begins
+            int back;
+            if (Population_GetUse(there, i, &back) == THING_USE_PORTAL && back == scene->area) {
+                place = Population_GetSubtile(there, i);
+            }
+        }
         GameSound_Play(&scene->travel_sound);
         Game__EnterArea(scene, other, Game__FindFreeSubtile(map, place));
         if (other == LEVEL_ID_TRISTRAM) {
@@ -1912,6 +1997,48 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         Game__FinishQuest(scene, QUEST_TOOLS);
         Game__TellProgress(scene, PROGRESS_QUEST, QUEST_TOOLS);
         return false;
+    case THING_USE_PART:
+    case THING_USE_ALTAR: {
+        const int part = use == THING_USE_ALTAR ? (int)STAFF_QUEST_AMULET : number;
+        if ((GamePanels_GetQuest(scene->panels, QUEST_STAFF) & part) != 0 &&
+            (use == THING_USE_PART || GamePanels_GetQuest(scene->panels, QUEST_SUN) >= QUEST_STAGE_DONE)) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+            return false;
+        }
+        Population_Activate(scene->population, index);
+        if (use == THING_USE_ALTAR) {
+            Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_TAINTEDSUNALTAR");
+            Game__FinishQuest(scene, QUEST_SUN);
+            Game__TellProgress(scene, PROGRESS_QUEST, QUEST_SUN);
+        }
+        Game__AddStaffParts(scene, part);
+        Game__TellProgress(scene, PROGRESS_STAFF, part);
+        return false;
+    }
+    case THING_USE_ORIFICE: {
+        const int parts = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+        if ((parts & STAFF_QUEST_PLACED) != 0) {
+            return false;
+        }
+        if ((parts & STAFF_QUEST_WHOLE) != STAFF_QUEST_WHOLE) {
+            GamePanels_ShowMessage(scene->panels, "Something belongs here. It has the form of a staff");
+            return false;
+        }
+        Population_Activate(scene->population, index);
+        Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_DOOR_DURIEL");
+        Game__AddStaffParts(scene, STAFF_QUEST_PLACED);
+        Game__TellProgress(scene, PROGRESS_STAFF, STAFF_QUEST_PLACED);
+        return false;
+    }
+    case THING_USE_JOURNAL: {
+        const SpokenLine line = {"A2Q4SuccessfulNarrator", "ESOUND_NARRATOR_ACT2_Q4_JOURNAL"};
+        scene->trader         = NOBODY;
+        Dialog_Open(scene->dialog, Population_GetName(scene->population, index), 1U << DIALOG_CHOICE_LEAVE);
+        Dialog_Say(scene->dialog, &line);
+        Game__FinishQuest(scene, QUEST_ARCANE);
+        Game__TellProgress(scene, PROGRESS_QUEST, QUEST_ARCANE);
+        return false;
+    }
     default:
         return false;
     }
@@ -2153,6 +2280,11 @@ static void Game__UpdateWarp(SceneGame *scene) {
         return;
     }
     const int other = LevelMap_GetWarpLevel(scene->map, wanted);
+    if (other == LEVEL_ID_HAREM && scene->area == LEVEL_ID_ACT_2_TOWN &&
+        GamePanels_GetQuest(scene->panels, QUEST_ARCANE) == QUEST_STAGE_UNKNOWN) {
+        GamePanels_ShowMessage(scene->panels, "The guards do not let you into the palace. Talk to Drognan first");
+        return;
+    }
     if (other == NO_AREA || !Game__LoadArea(scene, other)) {
         GamePanels_ShowMessage(scene->panels, "The way is blocked");
         return;

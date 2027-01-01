@@ -5,6 +5,7 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "../common/Maze.h"
+#include "../common/Quests.h"
 #include "../common/Regions.h"
 #include "../common/Wilderness.h"
 #include "../types/DS1.h"
@@ -32,6 +33,8 @@
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define CRYPT_TYPE       4       // Of tiles
 #define DESERT_TYPE      16
+#define FIRST_KING_TOMB  66 // One of them is that of Tal Rasha
+#define LAST_KING_TOMB   72
 #define DESERT_TILE_SETS 0x180103U
 #define ACT_2_WAYPOINT   10 // Number of the object in the layouts
 #define FIRST_WILD_WAY   5  // Entrances in the wilderness have special tiles with these numbers
@@ -891,7 +894,8 @@ static const struct {
     {31,                   MAZE_SPECIAL_CATHEDRAL},
     {49,                   MAZE_SPECIAL_RADAMENT },
     {60,                   MAZE_SPECIAL_CUBE     },
-    {61,                   MAZE_SPECIAL_CHEST    },
+    {54,                   MAZE_SPECIAL_PORTAL   },
+    {61,                   MAZE_SPECIAL_ALTAR    },
     {64,                   MAZE_SPECIAL_TREASURE },
     {92,                   MAZE_SPECIAL_DOWN     }
 };
@@ -903,8 +907,13 @@ static void LevelMap__AddSpecial(MazePlan *plan, MazeSpecial special) {
 }
 
 // The levels below have the ids that follow. Caves tell with the number of the way whether it leads on or down.
-static void LevelMap__ChooseSpecials(const LevelInfo *info, MazePlan *plan) {
+static void LevelMap__ChooseSpecials(const LevelInfo *info, MazePlan *plan, uint32_t seed) {
     bool single = false;
+    if (info->id >= FIRST_KING_TOMB && info->id <= LAST_KING_TOMB) {
+        const bool real = info->id == Quests_GetTrueTomb(seed);
+        LevelMap__AddSpecial(plan, real ? MAZE_SPECIAL_ORIFICE : MAZE_SPECIAL_TREASURE);
+        LevelMap__AddSpecial(plan, MAZE_SPECIAL_CHEST);
+    }
     for (size_t i = 0; i < SDL_arraysize(level_specials); i++) {
         if (level_specials[i].level == info->id) {
             LevelMap__AddSpecial(plan, level_specials[i].special);
@@ -948,7 +957,7 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
     MazePlan plan = {.kind  = mazes[style].kind,
                      .rooms = mazes[style].rooms > 0 ? mazes[style].rooms : info->rooms,
                      .seed  = info->id == LEVEL_ID_DEN_OF_EVIL ? seed : seed ^ LevelMap__Hash((uint32_t)info->id)};
-    LevelMap__ChooseSpecials(info, &plan);
+    LevelMap__ChooseSpecials(info, &plan, seed);
     Maze maze;
     Maze_Generate(&maze, &plan);
     if (!LevelMap__LoadTileSets(&map->town_tiles, types, info->type, ALL_TILE_SETS)) {

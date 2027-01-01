@@ -34,7 +34,9 @@ static void visit(const Maze *cave, int index, int *seen) {
 
 static void generate(Maze *maze, MazeKind kind, int rooms, uint32_t seed, const MazeSpecial *specials, int count) {
     MazePlan plan = {.kind = kind, .rooms = rooms, .seed = seed, .special_count = count};
-    memcpy(plan.specials, specials, (size_t)count * sizeof(MazeSpecial));
+    for (int i = 0; i < count; i++) {
+        plan.specials[i] = specials[i];
+    }
     Maze_Generate(maze, &plan);
 }
 
@@ -123,6 +125,30 @@ int main(void) {
                 lasts += (maze.rooms[i].exits & (maze.rooms[i].exits - 1)) == 0;
             }
             assert(lasts >= count);
+        }
+    }
+
+    // Rooms of the second act
+    for (uint32_t seed = 0; seed < 300; seed++) {
+        static const MazeSpecial altar = MAZE_SPECIAL_ALTAR;
+        static const MazeSpecial queen = MAZE_SPECIAL_TREASURE;
+        static const MazeSpecial last  = MAZE_SPECIAL_PORTAL;
+        Maze                     maze;
+        int                      queens = 0;
+        generate(&maze, MAZE_KIND_TOMB, 12, seed, &altar, 1);
+        assert(maze.room_count == 1 && maze.rooms[0].preset == 480 && maze.rooms[0].file == 1);
+        generate(&maze, MAZE_KIND_LAIR, 12, seed, &queen, 1);
+        for (int i = 0; i < maze.room_count; i++) {
+            queens += maze.rooms[i].preset == 509 && maze.rooms[i].exits == MAZE_EXIT_SOUTH;
+            assert(maze.rooms[i].preset <= 500 || maze.rooms[i].preset == 509);
+        }
+        assert(queens == 1);
+        generate(&maze, MAZE_KIND_CELLAR, 4, seed, &last, 1);
+        assert(maze.rooms[0].file == 4 && maze.rooms[3].file == 4 && maze.rooms[1].file < 3);
+        generate(&maze, MAZE_KIND_ARCANE, 21, seed, NULL, 0);
+        assert(maze.rooms[maze.entrance].file == 5);
+        for (int i = 0; i < maze.room_count; i++) {
+            assert(maze.rooms[i].file != 3);
         }
     }
     return 0;

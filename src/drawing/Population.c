@@ -2,6 +2,7 @@
 #include "../common/Chests.h"
 #include "../common/FileManager.h"
 #include "../common/GameText.h"
+#include "../common/HeroSave.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../common/Walker.h"
@@ -18,6 +19,9 @@
 #define TORCH_TABLE_ID    37
 #define WAYPOINT_TABLE_ID 119
 #define FIRE_TABLE_ID     39
+#define FIRST_BRAZIER     283 // Of the second act
+#define LAST_BRAZIER      287
+#define WAYPOINT_FUNCTION 23 // What happens to those who use it
 #define WANDER_RADIUS     4  // Subtiles
 #define WARP_DISTANCE     10 // No chests closer to the way to another level
 
@@ -66,31 +70,48 @@ static const CharacterKind character_kinds[] = {
     {2, 24, "JE", "Jerhyn",       false},
     {2, 25, "M1", NULL,           false},
     {2, 26, "M2", NULL,           false},
+    {2, 57, "TX", "Tyrael",       false}, // In the chamber behind the tomb
 };
 
 enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED };
 static const char *object_mode_tokens[] = {"nu", "op", "on"};
 
 static const ObjectKind object_kinds[] = {
-    {1, 1,   37,                OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // Torch
-    {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // Bonfire
-    {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, // Banners
-    {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, //
-    {1, 6,   17,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  0}, // Cairn Stones
-    {1, 7,   18,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  1}, //
-    {1, 8,   19,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  2}, //
-    {1, 9,   20,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  3}, //
-    {1, 10,  21,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",     THING_USE_STONE,  4}, //
-    {1, 11,  22,                OBJECT_MODE_NEUTRAL, false, NULL,              THING_USE_NONE,   0}, //
-    {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint",        THING_USE_NONE,   0}, // Waypoint
-    {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",           THING_USE_NONE,   0}, // Stash
-    {1, 12,  30,                OBJECT_MODE_NEUTRAL, false, "Tree of Inifuss", THING_USE_TREE,   0},
-    {1, 26,  26,                OBJECT_MODE_NEUTRAL, false, "Cain's Gibbet",   THING_USE_GIBBET, 0},
-    {1, 25,  8,                 OBJECT_MODE_NEUTRAL, false, "Moldy Tome",      THING_USE_BOOK,   0}, // About the Countess
-    {1, 36,  108,               OBJECT_MODE_NEUTRAL, false, "Horadric Malus",  THING_USE_MALUS,  0}, // The tools of Charsi
-    {1, 43,  160,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, // The fires of Tristram
-    {1, 44,  161,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //
-    {1, 45,  162,               OBJECT_MODE_OPENED,  false, NULL,              THING_USE_NONE,   0}, //
+    {1, 1,   37,                OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, // Torch
+    {1, 2,   39,                OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, // Bonfire
+    {1, 3,   35,                OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, // Banners
+    {1, 4,   36,                OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
+    {1, 6,   17,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",       THING_USE_STONE,   0                 }, // Cairn Stones
+    {1, 7,   18,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",       THING_USE_STONE,   1                 }, //
+    {1, 8,   19,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",       THING_USE_STONE,   2                 }, //
+    {1, 9,   20,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",       THING_USE_STONE,   3                 }, //
+    {1, 10,  21,                OBJECT_MODE_NEUTRAL, false, "Cairn Stone",       THING_USE_STONE,   4                 }, //
+    {1, 11,  22,                OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
+    {1, 52,  WAYPOINT_TABLE_ID, OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // Waypoint
+    {1, 102, STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",             THING_USE_NONE,    0                 }, // Stash
+    {1, 12,  30,                OBJECT_MODE_NEUTRAL, false, "Tree of Inifuss",   THING_USE_TREE,    0                 },
+    {1, 26,  26,                OBJECT_MODE_NEUTRAL, false, "Cain's Gibbet",     THING_USE_GIBBET,  0                 },
+    {1, 25,  8,                 OBJECT_MODE_NEUTRAL, false, "Moldy Tome",        THING_USE_BOOK,    0                 }, // About the Countess
+    {1, 36,  108,               OBJECT_MODE_NEUTRAL, false, "Horadric Malus",    THING_USE_MALUS,   0                 }, // The tools of Charsi
+    {1, 43,  160,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, // The fires of Tristram
+    {1, 44,  161,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, //
+    {1, 45,  162,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, //
+    {2, 10,  156,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 },
+    {2, 88,  288,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the cellars
+    {2, 115, 323,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the sewers
+    {2, 134, 402,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the canyon and the sanctuary
+    {2, 21,  STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",             THING_USE_NONE,    0                 },
+    {2, 53,  283,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, // Braziers
+    {2, 93,  285,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
+    {2, 94,  286,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
+    {2, 95,  287,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
+    {2, 120, 355,               OBJECT_MODE_NEUTRAL, false, "Chest",             THING_USE_PART,    STAFF_QUEST_SCROLL},
+    {2, 109, 354,               OBJECT_MODE_NEUTRAL, false, "Chest",             THING_USE_PART,    STAFF_QUEST_CUBE  },
+    {2, 121, 356,               OBJECT_MODE_NEUTRAL, false, "Chest",             THING_USE_PART,    STAFF_QUEST_SHAFT },
+    {2, 23,  149,               OBJECT_MODE_NEUTRAL, false, "Tainted Sun Altar", THING_USE_ALTAR,   0                 },
+    {2, 126, 152,               OBJECT_MODE_NEUTRAL, false, "Orifice",           THING_USE_ORIFICE, 0                 },
+    {2, 14,  357,               OBJECT_MODE_NEUTRAL, false, "Horazon's Journal", THING_USE_JOURNAL, 0                 },
+    {2, 89,  298,               OBJECT_MODE_OPENED,  false, "Portal",            THING_USE_PORTAL,  0                 }, // Of the Arcane Sanctuary
 };
 
 typedef struct Entity {
@@ -218,8 +239,11 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
-    entity->waypoint  = kind->table_id == WAYPOINT_TABLE_ID;
-    entity->light     = kind->table_id == TORCH_TABLE_ID || kind->table_id == FIRE_TABLE_ID;
+    const int operate = DataTable_GetInt(objects, row, "OperateFn");
+    entity->waypoint  = operate == WAYPOINT_FUNCTION;
+    entity->light     = kind->table_id == TORCH_TABLE_ID || kind->table_id == FIRE_TABLE_ID ||
+                    kind->use == THING_USE_PORTAL ||
+                    (kind->table_id >= FIRST_BRAZIER && kind->table_id <= LAST_BRAZIER);
     entity->offset_x  = DataTable_GetInt(objects, row, "Xoffset");
     entity->offset_y  = DataTable_GetInt(objects, row, "Yoffset");
     entity->character = Population__FindImages(population, kind);
@@ -231,12 +255,14 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     }
     entity->use    = kind->use;
     entity->number = kind->number;
-    if (kind->use != THING_USE_NONE) {
+    if (kind->use == THING_USE_PORTAL) {
+        entity->number = LevelMap_GetLevelId(map) == LEVEL_ID_ARCANE ? LEVEL_ID_CELLAR_3 : LEVEL_ID_ARCANE;
+    } else if (kind->use != THING_USE_NONE) {
         entity->opening = Population__LoadObject(objects, row, OBJECT_MODE_OPERATING, palette_name);
         entity->open    = Population__LoadObject(objects, row, OBJECT_MODE_OPENED, palette_name);
     }
     // Only the one in the town works from the beginning
-    if (entity->waypoint && LevelMap_GetLevelId(map) != 0) {
+    if (entity->waypoint && LevelMap_GetLevelId(map) != 0 && !LevelMap_IsTown(map, LevelMap_GetLevelId(map))) {
         Character *dark = Population__LoadObject(objects, row, OBJECT_MODE_NEUTRAL, palette_name);
         if (dark != NULL) {
             entity->open      = entity->character;
@@ -486,6 +512,15 @@ void Population_OpenChest(Population *population, int index) {
 ThingUse Population_GetUse(const Population *population, int index, int *number) {
     *number = population->entities[index].number;
     return population->entities[index].use;
+}
+
+int Population_FindUse(const Population *population, ThingUse use) {
+    for (int i = 0; i < (int)population->count; i++) {
+        if (population->entities[i].use == use) {
+            return i;
+        }
+    }
+    return NOBODY;
 }
 
 static Entity *Population__AddEntity(Population *population) {

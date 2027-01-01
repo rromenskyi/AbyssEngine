@@ -9,8 +9,10 @@
 #include <stdlib.h>
 
 #define WIDTH          320
-#define WAYPOINT_COUNT 9 // Of the first act
+#define ROW_COUNT      9
+#define WAYPOINT_COUNT 39
 #define ACT_COUNT      5
+#define TAB_HEIGHT     30
 #define TAB_WIDTH      63
 #define TITLE_Y        34
 #define ROW_X          16 // Of the first icon, relative to the panel
@@ -23,9 +25,13 @@
 #define FRAME_CURRENT  2
 #define FRAME_UNKNOWN  3
 
+// The number of the first waypoint of each act, and the end
+static const int first_waypoints[ACT_COUNT + 1] = {0, 9, 18, 27, 30, WAYPOINT_COUNT};
+
 struct WaypointPanel {
     int     x;
     int     y;
+    int     act; // That is shown, starts at 0
     Sprite *background;
     Sprite *icons;
     Sprite *tabs;
@@ -87,25 +93,42 @@ void WaypointPanel_Destroy(WaypointPanel **panel) {
     *panel = NULL;
 }
 
+void WaypointPanel_Open(WaypointPanel *panel, int current) {
+    panel->act = 0;
+    while (panel->act + 1 < ACT_COUNT && current >= first_waypoints[panel->act + 1]) {
+        panel->act++;
+    }
+}
+
+bool WaypointPanel_ClickTab(WaypointPanel *panel, int x, int y) {
+    const int tab = (x - panel->x - 2) / TAB_WIDTH;
+    if (x < panel->x + 2 || tab >= ACT_COUNT || y < panel->y || y >= panel->y + TAB_HEIGHT) {
+        return false;
+    }
+    panel->act = tab;
+    return true;
+}
+
 int WaypointPanel_FindAt(const WaypointPanel *panel, int x, int y) {
     const int from_x = x - panel->x - ROW_X;
     const int from_y = y - panel->y - ROW_Y;
-    if (from_x < 0 || from_x >= ROW_WIDTH || from_y < 0 || from_y >= WAYPOINT_COUNT * ROW_PITCH) {
+    if (from_x < 0 || from_x >= ROW_WIDTH || from_y < 0 || from_y >= ROW_COUNT * ROW_PITCH) {
         return NO_WAYPOINT;
     }
-    return from_y / ROW_PITCH;
+    const int result = first_waypoints[panel->act] + (from_y / ROW_PITCH);
+    return result < first_waypoints[panel->act + 1] ? result : NO_WAYPOINT;
 }
 
 void WaypointPanel_Draw(WaypointPanel *panel, uint64_t known, int current, int mouse_x, int mouse_y) {
     const int pointed = WaypointPanel_FindAt(panel, mouse_x, mouse_y);
     Sprite_DrawMulti(panel->background, 0, panel->x, panel->y, 2, 2);
     for (int i = 0; i < ACT_COUNT; i++) {
-        Sprite_DrawMulti(panel->tabs, (uint32_t)((i * 2) + (i == 0 ? 0 : 1)), panel->x + 2 + (i * TAB_WIDTH), panel->y,
-                         1, 1);
+        Sprite_DrawMulti(panel->tabs, (uint32_t)((i * 2) + (i == panel->act ? 0 : 1)), panel->x + 2 + (i * TAB_WIDTH),
+                         panel->y, 1, 1);
     }
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
-    for (int i = 0; i < WAYPOINT_COUNT; i++) {
-        const int  y     = panel->y + ROW_Y + (i * ROW_PITCH);
+    for (int i = first_waypoints[panel->act]; i < first_waypoints[panel->act + 1]; i++) {
+        const int  y     = panel->y + ROW_Y + ((i - first_waypoints[panel->act]) * ROW_PITCH);
         const bool found = (known & (1ULL << i)) != 0;
         const int  frame = i == current ? FRAME_CURRENT : (found ? FRAME_KNOWN : FRAME_UNKNOWN);
         Sprite_DrawMulti(panel->icons, (uint32_t)frame, panel->x + ROW_X + 1, y + 1, 1, 1);
