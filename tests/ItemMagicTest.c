@@ -191,6 +191,17 @@ int main(void) {
     ItemMagic_Enchant(&tables, &hat, 40, ITEM_QUALITY_RARE, &random, &plain);
     assert(plain.quality == ITEM_QUALITY_NORMAL && !plain.unidentified && plain.property_count == 0);
 
+    // Somebody has these already
+    const HeroItem worn = {
+        .code = "dgr", .place = ITEM_PLACE_EQUIPMENT, .x = 4, .y = 1, .ethereal = true, .wear = 7, .maker = "Somebody"};
+    HeroItem same = worn;
+    assert(ItemMagic_Improve(&tables, &dagger, 40, ITEM_QUALITY_RARE, &random, &same));
+    assert(same.quality == ITEM_QUALITY_RARE && same.property_count == 3 && same.place == worn.place);
+    assert(same.x == 4 && same.y == 1 && same.ethereal && same.wear == 7 && strcmp(same.maker, "Somebody") == 0);
+    same = (HeroItem){.code = "cap", .place = ITEM_PLACE_STASH, .x = 3, .grade = ITEM_GRADE_SUPERIOR};
+    assert(!ItemMagic_Improve(&tables, &hat, 40, ITEM_QUALITY_RARE, &random, &same));
+    assert(same.quality == ITEM_QUALITY_NORMAL && same.x == 3 && same.grade == ITEM_GRADE_SUPERIOR);
+
     // All codes can be found again
     for (int i = 0; i < ITEM_STAT_COUNT; i++) {
         assert(ItemStat_Find(ItemStat_GetCode((ItemStat)i)) == (ItemStat)i);

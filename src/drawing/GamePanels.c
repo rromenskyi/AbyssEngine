@@ -689,9 +689,9 @@ static void GamePanels__LoadItems(GamePanels *panels) {
 static void GamePanels__RepairCharms(GamePanels *panels) {
     for (int i = 0; i < panels->inventory.count; i++) {
         InventoryItem *item = &panels->inventory.items[i];
-        if (ItemMagic_IsCharm(item->kind) && item->saved.quality == ITEM_QUALITY_NORMAL) {
-            ItemMagic_Enchant(&panels->magic, item->kind, SDL_max(panels->hero.level, item->kind->level),
-                              ITEM_QUALITY_MAGIC, &panels->random, &item->saved);
+        if (ItemMagic_IsCharm(item->kind) && item->saved.quality == ITEM_QUALITY_NORMAL &&
+            ItemMagic_Improve(&panels->magic, item->kind, SDL_max(panels->hero.level, item->kind->level),
+                              ITEM_QUALITY_MAGIC, &panels->random, &item->saved)) {
             panels->changed = true;
         }
     }
@@ -2008,6 +2008,7 @@ static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
     }
     panels->portal_used = true;
     panels->changed     = true;
+    GameSound_Play(&panels->scroll_sound);
 }
 
 // Returns why an item is of no use now, or NULL
@@ -2057,6 +2058,7 @@ static void GamePanels__Identify(GamePanels *panels, int index) {
     }
     panels->inventory.items[index].saved.unidentified = false;
     GamePanels__ShowMessage(panels, panels->inventory.items[index].saved.title);
+    GameSound_Play(&panels->scroll_sound);
     if (strcmp(panels->inventory.items[identifier].kind->code, "ibk") == 0) {
         panels->inventory.items[identifier].saved.quantity--;
     } else {
@@ -2325,12 +2327,12 @@ static void GamePanels__ImbueItem(GamePanels *panels, int index) {
         GamePanels__ShowMessage(panels, "Charsi can only improve a plain weapon or armor without sockets");
         return;
     }
-    // Only its magic is new
-    HeroItem *saved       = &item->saved;
-    saved->grade          = ITEM_GRADE_NORMAL;
-    saved->property_count = 0;
-    ItemMagic_Enchant(&panels->magic, item->kind, panels->hero.level + IMBUE_LEVELS, ITEM_QUALITY_RARE, &panels->random,
-                      saved);
+    HeroItem *saved = &item->saved;
+    if (!ItemMagic_Improve(&panels->magic, item->kind, panels->hero.level + IMBUE_LEVELS, ITEM_QUALITY_RARE,
+                           &panels->random, saved)) {
+        GamePanels__ShowMessage(panels, "Charsi cannot improve this. Bring her something else");
+        return;
+    }
     saved->unidentified = false;
     GameSound_Play(&panels->repair_sound);
     GamePanels__ShowMessage(panels, saved->title);

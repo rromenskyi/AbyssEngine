@@ -13,6 +13,7 @@
 #define GRAVES_SUM 0x10513396U
 #define CAVE_SUM   0xAEC0C626U
 #define CRYPT_SUM  0x2BA2DE11U
+#define EXTRA_SUM  0x97ED863BU
 
 static uint32_t sum;
 
@@ -81,7 +82,7 @@ static void check(const char *name, uint32_t expected) {
 }
 
 int main(void) {
-    static const WildernessPlan plan = {WILDERNESS_CAMP, true, true, true, true, 123};
+    static const WildernessPlan plan = {WILDERNESS_CAMP, true, true, true, true, 123, 0};
     static Wilderness           w;
     sum = 2166136261U;
     for (uint32_t seed = 0; seed < SEEDS; seed++) {
@@ -94,6 +95,16 @@ int main(void) {
         add_wilderness(&w);
     }
     check("plains", PLAINS_SUM);
+    for (uint32_t seed = 0; seed < SEEDS; seed++) {
+        WildernessPlan more = plan;
+        more.extra          = seed % 2 == 0 ? WILDERNESS_BOOK : WILDERNESS_TOWER;
+        Wilderness_GenerateLevel(&w, &more, (WildernessSide)(seed % WILDERNESS_SIDE_COUNT), seed * 7919U);
+        add_wilderness(&w);
+        for (int i = 0; i < w.pass_count; i++) {
+            add(w.passes[i].width);
+        }
+    }
+    check("extra", EXTRA_SUM);
     for (uint32_t seed = 0; seed < SEEDS; seed++) {
         Wilderness_GenerateGraveyard(&w, (WildernessSide)(seed % WILDERNESS_SIDE_COUNT), seed * 7919U);
         add_wilderness(&w);

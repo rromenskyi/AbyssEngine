@@ -45,6 +45,10 @@ int main(void) {
     assert(Quests_Advance(QUEST_ANDARIEL, PERSON_CAIN, stages) == QUEST_STAGE_DONE);
     assert(Quests_Advance(QUEST_ANDARIEL, PERSON_WARRIV, stages) == QUEST_STAGE_REWARDED);
 
+    assert(Quests_IsFinished(QUEST_TOWER, QUEST_STAGE_DONE) && !Quests_IsFinished(QUEST_TOWER, QUEST_STAGE_ENTERED));
+    assert(!Quests_IsFinished(QUEST_DEN, QUEST_STAGE_DONE) && Quests_IsFinished(QUEST_DEN, QUEST_STAGE_REWARDED));
+    assert(!Quests_IsFinished(QUEST_CAIN, CAIN_QUEST_OPENED) && Quests_IsFinished(QUEST_CAIN, CAIN_QUEST_REWARDED));
+
     // Nobody gives this one, and nobody has to reward it
     assert(!Quests_GetLine(QUEST_TOWER, PERSON_AKARA, stages, &line));
     assert(Quests_Advance(QUEST_TOWER, NO_PERSON, stages) == QUEST_STAGE_UNKNOWN);

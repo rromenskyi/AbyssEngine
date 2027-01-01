@@ -14,8 +14,8 @@ void Stamina_Drink(Stamina *stamina, double max) { *stamina = (Stamina){.amount 
 void Stamina_Update(Stamina *stamina, double max, int drain, StaminaUse use, double seconds) {
     if (use != STAMINA_USE_RUN) {
         stamina->amount += max * (use == STAMINA_USE_WALK ? WALK_GAIN : REST_GAIN) * seconds;
-    } else if (stamina->fresh <= 0) {
-        stamina->amount -= drain * DRAIN_SCALE * seconds;
+    } else if (seconds > stamina->fresh) {
+        stamina->amount -= drain * DRAIN_SCALE * (seconds - stamina->fresh);
     }
     stamina->fresh = stamina->fresh > seconds ? stamina->fresh - seconds : 0;
     if (stamina->amount <= 0) {

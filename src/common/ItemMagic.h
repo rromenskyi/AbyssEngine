@@ -35,6 +35,11 @@ bool ItemMagic_AddProperty(HeroItem *item, const char *code, const char *param, 
 void ItemMagic_Enchant(const MagicTables *tables, const ItemKind *kind, int level, ItemQuality quality,
                        uint32_t *random, HeroItem *item);
 
+// The same for an item that somebody has already. It stays where it is, and how it was made and used does not change.
+// Returns false and leaves it alone if there are not enough affixes for the quality.
+bool ItemMagic_Improve(const MagicTables *tables, const ItemKind *kind, int level, ItemQuality quality,
+                       uint32_t *random, HeroItem *item);
+
 void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item); // Only to some plain items
 
 // Puts a gem, a rune or a jewel into a free socket. Runes in the right order make a runeword. Returns false if it does

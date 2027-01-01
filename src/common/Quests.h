@@ -30,4 +30,7 @@ bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT],
 // The stage after that was said
 QuestStage Quests_Advance(QuestId quest, Person person, const int stages[QUEST_COUNT]);
 
+// Whether nothing is left to do for it
+bool Quests_IsFinished(QuestId quest, int stage);
+
 #endif // ABYSS_QUESTS_H

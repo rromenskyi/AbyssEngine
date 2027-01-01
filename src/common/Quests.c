@@ -55,3 +55,11 @@ QuestStage Quests_Advance(QuestId quest, Person person, const int stages[QUEST_C
     }
     return stage == QUEST_STAGE_DONE && person == info->rewarder && person != NO_PERSON ? QUEST_STAGE_REWARDED : stage;
 }
+
+bool Quests_IsFinished(QuestId quest, int stage) {
+    if (quest == QUEST_CAIN) {
+        return stage >= CAIN_QUEST_REWARDED;
+    }
+    // Without a text about the reward there is none to wait for
+    return stage >= QUEST_STAGE_REWARDED || (stage == QUEST_STAGE_DONE && quests[quest].texts[stage] == NULL);
+}

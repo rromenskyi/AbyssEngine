@@ -1376,15 +1376,16 @@ static void Game__OpenOffers(SceneGame *scene, Person agent) {
 }
 
 // Takes the place of the one before
-static void Game__Hire(SceneGame *scene, const HeroHireling *hireling, int price) {
+static bool Game__Hire(SceneGame *scene, const HeroHireling *hireling, int price) {
     if (!GamePanels_Hire(scene->panels, hireling, price)) {
-        return;
+        return false;
     }
     char text[96];
     snprintf(text, sizeof(text), "%s follows you now", GamePanels_GetHirelingName(hireling));
     GamePanels_ShowMessage(scene->panels, text);
     scene->escorted    = false;
     scene->offer_level = 0;
+    return true;
 }
 
 // The hireling is wherever the hero is, unless somebody was faster
@@ -1437,14 +1438,15 @@ static void Game__TellProgress(const SceneGame *scene, enum Progress progress, i
     Session_SendEvent(Network_GetSession(current_network), SESSION_EVENT_PROGRESS, 0, &content);
 }
 
-// Kashya sends somebody along, unless another one would lose the place
-static void Game__GiveHireling(SceneGame *scene) {
+// Kashya sends somebody along, unless another one would lose the place. Returns false if the hero has to come again.
+static bool Game__GiveHireling(SceneGame *scene) {
     const HeroHireling *current = GamePanels_GetHireling(scene->panels);
-    if (current->name == 0 || current->dead) {
-        const HeroHireling gift = Hirelings_Roll(GamePanels_GetHirelingTable(scene->panels),
-                                                 GamePanels_GetHeroLevel(scene->panels), &scene->random);
-        Game__Hire(scene, &gift, 0);
+    if (current->name != 0 && !current->dead) {
+        return true;
     }
+    const HeroHireling gift = Hirelings_Roll(GamePanels_GetHirelingTable(scene->panels),
+                                             GamePanels_GetHeroLevel(scene->panels), &scene->random);
+    return Game__Hire(scene, &gift, 0);
 }
 
 // The stage of the quest after somebody spoke about it, with everything that comes with it
@@ -1461,10 +1463,10 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
         return;
     }
     const int stage = Quests_Advance((QuestId)quest, person, GamePanels_GetQuests(scene->panels));
-    GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
-    if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED) {
-        Game__GiveHireling(scene);
+    if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED && !Game__GiveHireling(scene)) {
+        return;
     }
+    GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
@@ -1476,7 +1478,11 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
         Dialog_Close(scene->dialog);
     }
     const DialogChoice choice = Dialog_Update(scene->dialog, delta);
-    if (choice == NO_DIALOG_CHOICE || scene->trader == NOBODY) {
+    if (choice == NO_DIALOG_CHOICE) {
+        return;
+    }
+    if (scene->trader == NOBODY) { // It is a book
+        Dialog_Close(scene->dialog);
         return;
     }
     const int    index  = scene->trader;
@@ -1561,7 +1567,6 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     Dialog_Say(scene->dialog, &line);
 }
 
-// Lets the hero say something about the Den of Evil
 // The hero says something about the first act
 static void Game__Comment(const SceneGame *scene, const char *event) {
     char sound[64];
@@ -1683,13 +1688,16 @@ static void Game__UpdateQuest(SceneGame *scene) {
             }
         }
     }
-    // They may also be killed by heroes who do not have the quest, and by allies or poison
-    Area *area = &scene->areas[scene->area];
-    if (area->boss != NOBODY && !area->boss_dead && !Monsters_IsAlive(area->monsters, area->boss)) {
-        const int quest = Regions_Find(scene->area)->quest - 1;
-        area->boss_dead = true;
-        Game__FinishQuest(scene, (QuestId)quest);
-        Game__TellProgress(scene, PROGRESS_QUEST, quest);
+    // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
+    for (int i = 0; i < AREA_COUNT; i++) {
+        Area *area = &scene->areas[i];
+        if (area->monsters != NULL && area->boss != NOBODY && !area->boss_dead &&
+            !Monsters_IsAlive(area->monsters, area->boss)) {
+            const int quest = Regions_Find(i)->quest - 1;
+            area->boss_dead = true;
+            Game__FinishQuest(scene, (QuestId)quest);
+            Game__TellProgress(scene, PROGRESS_QUEST, quest);
+        }
     }
 }
 
@@ -1890,7 +1898,7 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         scene->trader = NOBODY;
         Dialog_Open(scene->dialog, Population_GetName(scene->population, index), 1U << DIALOG_CHOICE_LEAVE);
         Dialog_Say(scene->dialog, &line);
-        return true;
+        return false;
     }
     case THING_USE_MALUS:
         if (GamePanels_GetQuest(scene->panels, QUEST_TOOLS) >= QUEST_STAGE_DONE) {
@@ -3166,9 +3174,10 @@ static void Game__ReadMonsters(SceneGame *scene, SessionEvent *event) {
             Game__OnKill(scene, record.index);
         }
     }
-    if (old && event->target == LEVEL_ID_DEN_OF_EVIL && scene->area == LEVEL_ID_DEN_OF_EVIL &&
-        Monsters_CountAlive(monsters) == 0) {
-        Game__CountDenKill(scene); // The others were faster
+    // Whoever was in the company at that time knows about it already, and for others it does not count
+    if (old && monsters != NULL) {
+        Area *area       = &scene->areas[event->target];
+        area->boss_dead |= area->boss != NOBODY && !Monsters_IsAlive(monsters, area->boss);
     }
 }
 
@@ -3382,6 +3391,10 @@ static void Game__OnDistantKill(void *context, int monster) {
         Monsters_GetPosition(monsters, monster, &x, &y);
         Game__DropTreasure(distant->scene, distant->area, Monsters_GetTreasure(monsters, monster),
                            Monsters_GetLevel(monsters, monster), 0, x, y);
+    }
+    if (distant->area == LEVEL_ID_DEN_OF_EVIL && Monsters_CountAlive(monsters) == 0) {
+        Game__FinishDen(distant->scene);
+        Game__TellProgress(distant->scene, PROGRESS_DEN, 0);
     }
 }
 

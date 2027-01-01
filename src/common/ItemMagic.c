@@ -11,6 +11,7 @@
 #define AFFIX_MODS        3
 #define RARE_AFFIXES_MIN  3
 #define RARE_AFFIXES_MAX  6
+#define IMPROVE_TRIES     50
 #define RARE_AFFIXES_SIDE 3 // Of prefixes and of suffixes
 #define NAME_LENGTH       47
 #define DEFAULT_CHARGES   20
@@ -745,4 +746,23 @@ void ItemMagic_Enchant(const MagicTables *tables, const ItemKind *kind, int leve
         ItemMagic__MakeMagic(tables, kind, level, random, item);
     }
     item->unidentified = item->quality != ITEM_QUALITY_NORMAL;
+}
+
+bool ItemMagic_Improve(const MagicTables *tables, const ItemKind *kind, int level, ItemQuality quality,
+                       uint32_t *random, HeroItem *item) {
+    HeroItem result = {.quantity = item->quantity};
+    for (int tries = 0; tries < IMPROVE_TRIES && result.quality != quality; tries++) {
+        ItemMagic_Enchant(tables, kind, level, quality, random, &result);
+    }
+    if (result.quality != quality) {
+        return false;
+    }
+    result.place    = item->place;
+    result.x        = item->x;
+    result.y        = item->y;
+    result.ethereal = item->ethereal;
+    result.wear     = item->wear;
+    snprintf(result.maker, sizeof(result.maker), "%s", item->maker);
+    *item = result;
+    return true;
 }

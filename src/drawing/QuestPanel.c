@@ -180,11 +180,11 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
                          1, 1);
     }
     for (int i = 0; i < QUEST_COUNT; i++) {
-        const SDL_Rect socket = QuestPanel__GetSocket(panel, i);
-        const int      quest  = Quests_Find(1, i + 1);
-        const int      stage  = quest == NO_QUEST ? 0 : hero->quests[quest];
-        const int      last   = quest == QUEST_CAIN ? (int)CAIN_QUEST_REWARDED : (int)QUEST_STAGE_REWARDED;
-        const int      frame  = stage == 0 ? FRAME_LOCKED : (stage == last ? FRAME_DONE : FRAME_ACTIVE);
+        const SDL_Rect socket   = QuestPanel__GetSocket(panel, i);
+        const int      quest    = Quests_Find(1, i + 1);
+        const int      stage    = quest == NO_QUEST ? 0 : hero->quests[quest];
+        const bool     finished = quest != NO_QUEST && Quests_IsFinished((QuestId)quest, stage);
+        const int      frame    = stage == 0 ? FRAME_LOCKED : (finished ? FRAME_DONE : FRAME_ACTIVE);
         Sprite_DrawMulti(panel->socket, panel->selected == i ? 1 : 0, socket.x, socket.y, 1, 1);
         Sprite_DrawMulti(panel->images[i], (uint8_t)frame, socket.x + IMAGE_OFFSET, socket.y + IMAGE_OFFSET, 1, 1);
     }

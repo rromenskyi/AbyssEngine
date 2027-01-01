@@ -37,6 +37,11 @@ int main(void) {
     assert(stamina.amount == 80 && !stamina.tired);
     assert(run_until_tired(&stamina, 80) > time + 15);
 
+    // Only the time after the potion counts, however long a step is
+    Stamina_Drink(&stamina, 80);
+    Stamina_Update(&stamina, 80, 20, STAMINA_USE_RUN, 40);
+    assert(stamina.amount > 50 && stamina.amount < 60);
+
     // Less room after something was taken off
     Stamina_Fill(&stamina, 80);
     Stamina_Update(&stamina, 40, 20, STAMINA_USE_REST, 0.1);

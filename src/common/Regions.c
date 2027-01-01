@@ -38,8 +38,11 @@ static const struct {
 };
 
 const WildernessPass *Regions_GetEdge(int level, int pass) {
+    if (pass < 0 || pass >= WILDERNESS_MAX_PASSES) {
+        return NULL;
+    }
     for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
-        if (edges[i].level == level && pass < WILDERNESS_MAX_PASSES && edges[i].passes[pass].width > 0) {
+        if (edges[i].level == level && edges[i].passes[pass].width > 0) {
             return &edges[i].passes[pass];
         }
     }
