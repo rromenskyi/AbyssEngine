@@ -73,7 +73,7 @@ static void Sha256__Add(Sha256 *hash, const uint8_t *data, size_t size) {
     }
 }
 
-static void Sha256__Finish(Sha256 *hash, char *result) {
+static void Sha256__Complete(Sha256 *hash) {
     static const uint8_t padding[BLOCK_SIZE] = {0x80};
     const uint64_t       bits                = hash->size * 8;
     const size_t         used                = (size_t)(hash->size % BLOCK_SIZE);
@@ -84,6 +84,10 @@ static void Sha256__Finish(Sha256 *hash, char *result) {
     }
     Sha256__Add(hash, padding, used < end ? end - used : BLOCK_SIZE + end - used);
     Sha256__Add(hash, length, sizeof(length));
+}
+
+static void Sha256__Finish(Sha256 *hash, char *result) {
+    Sha256__Complete(hash);
     for (size_t i = 0; i < 8; i++) {
         snprintf(&result[i * 8], 9, "%08x", (unsigned)hash->state[i]);
     }
@@ -110,4 +114,35 @@ bool Sha256_HashFile(const char *path, char result[SHA256_TEXT_LENGTH + 1]) {
     fclose(file);
     Sha256__Finish(&hash, result);
     return complete;
+}
+
+static void Sha256__FinishBytes(Sha256 *hash, uint8_t result[SHA256_SIZE]) {
+    Sha256__Complete(hash);
+    for (int i = 0; i < SHA256_SIZE; i++) {
+        result[i] = (uint8_t)(hash->state[i / 4] >> (24 - ((i % 4) * 8)));
+    }
+}
+
+void Sha256_Sign(const void *key, size_t key_size, const void *data, size_t size, uint8_t result[SHA256_SIZE]) {
+    uint8_t inner[BLOCK_SIZE] = {0};
+    uint8_t outer[BLOCK_SIZE];
+    if (key_size > BLOCK_SIZE) {
+        Sha256 hash = Sha256__Start();
+        Sha256__Add(&hash, key, key_size);
+        Sha256__FinishBytes(&hash, inner);
+    } else {
+        memcpy(inner, key, key_size);
+    }
+    for (int i = 0; i < BLOCK_SIZE; i++) {
+        outer[i]  = inner[i] ^ 0x5C;
+        inner[i] ^= 0x36;
+    }
+    Sha256 hash = Sha256__Start();
+    Sha256__Add(&hash, inner, sizeof(inner));
+    Sha256__Add(&hash, data, size);
+    Sha256__FinishBytes(&hash, result);
+    hash = Sha256__Start();
+    Sha256__Add(&hash, outer, sizeof(outer));
+    Sha256__Add(&hash, result, SHA256_SIZE);
+    Sha256__FinishBytes(&hash, result);
 }

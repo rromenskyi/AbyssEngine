@@ -3,6 +3,7 @@
 
 #include "HeroLook.h"
 #include "ItemRecord.h"
+#include "Link.h"
 #include "MonsterRecord.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,15 +17,6 @@
 #define SESSION_HOST        0 // The number of the host
 #define SESSION_MAX_AREAS   64
 #define SESSION_NOBODY      (-1)
-
-// A connection that delivers all bytes in order, or breaks. The functions return the number of bytes, zero if nothing
-// is possible now, or a negative number if it is broken.
-typedef struct Link {
-    void *context;
-    int (*send)(void *context, const void *data, size_t size);
-    int (*receive)(void *context, void *data, size_t size);
-    void (*close)(void *context); // Also frees the context
-} Link;
 
 // What a hero looks like. Changes rarely.
 typedef struct SessionHero {

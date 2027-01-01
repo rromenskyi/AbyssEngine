@@ -4,6 +4,7 @@
 #include "common/GameText.h"
 #include "common/Globals.h"
 #include "common/HeroSave.h"
+#include "common/HeroSync.h"
 #include "common/Logging.h"
 #include "common/Platform.h"
 #include "common/Updater.h"
@@ -114,6 +115,8 @@ int main(int argc, char **argv) {
     snprintf(save_path, sizeof(save_path), "%.*ssaves", directory_length, config_path);
     HeroSave_SetDirectory(save_path);
     config_path[directory_length] = '\0';
+    snprintf(save_path, sizeof(save_path), "%sdevices.txt", config_path);
+    HeroSync_CreateSingleton(save_path, HERO_SYNC_PORT);
     if (!test_mode && AbyssConfiguration_GetCheckForUpdates()) {
         Updater_Start(config_path);
     }
@@ -226,6 +229,7 @@ int main(int argc, char **argv) {
             suspended = false;
             VideoManager_SkipTime(SDL_GetTicks() - last_ticks);
             last_ticks = SDL_GetTicks();
+            HeroSync_Restart();
         }
 #endif
         const uint64_t current_ticks = SDL_GetTicks();
@@ -240,6 +244,7 @@ int main(int argc, char **argv) {
 
         TouchManager_Update(tick_delta);
         VideoManager_IsPlayingVideo() ? VideoManager_Update(tick_delta) : Scene_UpdateCurrentScene(tick_delta);
+        HeroSync_Update(tick_delta);
         AudioManager_Update();
         Cursor_Update();
 
@@ -258,6 +263,7 @@ int main(int argc, char **argv) {
     AudioManager_DestroySingleton(); // Destroy this first as it reaches into things via threads
     VideoManager_DestroySingleton();
     Scene_DestroyManager(); // Before what the scenes use
+    HeroSync_DestroySingleton();
     TouchManager_DestroySingleton();
     InputManager_DestroySingleton();
     Label_FinalizeCaches();

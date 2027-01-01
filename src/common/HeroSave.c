@@ -311,7 +311,7 @@ HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const
         return HERO_SAVE_INVALID;
     }
     HeroSave__GetFolder(folder, directory, sizeof(directory));
-    if (folder != NULL && (!HeroSave__CreateDirectory() || !HeroSave__CreateFolder(directory))) {
+    if (!HeroSave__CreateDirectory() || (folder != NULL && !HeroSave__CreateFolder(directory))) {
         return HERO_SAVE_IO_ERROR;
     }
     snprintf(full_name, sizeof(full_name), "%s" HERO_FILE_EXTENSION, file_name);
@@ -338,8 +338,7 @@ HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const
     return rename(new_path, path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
 }
 
-// Without the extension
-static void HeroSave__GetStem(const char *name, char *out, size_t size) {
+void HeroSave_GetStem(const char *name, char *out, size_t size) {
     HeroSave__GetFileName(name, out, size);
     *strrchr(out, '.') = '\0';
 }
@@ -351,7 +350,7 @@ HeroSaveResult HeroSave_Save(HeroSave *hero) {
     if (next.id != 0) {
         HeroStamp_Count(&next.stamp, own_device);
     }
-    HeroSave__GetStem(hero->name, stem, sizeof(stem));
+    HeroSave_GetStem(hero->name, stem, sizeof(stem));
     const HeroSaveResult result = HeroSave_StoreIn(NULL, stem, &next);
     if (result == HERO_SAVE_OK) {
         hero->modified = next.modified;
@@ -406,8 +405,17 @@ HeroSaveResult HeroSave_Delete(const char *name) {
     if (!HeroSave_IsNameValid(name)) {
         return HERO_SAVE_INVALID;
     }
-    HeroSave__GetStem(name, stem, sizeof(stem));
+    HeroSave_GetStem(name, stem, sizeof(stem));
     return HeroSave_RemoveFrom(NULL, stem);
+}
+
+bool HeroSave_Exists(const char *name) {
+    char        file_name[64];
+    char        path[MAX_PATH_LEN];
+    struct stat info;
+    HeroSave__GetFileName(name, file_name, sizeof(file_name));
+    HeroSave__GetPath(NULL, file_name, path, sizeof(path));
+    return stat(path, &info) == 0;
 }
 
 void HeroSave_SetDevice(uint32_t device) { own_device = device; }
@@ -725,7 +733,7 @@ bool HeroSave_Load(const char *name, HeroSave *hero) {
     if (!HeroSave_IsNameValid(name)) {
         return false;
     }
-    HeroSave__GetStem(name, stem, sizeof(stem));
+    HeroSave_GetStem(name, stem, sizeof(stem));
     return HeroSave_LoadFrom(NULL, stem, hero);
 }
 

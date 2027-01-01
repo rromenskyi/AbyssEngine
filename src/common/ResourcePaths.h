@@ -19,6 +19,7 @@
 #define MEDIUM_BUTTON_BLANK "/data/global/ui/FrontEnd/MediumButtonBlank.dc6"
 #define TALL_BUTTON_BLANK   "/data/global/ui/CharSelect/TallButtonBlank.dc6"
 #define SMALL_BUTTON_BLANK  "/data/global/ui/FrontEnd/CancelButtonBlank.dc6"
+#define CHECK_BOX           "/data/global/ui/FrontEnd/clickbox.dc6"
 #define POPUP_OK_CANCEL     "/data/global/ui/FrontEnd/PopUpOkCancel.dc6"
 #define TEXTBOX_BLANK       "/data/global/ui/FrontEnd/textbox.dc6"
 

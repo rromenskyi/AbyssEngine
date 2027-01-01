@@ -25,6 +25,7 @@ Working:
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes
+- Heroes that are the same on all devices of a player in the local network, see [docs/SYNC.md](docs/SYNC.md)
 - Data tables, map tiles (DT1) and map layouts (DS1)
 - The Act I town, drawn from the user's own game files
 - An animated hero (COF/DCC) that walks and runs around the town, with collision and pathfinding
@@ -202,7 +203,8 @@ with `-DABYSS_BUILD_NUMBER=1` and define `ABYSS_UPDATE_URL` and `ABYSS_UPDATE_PR
 - Keep platform-specific code small and make sure all three supported platforms still have a branch.
 - Most functions of SDL return `true` when they worked. `Draw.h` draws rectangles of whole pixels.
 - Never send the bytes of a struct to another computer. Every change of a message or of the world generators raises
-  `SESSION_VERSION` and is described in `docs/PROTOCOL.md`.
+  `SESSION_VERSION` and is described in `docs/PROTOCOL.md`. Whatever a saved hero gets that an older version would
+  lose, like another quest, raises `HERO_SAVE_FORMAT`.
 - Do not add compiler warnings or new dependencies without a good reason.
 
 ### Scenes

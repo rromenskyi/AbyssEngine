@@ -189,3 +189,10 @@ add_test(NAME voice_test COMMAND $<TARGET_FILE:voice_test>)
 add_executable(hero_stamp_test ./HeroStampTest.c ../src/common/HeroStamp.c)
 
 add_test(NAME hero_stamp_test COMMAND $<TARGET_FILE:hero_stamp_test>)
+
+add_executable(sync_test ./SyncTest.c ../src/common/SyncPeer.c ../src/common/SyncHome.c ../src/common/HeroVault.c
+        ../src/common/HeroSave.c ../src/common/HeroStamp.c ../src/common/ItemProperties.c ../src/common/Message.c
+        ../src/util/Random.c ../src/util/Sha256.c)
+target_compile_definitions(sync_test PRIVATE NO_LOGGING)
+
+add_test(NAME sync_test COMMAND $<TARGET_FILE:sync_test>)

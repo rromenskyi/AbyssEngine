@@ -16,13 +16,16 @@ target_sources(${PROJECT_NAME}
         HeroPace.c HeroPace.h
         HeroSave.c HeroSave.h
         HeroStamp.c HeroStamp.h
+        HeroSync.c HeroSync.h
         HeroTable.c HeroTable.h
+        HeroVault.c HeroVault.h
         Hirelings.c Hirelings.h
         Inventory.c Inventory.h
         ItemMagic.c ItemMagic.h
         ItemProperties.c ItemProperties.h
         ItemRecord.c ItemRecord.h
         ItemTable.c ItemTable.h
+        Link.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         Message.c Message.h
@@ -39,6 +42,8 @@ target_sources(${PROJECT_NAME}
         SkillText.c SkillText.h
         Skills.c Skills.h
         Stamina.c Stamina.h
+        SyncHome.c SyncHome.h
+        SyncPeer.c SyncPeer.h
         TextLines.c TextLines.h
         Touch.c Touch.h
         Treasure.c Treasure.h

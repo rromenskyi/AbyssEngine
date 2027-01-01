@@ -20,6 +20,7 @@ typedef int    Length;
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 typedef int       Handle;
 typedef socklen_t Length;
@@ -282,4 +283,39 @@ bool Socket_GetOwnAddress(char address[SOCKET_ADDRESS_LENGTH]) {
                         inet_ntop(AF_INET, &own.sin_addr, address, SOCKET_ADDRESS_LENGTH) != NULL;
     Socket_Destroy(&probe);
     return result;
+}
+
+void Socket_SendPacketToEach(Socket *socket, uint16_t port, const void *data, size_t size) {
+    char  own[SOCKET_ADDRESS_LENGTH];
+    char  address[SOCKET_ADDRESS_LENGTH + 4];
+    char *last = Socket_GetOwnAddress(own) ? strrchr(own, '.') : NULL;
+    if (last == NULL) {
+        return;
+    }
+    *last = '\0';
+    for (int i = 1; i < 255; i++) {
+        snprintf(address, sizeof(address), "%s.%d", own, i);
+        Socket_SendPacket(socket, address, port, data, size);
+    }
+}
+
+void Socket_Wait(int milliseconds) {
+#ifdef _WIN32
+    Sleep((DWORD)milliseconds);
+#else  // _WIN32
+    nanosleep(&(struct timespec){milliseconds / 1000, (milliseconds % 1000) * 1000000L}, NULL);
+#endif // _WIN32
+}
+
+void Socket_GetDeviceName(char *name, size_t size) {
+#ifdef ABYSS_IOS
+    snprintf(name, size, "iPad"); // The system does not tell the real one
+#else                             // ABYSS_IOS
+    char host[256] = "";
+    if (!Socket__IsStarted() || gethostname(host, sizeof(host) - 1) != 0 || host[0] == '\0') {
+        snprintf(host, sizeof(host), "Computer");
+    }
+    host[strcspn(host, ".")] = '\0';
+    snprintf(name, size, "%.*s", (int)size - 1, host);
+#endif                            // ABYSS_IOS
 }

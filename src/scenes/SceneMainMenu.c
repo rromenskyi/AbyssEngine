@@ -1,6 +1,7 @@
 #include "SceneMainMenu.h"
 #include "../common/Globals.h"
 #include "../common/HeroSave.h"
+#include "../common/HeroSync.h"
 #include "../common/Logging.h"
 #include "../common/Updater.h"
 #include "../drawing/Button.h"
@@ -36,6 +37,7 @@ typedef struct SceneMainMenu {
 DEFINE_SCENE_CALLBACKS(MainMenu);
 
 void *MainMenu_Create(void) {
+    HeroSync_EndGame();
     Cursor_SetVisible(true);
 
     AudioManager_PlayMusic(MUSIC_TITLE, true);

@@ -6,11 +6,6 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif // _WIN32
-
 #define QUESTION        0x3F425941U
 #define ANSWER          0x21425941U
 #define ASK_INTERVAL    1000 // Milliseconds
@@ -85,19 +80,11 @@ Network *Network_Join(const SessionHero *hero, const char *address, uint16_t por
     return result;
 }
 
-static void Network__Wait(void) {
-#ifdef _WIN32
-    Sleep(WAIT_TIME);
-#else  // _WIN32
-    nanosleep(&(struct timespec){0, WAIT_TIME * 1000000}, NULL);
-#endif // _WIN32
-}
-
 // Lets the last messages arrive, but not at any price
 static void Network__SayGoodbye(Network *network) {
     Session_Leave(network->session);
     for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
-        Network__Wait();
+        Socket_Wait(WAIT_TIME);
     }
     // Otherwise the session has closed the connection already
     if (Session_GetState(network->session) != SESSION_STATE_OPEN || network->connection == NULL ||
@@ -114,7 +101,7 @@ static void Network__SayGoodbye(Network *network) {
         if (count == SOCKET_BROKEN) {
             return;
         }
-        Network__Wait();
+        Socket_Wait(WAIT_TIME);
     }
 }
 
@@ -179,7 +166,7 @@ void Network_SetAway(Network *network, bool away) {
     Session_SetAway(network->session, away);
     if (away) {
         for (int i = 0; i < GOODBYE_TIME / WAIT_TIME && !Session_Flush(network->session); i++) {
-            Network__Wait();
+            Socket_Wait(WAIT_TIME);
         }
         return;
     }
@@ -239,22 +226,6 @@ static void NetworkSearch__Add(NetworkSearch *search, const FoundGame *game) {
     }
 }
 
-// iPads neither send nor get what is meant for the whole network, and neither do some routers. So ask every address
-// that only differs from the own one in the last number, which is all of a usual home network.
-static void NetworkSearch__AskEach(const NetworkSearch *search, const Message *question) {
-    char  own[SOCKET_ADDRESS_LENGTH];
-    char  address[SOCKET_ADDRESS_LENGTH + 4];
-    char *last = Socket_GetOwnAddress(own) ? strrchr(own, '.') : NULL;
-    if (last == NULL) {
-        return;
-    }
-    *last = '\0';
-    for (int i = 1; i < 255; i++) {
-        snprintf(address, sizeof(address), "%s.%d", own, i);
-        Socket_SendPacket(search->socket, address, search->port, question->data, question->size);
-    }
-}
-
 void NetworkSearch_Update(NetworkSearch *search, uint64_t delta) {
     if (search->socket == NULL) {
         return;
@@ -269,7 +240,7 @@ void NetworkSearch_Update(NetworkSearch *search, uint64_t delta) {
         search->time = ASK_INTERVAL;
         search->questions++;
         if (search->questions % SWEEP_QUESTIONS == 1) {
-            NetworkSearch__AskEach(search, &question);
+            Socket_SendPacketToEach(search->socket, search->port, question.data, question.size);
         }
     }
     for (int i = 0; i < PACKETS_A_FRAME; i++) {

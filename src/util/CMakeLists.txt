@@ -9,6 +9,7 @@ target_sources(${PROJECT_NAME}
         Mutex.c Mutex.h
         PngImage.c PngImage.h
         Process.c Process.h
+        Random.c Random.h
         Sha256.c Sha256.h
         Socket.c Socket.h
         WavDecompress.c WavDecompress.h

@@ -9,6 +9,7 @@ everything under "Done when" can be done in the running game.
 ## Done
 
 - [x] Main menu, hero creation, hero list and saves
+- [x] The same heroes on all devices of a player, see [docs/SYNC.md](docs/SYNC.md)
 - [x] Act I town with its people, animals and objects
 - [x] Walking, running, collision and pathfinding
 - [x] Control panel, inventory, belt and stash

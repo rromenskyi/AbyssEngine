@@ -1,17 +1,20 @@
 #include "SceneHeroList.h"
 #include "../common/Globals.h"
-#include "../common/HeroSave.h"
+#include "../common/HeroSync.h"
+#include "../common/HeroVault.h"
 #include "../common/Logging.h"
 #include "../drawing/Button.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
+#include "SceneDevices.h"
 #include "SceneGame.h"
 #include "SceneMainMenu.h"
 #include "SceneSelectHero.h"
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LIST_X          37
 #define LIST_Y          86
@@ -22,6 +25,9 @@
 #define SLOT_HEIGHT     93
 #define DOUBLE_CLICK_MS 500
 #define NO_HERO         (-1)
+#define BOX_X           18 // In the slot
+#define BOX_Y           61
+#define BOX_SIZE        16
 
 enum ListKey { KEY_ENTER, KEY_ESCAPE, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_MAX };
 
@@ -30,27 +36,37 @@ static const SDL_Scancode key_scancodes[KEY_MAX] = {
     SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,
 };
 
+typedef enum Popup { POPUP_NONE, POPUP_DELETE, POPUP_CHOOSE } Popup;
+
 typedef struct SceneHeroList {
     Sprite   *background_sprite;
     Sprite   *selection_sprite;
     Sprite   *popup_sprite;
+    Sprite   *box_sprite;
     Label    *heading_label;
     Label    *position_label;
     Label    *status_label;
     Label    *popup_labels[3];
     Label    *name_labels[LIST_SLOTS];
     Label    *class_labels[LIST_SLOTS];
+    Label    *share_labels[LIST_SLOTS];
+    char      share_texts[LIST_SLOTS][64];
     Button   *create_button;
     Button   *delete_button;
+    Button   *devices_button;
     Button   *exit_button;
     Button   *ok_button;
     Button   *popup_no_button;
     Button   *popup_yes_button;
+    Button   *popup_here_button;
+    Button   *popup_other_button;
     HeroSave *heroes;
+    bool     *is_split; // For each of them, whether there is another copy to choose from
     int       hero_count;
     int       selected;
     int       first_row;
-    bool      popup_open;
+    Popup     popup;
+    uint32_t  changes; // See HeroSave_GetChanges
     bool      mouse_was_down;
     bool      keys_were_down[KEY_MAX];
     uint64_t  time;
@@ -68,6 +84,27 @@ static Label *HeroList__CreateLabel(const char *font_path, label_align_t horizon
     Label *label = Label_Create(font_path, PALETTE_UNITS);
     Label_SetAlignment(label, horizontal, LABEL_ALIGN_BEGIN);
     return label;
+}
+
+// What the line with the box says
+static void HeroList__UpdateShare(SceneHeroList *scene, int slot) {
+    char        text[64] = "";
+    const int   index    = (scene->first_row * LIST_COLUMNS) + slot;
+    const char *player   = NULL;
+    if (index < scene->hero_count) {
+        const HeroSave *hero = &scene->heroes[index];
+        player               = HeroSync_FindPlayer(hero->id);
+        snprintf(text, sizeof(text), "%s", hero->shared ? "On all devices" : "Only here");
+        if (player != NULL) {
+            snprintf(text, sizeof(text), "Played on %.24s now", player);
+        } else if (hero->shared && scene->is_split[index]) {
+            snprintf(text, sizeof(text), "Played on two devices");
+        }
+    }
+    if (strcmp(text, scene->share_texts[slot]) != 0) {
+        snprintf(scene->share_texts[slot], sizeof(scene->share_texts[slot]), "%s", text);
+        Label_SetText(scene->share_labels[slot], text);
+    }
 }
 
 static void HeroList__UpdateLabels(SceneHeroList *scene) {
@@ -123,9 +160,22 @@ static void HeroList__Select(SceneHeroList *scene, int index) {
 
 static void HeroList__Reload(SceneHeroList *scene) {
     size_t count;
+    char   name[HERO_NAME_MAX_LENGTH + 1] = "";
+    if (scene->selected != NO_HERO && scene->selected < scene->hero_count) {
+        snprintf(name, sizeof(name), "%s", scene->heroes[scene->selected].name);
+    }
     free(scene->heroes);
+    free(scene->is_split);
+    scene->changes    = HeroSave_GetChanges();
     scene->heroes     = HeroSave_List(&count);
     scene->hero_count = (int)count;
+    scene->is_split   = calloc(count + 1, sizeof(bool));
+    FAIL_IF_NULL(scene->is_split);
+    for (int i = 0; i < scene->hero_count; i++) {
+        HeroSave other;
+        scene->is_split[i] = HeroVault_GetOther(scene->heroes[i].id, &other);
+        scene->selected    = strcmp(scene->heroes[i].name, name) == 0 ? i : scene->selected;
+    }
     if (scene->selected >= scene->hero_count) {
         scene->selected = scene->hero_count - 1; // NO_HERO if the list is empty
     }
@@ -137,7 +187,7 @@ static void HeroList__Reload(SceneHeroList *scene) {
 
 static void HeroList__DeleteSelected(SceneHeroList *scene) {
     const HeroSave *hero = &scene->heroes[scene->selected];
-    if (HeroSave_Delete(hero->name) == HERO_SAVE_OK) {
+    if (HeroVault_Delete(hero->name)) {
         LOG_INFO("Hero deleted: %s", hero->name);
         Label_SetText(scene->status_label, "");
     } else {
@@ -147,7 +197,51 @@ static void HeroList__DeleteSelected(SceneHeroList *scene) {
     HeroList__Reload(scene);
 }
 
+// Begins with what is stored now, because another device may have sent a newer one
+static void HeroList__Play(SceneHeroList *scene) {
+    HeroSave    hero;
+    HeroSave    other;
+    char        text[96];
+    const char *player = HeroSync_FindPlayer(scene->heroes[scene->selected].id);
+    if (player != NULL) {
+        snprintf(text, sizeof(text), "Somebody plays this character on %.31s", player);
+        Label_SetText(scene->status_label, text);
+        return;
+    }
+    if (!HeroSave_Load(scene->heroes[scene->selected].name, &hero)) {
+        HeroList__Reload(scene);
+        return;
+    }
+    if (HeroVault_GetOther(hero.id, &other)) {
+        const HeroSave *copies[] = {&hero, &other};
+        Label_SetText(scene->popup_labels[0], "Two copies. Go on with:");
+        for (int i = 0; i < 2; i++) {
+            char         date[32] = "";
+            const time_t modified = (time_t)copies[i]->modified;
+            strftime(date, sizeof(date), "%d.%m. %H:%M", localtime(&modified));
+            snprintf(text, sizeof(text), "%s: level %d, %s", i == 0 ? "This one" : "The other", copies[i]->level, date);
+            Label_SetText(scene->popup_labels[1 + i], text);
+        }
+        scene->popup = POPUP_CHOOSE;
+        return;
+    }
+    LOG_INFO("Hero chosen: %s", hero.name);
+    Game_SetHero(&hero);
+    Scene_Set(following_scene);
+}
+
+static void HeroList__ToggleShare(SceneHeroList *scene, int index) {
+    const bool shared = !scene->heroes[index].shared;
+    if (!HeroSync_Share(scene->heroes[index].name, shared)) {
+        Label_SetText(scene->status_label, "Could not change the character");
+    } else if (shared && !HeroSync_IsPaired()) {
+        Label_SetText(scene->status_label, "Connect your other devices, too");
+    }
+    HeroList__Reload(scene);
+}
+
 void *HeroList_Create(void) {
+    HeroSync_EndGame();
     SceneHeroList *result = malloc(sizeof(SceneHeroList));
     FAIL_IF_NULL(result);
     memset(result, 0, sizeof(SceneHeroList));
@@ -159,6 +253,7 @@ void *HeroList_Create(void) {
     result->background_sprite = Sprite_Create(CHARACTER_SELECT_SCREEN, PALETTE_SKY);
     result->selection_sprite  = Sprite_Create(CHARACTER_SELECT_BOX, PALETTE_SKY);
     result->popup_sprite      = Sprite_Create(POPUP_OK_CANCEL, PALETTE_FECHAR);
+    result->box_sprite        = Sprite_Create(CHECK_BOX, PALETTE_FECHAR);
     Sprite_SetBlendMode(result->selection_sprite, SDL_BLENDMODE_BLEND);
     Sprite_SetBlendMode(result->popup_sprite, SDL_BLENDMODE_BLEND);
 
@@ -168,20 +263,22 @@ void *HeroList_Create(void) {
     for (int i = 0; i < 3; i++) {
         result->popup_labels[i] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_CENTER);
     }
-    Label_SetText(result->popup_labels[0], "Are you sure that you want");
-    Label_SetText(result->popup_labels[1], "to delete this character?");
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
         result->name_labels[slot]  = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
         result->class_labels[slot] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
+        result->share_labels[slot] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
         Label_SetColor(result->name_labels[slot], 0xD8, 0xC4, 0x80, 0xFF);
     }
 
-    result->create_button    = Button_Create(BUTTON_STYLE_TALL, "CREATE NEW\nCHARACTER", 33, 468);
-    result->delete_button    = Button_Create(BUTTON_STYLE_TALL, "DELETE\nCHARACTER", 433, 468);
-    result->exit_button      = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->ok_button        = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 630, 537);
-    result->popup_no_button  = Button_Create(BUTTON_STYLE_SMALL, "NO", 282, 308);
-    result->popup_yes_button = Button_Create(BUTTON_STYLE_SMALL, "YES", 422, 308);
+    result->create_button      = Button_Create(BUTTON_STYLE_TALL, "CREATE NEW\nCHARACTER", 33, 468);
+    result->delete_button      = Button_Create(BUTTON_STYLE_TALL, "DELETE\nCHARACTER", 433, 468);
+    result->devices_button     = Button_Create(BUTTON_STYLE_TALL, "MY\nDEVICES", 233, 468);
+    result->exit_button        = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
+    result->ok_button          = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 630, 537);
+    result->popup_no_button    = Button_Create(BUTTON_STYLE_SMALL, "NO", 282, 308);
+    result->popup_yes_button   = Button_Create(BUTTON_STYLE_SMALL, "YES", 422, 308);
+    result->popup_here_button  = Button_Create(BUTTON_STYLE_SMALL, "THIS", 282, 308);
+    result->popup_other_button = Button_Create(BUTTON_STYLE_SMALL, "OTHER", 422, 308);
 
     HeroList__Reload(result);
     return result;
@@ -200,24 +297,31 @@ void HeroList_Render(void *scene_ref) {
         if (scene->selected != NO_HERO && slot == selected_slot) {
             Sprite_DrawMulti(scene->selection_sprite, 0, x, y, 2, 1);
         }
-        Label_Draw(scene->name_labels[slot], x + 20, y + 26);
-        Label_Draw(scene->class_labels[slot], x + 20, y + 46);
+        Label_Draw(scene->name_labels[slot], x + 20, y + 22);
+        Label_Draw(scene->class_labels[slot], x + 20, y + 42);
+        Label_Draw(scene->share_labels[slot], x + BOX_X + BOX_SIZE + 6, y + BOX_Y);
+        const int index = (scene->first_row * LIST_COLUMNS) + slot;
+        if (index < scene->hero_count) {
+            Sprite_Draw(scene->box_sprite, scene->heroes[index].shared ? 1 : 0, x + BOX_X,
+                        y + BOX_Y + BOX_SIZE); // Images stand on their position
+        }
     }
 
-    Label_Draw(scene->position_label, 317, 488);
+    Label_Draw(scene->position_label, 317, 455);
     Label_Draw(scene->status_label, 400, 545);
     Button_Draw(scene->create_button);
     Button_Draw(scene->delete_button);
+    Button_Draw(scene->devices_button);
     Button_Draw(scene->exit_button);
     Button_Draw(scene->ok_button);
 
-    if (scene->popup_open) {
+    if (scene->popup != POPUP_NONE) {
         Sprite_DrawMulti(scene->popup_sprite, 0, 270, 175, 2, 1);
         for (int i = 0; i < 3; i++) {
             Label_Draw(scene->popup_labels[i], 402, 205 + (i * 20) + (i == 2 ? 10 : 0));
         }
-        Button_Draw(scene->popup_no_button);
-        Button_Draw(scene->popup_yes_button);
+        Button_Draw(scene->popup == POPUP_DELETE ? scene->popup_no_button : scene->popup_here_button);
+        Button_Draw(scene->popup == POPUP_DELETE ? scene->popup_yes_button : scene->popup_other_button);
     }
 }
 
@@ -231,6 +335,36 @@ static int HeroList__HitTest(const SceneHeroList *scene, int x, int y) {
     const int row   = scene->first_row + ((y - LIST_Y) / SLOT_HEIGHT);
     const int index = (row * LIST_COLUMNS) + ((x - LIST_X) / SLOT_WIDTH);
     return index < scene->hero_count ? index : NO_HERO;
+}
+
+// Returns the index of the hero whose box is there
+static int HeroList__FindBox(const SceneHeroList *scene, int x, int y) {
+    const int index  = HeroList__HitTest(scene, x, y);
+    const int slot_x = (x - LIST_X) % SLOT_WIDTH;
+    const int slot_y = (y - LIST_Y) % SLOT_HEIGHT;
+    // The text belongs to it, and a finger needs some room
+    return index != NO_HERO && slot_x >= BOX_X - 8 && slot_x < BOX_X + 150 && slot_y >= BOX_Y - 4 ? index : NO_HERO;
+}
+
+static void HeroList__UpdatePopup(SceneHeroList *scene, bool escape) {
+    bool confirmed = false;
+    bool cancelled = escape;
+    if (scene->popup == POPUP_DELETE) {
+        confirmed  = Button_Update(scene->popup_yes_button);
+        cancelled |= Button_Update(scene->popup_no_button);
+        if (confirmed) {
+            HeroList__DeleteSelected(scene);
+        }
+    } else {
+        const bool other = Button_Update(scene->popup_other_button);
+        confirmed        = Button_Update(scene->popup_here_button) || other;
+        if (confirmed) {
+            const bool chosen = HeroVault_Choose(scene->heroes[scene->selected].name, other);
+            HeroList__Reload(scene);
+            Label_SetText(scene->status_label, chosen ? "" : "Could not change the character");
+        }
+    }
+    scene->popup = confirmed || cancelled ? POPUP_NONE : scene->popup;
 }
 
 void HeroList_Update(void *scene_ref, uint64_t delta) {
@@ -254,13 +388,16 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
         scene->keys_were_down[i] = down;
     }
 
-    if (scene->popup_open) {
-        const bool confirmed = Button_Update(scene->popup_yes_button);
-        const bool cancelled = Button_Update(scene->popup_no_button) || hit[KEY_ESCAPE];
-        if (confirmed) {
-            HeroList__DeleteSelected(scene);
-        }
-        scene->popup_open = !confirmed && !cancelled;
+    // Another device has sent something
+    if (scene->changes != HeroSave_GetChanges()) {
+        scene->popup = POPUP_NONE;
+        HeroList__Reload(scene);
+    }
+    for (int slot = 0; slot < LIST_SLOTS; slot++) {
+        HeroList__UpdateShare(scene, slot);
+    }
+    if (scene->popup != POPUP_NONE) {
+        HeroList__UpdatePopup(scene, hit[KEY_ESCAPE]);
         return;
     }
 
@@ -274,6 +411,13 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
             HeroList__ScrollTo(scene, scene->first_row - wheel);
         }
 
+        const int box = pressed ? HeroList__FindBox(scene, mouse_x, mouse_y) : NO_HERO;
+        if (box != NO_HERO) {
+            HeroList__Select(scene, box);
+            HeroList__ToggleShare(scene, box);
+            scene->last_clicked = NO_HERO;
+            return;
+        }
         const int clicked = pressed ? HeroList__HitTest(scene, mouse_x, mouse_y) : NO_HERO;
         if (clicked != NO_HERO) {
             play = clicked == scene->last_clicked && scene->time - scene->last_click_time <= DOUBLE_CLICK_MS;
@@ -291,16 +435,17 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
 
     play |= Button_Update(scene->ok_button);
     if (play) {
-        LOG_INFO("Hero chosen: %s", scene->heroes[scene->selected].name);
-        Game_SetHero(&scene->heroes[scene->selected]);
-        Scene_Set(following_scene);
+        HeroList__Play(scene);
         return;
     }
 
     const bool delete_clicked = Button_Update(scene->delete_button);
     if (scene->selected != NO_HERO && (delete_clicked || hit[KEY_DELETE])) {
+        const bool shared = scene->heroes[scene->selected].shared;
+        Label_SetText(scene->popup_labels[0], "Are you sure that you want to");
+        Label_SetText(scene->popup_labels[1], shared ? "delete it on all devices?" : "delete this character?");
         Label_SetText(scene->popup_labels[2], scene->heroes[scene->selected].name);
-        scene->popup_open   = true;
+        scene->popup        = POPUP_DELETE;
         scene->last_clicked = NO_HERO;
         return;
     }
@@ -309,6 +454,8 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
     const bool exit_clicked   = Button_Update(scene->exit_button);
     if (create_clicked) {
         Scene_Set(SCENE_REF(SelectHero));
+    } else if (Button_Update(scene->devices_button)) {
+        Scene_Set(SCENE_REF(Devices));
     } else if (exit_clicked || hit[KEY_ESCAPE]) {
         Scene_Set(SCENE_REF(MainMenu));
     }
@@ -319,10 +466,13 @@ void HeroList_Free(void **scene_ref) {
 
     Button_Destroy(&scene->create_button);
     Button_Destroy(&scene->delete_button);
+    Button_Destroy(&scene->devices_button);
     Button_Destroy(&scene->exit_button);
     Button_Destroy(&scene->ok_button);
     Button_Destroy(&scene->popup_no_button);
     Button_Destroy(&scene->popup_yes_button);
+    Button_Destroy(&scene->popup_here_button);
+    Button_Destroy(&scene->popup_other_button);
     Label_Destroy(&scene->heading_label);
     Label_Destroy(&scene->position_label);
     Label_Destroy(&scene->status_label);
@@ -332,11 +482,14 @@ void HeroList_Free(void **scene_ref) {
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
         Label_Destroy(&scene->name_labels[slot]);
         Label_Destroy(&scene->class_labels[slot]);
+        Label_Destroy(&scene->share_labels[slot]);
     }
     Sprite_Destroy(&scene->popup_sprite);
+    Sprite_Destroy(&scene->box_sprite);
     Sprite_Destroy(&scene->selection_sprite);
     Sprite_Destroy(&scene->background_sprite);
     free(scene->heroes);
+    free(scene->is_split);
 
     free(*scene_ref);
     *scene_ref = NULL;

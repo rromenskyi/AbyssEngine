@@ -34,6 +34,13 @@ Socket *Socket_OpenPackets(uint16_t port);
 bool    Socket_SendPacket(Socket *socket, const char *address, uint16_t port, const void *data, size_t size);
 int Socket_ReceivePacket(Socket *socket, void *data, size_t size, char address[SOCKET_ADDRESS_LENGTH], uint16_t *port);
 
+// iPads neither send nor get what is meant for the whole network, and neither do some routers. So this goes to every
+// address that only differs from the own one in the last number, which is all of a usual home network.
+void Socket_SendPacketToEach(Socket *socket, uint16_t port, const void *data, size_t size);
+
+void Socket_Wait(int milliseconds); // For those who have to wait for an answer before they end
+void Socket_GetDeviceName(char *name, size_t size);
+
 bool Socket_GetOwnAddress(char address[SOCKET_ADDRESS_LENGTH]); // In the local network, false without one
 
 #endif // ABYSS_SOCKET_H

@@ -8,6 +8,7 @@
 #include "../common/GameText.h"
 #include "../common/Globals.h"
 #include "../common/HeroPace.h"
+#include "../common/HeroSync.h"
 #include "../common/Hirelings.h"
 #include "../common/ItemMagic.h"
 #include "../common/Logging.h"
@@ -282,7 +283,10 @@ static bool     has_shared_seed;
 
 DEFINE_SCENE_CALLBACKS(Game);
 
-void Game_SetHero(const HeroSave *hero) { current_hero = *hero; }
+void Game_SetHero(const HeroSave *hero) {
+    current_hero = *hero;
+    HeroSync_StartGame(hero->id); // From now on no other copy may replace it
+}
 
 void Game_SetNetwork(Network *network) {
     Network_Destroy(&current_network);

@@ -218,7 +218,8 @@ void           HeroSave_SetDevice(uint32_t device);
 // Returns the stored heroes, most recently saved first. Unreadable files are skipped. Free the result with free().
 HeroSave *HeroSave_List(size_t *count);
 bool      HeroSave_Load(const char *name, HeroSave *hero);
-uint32_t  HeroSave_GetChanges(void); // Another number after something was stored or deleted
+bool      HeroSave_Exists(const char *name); // Also if the file cannot be read
+uint32_t  HeroSave_GetChanges(void);         // Another number after something was stored or deleted
 
 // The content of a file. Free the text with free(). Parsing fails for everything that is not a valid hero.
 char *HeroSave_CreateText(const HeroSave *hero, size_t *size);
@@ -226,6 +227,7 @@ bool  HeroSave_Parse(const char *text, size_t size, HeroSave *hero);
 
 // The same for copies in folders next to the heroes, or for the heroes themselves if the folder is NULL. The stamp does
 // not change. File names have no extension.
+void           HeroSave_GetStem(const char *name, char *out, size_t size); // The file name of a hero
 HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const HeroSave *hero);
 HeroSaveResult HeroSave_RemoveFrom(const char *folder, const char *file_name);
 bool           HeroSave_LoadFrom(const char *folder, const char *file_name, HeroSave *hero);
