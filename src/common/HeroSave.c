@@ -1,10 +1,12 @@
 #include "HeroSave.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -26,9 +28,16 @@
 #define HERO_FILE_EXTENSION ".hero"
 #define HERO_FILE_HEADER    "abyss-hero 1"
 #define MAX_DIRECTORY_LEN   4096
+#define MAX_FILE_SIZE       (1024 * 1024)
 #define HERO_GOLD_MAX       (HERO_LEVEL_MAX * HERO_GOLD_PER_LEVEL)
 #define STASH_GOLD_MAX      (HERO_STASH_GOLD + (HERO_LEVEL_MAX * HERO_STASH_GOLD_GAIN))
 #define MAX_PATH_LEN        (MAX_DIRECTORY_LEN + 300)
+
+typedef struct HeroText {
+    char  *data;
+    size_t size;
+    size_t capacity;
+} HeroText;
 
 typedef struct HeroList {
     HeroSave *heroes;
@@ -116,7 +125,9 @@ static bool HeroSave__AreQuestsValid(const HeroSave *hero) {
     return true;
 }
 
-static char save_directory[MAX_DIRECTORY_LEN];
+static char     save_directory[MAX_DIRECTORY_LEN];
+static uint32_t own_device;
+static uint32_t changes;
 
 const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
 
@@ -151,8 +162,22 @@ static void HeroSave__GetFileName(const char *name, char *out, size_t size) {
     }
 }
 
-static void HeroSave__GetPath(const char *file_name, char *out, size_t size) {
-    snprintf(out, size, "%s/%s", save_directory, file_name);
+// A folder inside of that of the heroes, or that one itself if it is NULL
+static void HeroSave__GetFolder(const char *folder, char *out, size_t size) {
+    snprintf(out, size, "%s%s%s", save_directory, folder == NULL ? "" : "/", folder == NULL ? "" : folder);
+}
+
+static void HeroSave__GetPath(const char *folder, const char *file_name, char *out, size_t size) {
+    snprintf(out, size, "%s%s%s/%s", save_directory, folder == NULL ? "" : "/", folder == NULL ? "" : folder,
+             file_name);
+}
+
+static bool HeroSave__CreateFolder(const char *path) {
+#ifdef _WIN32
+    return _mkdir(path) == 0 || errno == EEXIST;
+#else  // _WIN32
+    return mkdir(path, 0755) == 0 || errno == EEXIST;
+#endif // _WIN32
 }
 
 static bool HeroSave__CreateDirectory(void) {
@@ -173,98 +198,166 @@ static bool HeroSave__CreateDirectory(void) {
 #endif
 }
 
+static void HeroSave__Print(HeroText *text, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    const int length = vsnprintf(NULL, 0, format, arguments);
+    va_end(arguments);
+    if (length <= 0) {
+        return;
+    }
+    if (text->size + (size_t)length + 1 > text->capacity) {
+        text->capacity = (text->size + (size_t)length + 1) * 2;
+        text->data     = realloc(text->data, text->capacity);
+        FAIL_IF_NULL(text->data);
+    }
+    va_start(arguments, format);
+    vsnprintf(text->data + text->size, text->capacity - text->size, format, arguments);
+    va_end(arguments);
+    text->size += (size_t)length;
+}
+
 // Plain items only have the line for the item itself
-static void HeroSave__WriteMagic(FILE *file, const HeroItem *item) {
+static void HeroSave__WriteMagic(HeroText *text, const HeroItem *item) {
     if (item->quality != ITEM_QUALITY_NORMAL || item->property_count > 0 || item->title[0] != '\0') {
-        fprintf(file, "magic=%s %d %s\n", item_quality_names[item->quality], !item->unidentified, item->title);
+        HeroSave__Print(text, "magic=%s %d %s\n", item_quality_names[item->quality], !item->unidentified, item->title);
     }
     if (item->origin != 0 || item->required_level != 0 || item->wear != 0) {
-        fprintf(file, "itemstate=%d %d %d\n", item->origin, item->required_level, item->wear);
+        HeroSave__Print(text, "itemstate=%d %d %d\n", item->origin, item->required_level, item->wear);
     }
     if (item->grade != ITEM_GRADE_NORMAL || item->ethereal || item->maker[0] != '\0') {
-        fprintf(file, "itemform=%d %d %s\n", item->grade, item->ethereal, item->maker);
+        HeroSave__Print(text, "itemform=%d %d %s\n", item->grade, item->ethereal, item->maker);
     }
     if (item->socket_count > 0) {
-        fprintf(file, "sockets=%d\n", item->socket_count);
+        HeroSave__Print(text, "sockets=%d\n", item->socket_count);
     }
     for (int i = 0; i < item->gem_count; i++) {
-        fprintf(file, "gem=%s\n", item->gems[i]);
+        HeroSave__Print(text, "gem=%s\n", item->gems[i]);
     }
     if (item->charge_skill != 0) {
-        fprintf(file, "charges=%d %d %d %d\n", item->charge_skill, item->charge_level, item->charges,
-                item->max_charges);
+        HeroSave__Print(text, "charges=%d %d %d %d\n", item->charge_skill, item->charge_level, item->charges,
+                        item->max_charges);
     }
     for (int i = 0; i < item->property_count; i++) {
         const ItemProperty *property = &item->properties[i];
-        fprintf(file, "property=%s %d %d\n", ItemStat_GetCode(property->stat), property->value, property->param);
+        HeroSave__Print(text, "property=%s %d %d\n", ItemStat_GetCode(property->stat), property->value,
+                        property->param);
     }
 }
 
-static bool HeroSave__Write(FILE *file, const HeroSave *hero) {
-    fprintf(file, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
-            HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
-    fprintf(file, "skillpoints=%d\nwaypoints=%u\n", hero->skill_points, hero->waypoints);
+static void HeroSave__Write(HeroText *text, const HeroSave *hero) {
+    HeroSave__Print(text, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
+                    HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
+    HeroSave__Print(text, "skillpoints=%d\nwaypoints=%llu\n", hero->skill_points, (unsigned long long)hero->waypoints);
+    HeroSave__Print(text, "format=%d\nsaved=%lld\n", HERO_SAVE_FORMAT, (long long)hero->modified);
+    if (hero->id != 0) {
+        HeroSave__Print(text, "id=%016llx %d\n", (unsigned long long)hero->id, hero->shared);
+        for (int i = 0; i < hero->stamp.count; i++) {
+            HeroSave__Print(text, "stamp=%08x %u\n", (unsigned)hero->stamp.devices[i], (unsigned)hero->stamp.saves[i]);
+        }
+    }
     for (int i = 0; i < QUEST_COUNT; i++) {
         if (hero->quests[i] > 0) {
-            fprintf(file, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, hero->quests[i]));
+            HeroSave__Print(text, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, hero->quests[i]));
         }
     }
     if (hero->hireling.name != 0) {
         const HeroHireling *hireling = &hero->hireling;
-        fprintf(file, "hireling=%d %s %d %lld %d\n", hireling->name, hireling_kind_names[hireling->kind],
-                hireling->level, (long long)hireling->experience, hireling->dead);
+        HeroSave__Print(text, "hireling=%d %s %d %lld %d\n", hireling->name, hireling_kind_names[hireling->kind],
+                        hireling->level, (long long)hireling->experience, hireling->dead);
     }
-    fprintf(file, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0], hero->attributes[1],
-            hero->attributes[2], hero->attributes[3]);
-    fprintf(file, "secondset=%d\nstashgold=%d\n", hero->second_set, hero->stash_gold);
-    fprintf(file, "skills=%d\n", hero->skill_count);
+    HeroSave__Print(text, "attributes=%d %d %d %d %d\n", hero->attribute_points, hero->attributes[0],
+                    hero->attributes[1], hero->attributes[2], hero->attributes[3]);
+    HeroSave__Print(text, "secondset=%d\nstashgold=%d\n", hero->second_set, hero->stash_gold);
+    HeroSave__Print(text, "skills=%d\n", hero->skill_count);
     for (int i = 0; i < hero->skill_count; i++) {
-        fprintf(file, "skill=%d %d\n", hero->skills[i].id, hero->skills[i].level);
+        HeroSave__Print(text, "skill=%d %d\n", hero->skills[i].id, hero->skills[i].level);
     }
-    fprintf(file, "leftskill=%d\nrightskill=%d\n", hero->left_skill, hero->right_skill);
+    HeroSave__Print(text, "leftskill=%d\nrightskill=%d\n", hero->left_skill, hero->right_skill);
     for (int i = 0; i < HERO_HOTKEY_COUNT; i++) {
-        fprintf(file, "hotkey=%d %d\n", i, hero->hotkeys[i]);
+        HeroSave__Print(text, "hotkey=%d %d\n", i, hero->hotkeys[i]);
     }
     if (hero->has_items) {
-        fprintf(file, "items=%d\n", hero->item_count);
+        HeroSave__Print(text, "items=%d\n", hero->item_count);
         for (int i = 0; i < hero->item_count; i++) {
             const HeroItem *item = &hero->items[i];
-            fprintf(file, "item=%s %s %d %d %d\n", item->code, item_place_names[item->place], item->x, item->y,
-                    item->quantity);
-            HeroSave__WriteMagic(file, item);
+            HeroSave__Print(text, "item=%s %s %d %d %d\n", item->code, item_place_names[item->place], item->x, item->y,
+                            item->quantity);
+            HeroSave__WriteMagic(text, item);
         }
     }
-    const bool written = ferror(file) == 0;
-    return fclose(file) == 0 && written;
 }
 
-HeroSaveResult HeroSave_Save(const HeroSave *hero) {
-    if (!HeroSave_IsNameValid(hero->name) || (int)hero->hero_class < 0 || hero->hero_class >= HERO_CLASS_COUNT ||
-        !HeroSave__AreQuestsValid(hero) || (int)hero->hireling.kind < 0 || hero->hireling.kind >= HIRELING_KIND_COUNT ||
-        hero->item_count < 0 || hero->item_count > HERO_ITEMS_MAX || hero->skill_count < 0 ||
-        hero->skill_count > HERO_SKILL_COUNT) {
-        return HERO_SAVE_INVALID;
-    }
-    char file_name[64];
+static bool HeroSave__IsValid(const HeroSave *hero) {
+    return HeroSave_IsNameValid(hero->name) && (int)hero->hero_class >= 0 && hero->hero_class < HERO_CLASS_COUNT &&
+           HeroSave__AreQuestsValid(hero) && (int)hero->hireling.kind >= 0 &&
+           hero->hireling.kind < HIRELING_KIND_COUNT && hero->item_count >= 0 && hero->item_count <= HERO_ITEMS_MAX &&
+           hero->skill_count >= 0 && hero->skill_count <= HERO_SKILL_COUNT;
+}
+
+char *HeroSave_CreateText(const HeroSave *hero, size_t *size) {
+    HeroText text = {0};
+    HeroSave__Write(&text, hero);
+    *size = text.size;
+    return text.data;
+}
+
+HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const HeroSave *hero) {
+    char directory[MAX_PATH_LEN];
+    char full_name[64];
     char path[MAX_PATH_LEN];
     char new_path[MAX_PATH_LEN + 4];
-    HeroSave__GetFileName(hero->name, file_name, sizeof(file_name));
-    HeroSave__GetPath(file_name, path, sizeof(path));
+    if (!HeroSave__IsValid(hero)) {
+        return HERO_SAVE_INVALID;
+    }
+    HeroSave__GetFolder(folder, directory, sizeof(directory));
+    if (folder != NULL && (!HeroSave__CreateDirectory() || !HeroSave__CreateFolder(directory))) {
+        return HERO_SAVE_IO_ERROR;
+    }
+    snprintf(full_name, sizeof(full_name), "%s" HERO_FILE_EXTENSION, file_name);
+    HeroSave__GetPath(folder, full_name, path, sizeof(path));
     snprintf(new_path, sizeof(new_path), "%s.new", path);
 
     // Keep the old file until the new one is complete
-    FILE *file = fopen(new_path, "w");
+    FILE *file = fopen(new_path, "wb");
     if (file == NULL) {
         return HERO_SAVE_IO_ERROR;
     }
-    if (!HeroSave__Write(file, hero)) {
+    size_t     size;
+    char      *text    = HeroSave_CreateText(hero, &size);
+    const bool written = fwrite(text, 1, size, file) == size;
+    free(text);
+    if (fclose(file) != 0 || !written) {
         remove(new_path);
         return HERO_SAVE_IO_ERROR;
     }
 #ifdef _WIN32
     remove(path); // Files cannot be renamed to an existing name
 #endif
+    changes++;
     return rename(new_path, path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+}
+
+// Without the extension
+static void HeroSave__GetStem(const char *name, char *out, size_t size) {
+    HeroSave__GetFileName(name, out, size);
+    *strrchr(out, '.') = '\0';
+}
+
+HeroSaveResult HeroSave_Save(HeroSave *hero) {
+    char     stem[64];
+    HeroSave next = *hero;
+    next.modified = (int64_t)time(NULL);
+    if (next.id != 0) {
+        HeroStamp_Count(&next.stamp, own_device);
+    }
+    HeroSave__GetStem(hero->name, stem, sizeof(stem));
+    const HeroSaveResult result = HeroSave_StoreIn(NULL, stem, &next);
+    if (result == HERO_SAVE_OK) {
+        hero->modified = next.modified;
+        hero->stamp    = next.stamp;
+    }
+    return result;
 }
 
 HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class) {
@@ -279,35 +372,47 @@ HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class) {
     char file_name[64];
     char path[MAX_PATH_LEN];
     HeroSave__GetFileName(name, file_name, sizeof(file_name));
-    HeroSave__GetPath(file_name, path, sizeof(path));
+    HeroSave__GetPath(NULL, file_name, path, sizeof(path));
 
     FILE *file = fopen(path, "wx"); // Fails if the file exists
     if (file == NULL) {
         return errno == EEXIST ? HERO_SAVE_EXISTS : HERO_SAVE_IO_ERROR;
     }
+    fclose(file);
 
-    HeroSave hero = {0};
+    HeroSave hero = {.hero_class = hero_class, .level = 1};
     snprintf(hero.name, sizeof(hero.name), "%s", name);
-    hero.hero_class = hero_class;
-    hero.level      = 1;
-    if (!HeroSave__Write(file, &hero)) {
+    const HeroSaveResult result = HeroSave_Save(&hero);
+    if (result != HERO_SAVE_OK) {
         remove(path);
+    }
+    return result;
+}
+
+HeroSaveResult HeroSave_RemoveFrom(const char *folder, const char *file_name) {
+    char full_name[64];
+    char path[MAX_PATH_LEN];
+    snprintf(full_name, sizeof(full_name), "%s" HERO_FILE_EXTENSION, file_name);
+    HeroSave__GetPath(folder, full_name, path, sizeof(path));
+    if (remove(path) != 0) {
         return HERO_SAVE_IO_ERROR;
     }
+    changes++;
     return HERO_SAVE_OK;
 }
 
 HeroSaveResult HeroSave_Delete(const char *name) {
+    char stem[64];
     if (!HeroSave_IsNameValid(name)) {
         return HERO_SAVE_INVALID;
     }
-
-    char file_name[64];
-    char path[MAX_PATH_LEN];
-    HeroSave__GetFileName(name, file_name, sizeof(file_name));
-    HeroSave__GetPath(file_name, path, sizeof(path));
-    return remove(path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+    HeroSave__GetStem(name, stem, sizeof(stem));
+    return HeroSave_RemoveFrom(NULL, stem);
 }
+
+void HeroSave_SetDevice(uint32_t device) { own_device = device; }
+
+uint32_t HeroSave_GetChanges(void) { return changes; }
 
 static bool HeroSave__ParseItem(const char *text, HeroSave *hero) {
     HeroItem item = {0};
@@ -455,33 +560,51 @@ static void HeroSave__ParseHotkey(const char *text, HeroSave *hero) {
     }
 }
 
-static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
-    char        path[MAX_PATH_LEN];
-    struct stat info;
-    HeroSave__GetPath(file_name, path, sizeof(path));
+static void HeroSave__ParseId(const char *text, HeroSave *hero) {
+    unsigned long long id;
+    int                shared;
+    if (sscanf(text, "%16llx %d", &id, &shared) == 2) {
+        hero->id     = id;
+        hero->shared = id != 0 && shared != 0;
+    }
+}
 
-    FILE *file = fopen(path, "r");
-    if (file == NULL) {
+static bool HeroSave__ParseStamp(const char *text, HeroSave *hero) {
+    unsigned device;
+    unsigned saves;
+    return sscanf(text, "%8x %u", &device, &saves) == 2 && HeroStamp_Add(&hero->stamp, device, saves);
+}
+
+// Takes the next line, without its end. Returns false after the last one. What does not fit is the next line.
+static bool HeroSave__ReadLine(const char **text, const char *end, char *line, size_t size) {
+    size_t length = 0;
+    if (*text == end) {
         return false;
     }
+    while (*text != end && length + 1 < size) {
+        const char ch = *(*text)++;
+        if (ch == '\n') {
+            break;
+        }
+        line[length++] = ch;
+    }
+    line[length]              = '\0';
+    line[strcspn(line, "\r")] = '\0';
+    return true;
+}
 
+bool HeroSave_Parse(const char *text, size_t size, HeroSave *hero) {
+    const char *end = text + size;
     memset(hero, 0, sizeof(HeroSave));
     hero->hero_class = HERO_CLASS_COUNT;
-    hero->modified   = stat(path, &info) == 0 ? (int64_t)info.st_mtime : 0;
 
     long saved_items    = 0;
     long saved_skills   = -1; // Older files have none
     bool has_attributes = false;
     char line[256];
-    bool valid = fgets(line, sizeof(line), file) != NULL;
-    if (valid) {
-        line[strcspn(line, "\r\n")] = '\0';
-        valid                       = strcmp(line, HERO_FILE_HEADER) == 0;
-    }
+    bool valid = HeroSave__ReadLine(&text, end, line, sizeof(line)) && strcmp(line, HERO_FILE_HEADER) == 0;
 
-    while (valid && fgets(line, sizeof(line), file) != NULL) {
-        line[strcspn(line, "\r\n")] = '\0';
-
+    while (valid && HeroSave__ReadLine(&text, end, line, sizeof(line))) {
         char *value = strchr(line, '=');
         if (value == NULL) {
             continue;
@@ -515,7 +638,15 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
             valid          = HeroSave__ParseAttributes(value, hero);
             has_attributes = true;
         } else if (strcmp(line, "waypoints") == 0) {
-            hero->waypoints = (unsigned)strtoul(value, NULL, 10);
+            hero->waypoints = strtoull(value, NULL, 10);
+        } else if (strcmp(line, "format") == 0) {
+            valid = strtol(value, NULL, 10) <= HERO_SAVE_FORMAT; // Saving a newer one would lose something
+        } else if (strcmp(line, "saved") == 0) {
+            hero->modified = strtoll(value, NULL, 10);
+        } else if (strcmp(line, "id") == 0) {
+            HeroSave__ParseId(value, hero);
+        } else if (strcmp(line, "stamp") == 0) {
+            valid = HeroSave__ParseStamp(value, hero);
         } else if (strcmp(line, "secondset") == 0) {
             hero->second_set = strcmp(value, "1") == 0;
         } else if (strcmp(line, "skills") == 0) {
@@ -553,16 +684,52 @@ static bool HeroSave__Load(const char *file_name, HeroSave *hero) {
     if (!has_attributes && hero->level > 1) {
         hero->attribute_points = (hero->level - 1) * HERO_LEVEL_POINTS;
     }
-    fclose(file);
+    return valid && hero->hero_class != HERO_CLASS_COUNT && hero->level != 0 && hero->name[0] != '\0';
+}
 
+static bool HeroSave__ReadFile(const char *folder, const char *file_name, HeroSave *hero) {
+    char        path[MAX_PATH_LEN];
+    struct stat info;
+    HeroSave__GetPath(folder, file_name, path, sizeof(path));
+    if (stat(path, &info) != 0 || info.st_size <= 0 || info.st_size > MAX_FILE_SIZE) {
+        return false;
+    }
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return false;
+    }
+    char *text = malloc((size_t)info.st_size);
+    FAIL_IF_NULL(text);
+    const size_t size  = fread(text, 1, (size_t)info.st_size, file);
+    const bool   valid = HeroSave_Parse(text, size, hero);
+    free(text);
+    fclose(file);
+    hero->modified = hero->modified > 0 ? hero->modified : (int64_t)info.st_mtime; // Older files do not tell
+    if (folder != NULL) {
+        return valid;
+    }
     // Heroes are looked up by name, so a renamed file could not be deleted later on
     char expected_file_name[64];
     HeroSave__GetFileName(hero->name, expected_file_name, sizeof(expected_file_name));
-    return valid && hero->hero_class != HERO_CLASS_COUNT && hero->level != 0 &&
-           strcmp(file_name, expected_file_name) == 0;
+    return valid && strcmp(file_name, expected_file_name) == 0;
 }
 
-static void HeroSave__AddToList(HeroList *list, const char *file_name) {
+bool HeroSave_LoadFrom(const char *folder, const char *file_name, HeroSave *hero) {
+    char full_name[64];
+    snprintf(full_name, sizeof(full_name), "%s" HERO_FILE_EXTENSION, file_name);
+    return HeroSave__ReadFile(folder, full_name, hero);
+}
+
+bool HeroSave_Load(const char *name, HeroSave *hero) {
+    char stem[64];
+    if (!HeroSave_IsNameValid(name)) {
+        return false;
+    }
+    HeroSave__GetStem(name, stem, sizeof(stem));
+    return HeroSave_LoadFrom(NULL, stem, hero);
+}
+
+static void HeroSave__AddToList(HeroList *list, const char *folder, const char *file_name) {
     const size_t extension_length = strlen(HERO_FILE_EXTENSION);
     const size_t length           = strlen(file_name);
     if (length <= extension_length || strcmp(file_name + length - extension_length, HERO_FILE_EXTENSION) != 0) {
@@ -570,7 +737,7 @@ static void HeroSave__AddToList(HeroList *list, const char *file_name) {
     }
 
     HeroSave hero;
-    if (!HeroSave__Load(file_name, &hero)) {
+    if (!HeroSave__ReadFile(folder, file_name, &hero)) {
         LOG_WARN("Skipping invalid hero file '%s/%s'", save_directory, file_name);
         return;
     }
@@ -589,26 +756,30 @@ static int HeroSave__Compare(const void *left, const void *right) {
     return strcmp(a->name, b->name);
 }
 
-HeroSave *HeroSave_List(size_t *count) {
+HeroSave *HeroSave_List(size_t *count) { return HeroSave_ListIn(NULL, count); }
+
+HeroSave *HeroSave_ListIn(const char *folder, size_t *count) {
     HeroList list = {NULL, 0};
 
 #ifdef _WIN32
     char pattern[MAX_PATH_LEN];
-    HeroSave__GetPath("*" HERO_FILE_EXTENSION, pattern, sizeof(pattern));
+    HeroSave__GetPath(folder, "*" HERO_FILE_EXTENSION, pattern, sizeof(pattern));
     struct _finddata_t entry;
     const intptr_t     handle = _findfirst(pattern, &entry);
     if (handle != -1) {
         do {
-            HeroSave__AddToList(&list, entry.name);
+            HeroSave__AddToList(&list, folder, entry.name);
         } while (_findnext(handle, &entry) == 0);
         _findclose(handle);
     }
 #else
-    DIR *directory = opendir(save_directory);
+    char path[MAX_PATH_LEN];
+    HeroSave__GetFolder(folder, path, sizeof(path));
+    DIR *directory = opendir(path);
     if (directory != NULL) {
         const struct dirent *entry;
         while ((entry = readdir(directory)) != NULL) {
-            HeroSave__AddToList(&list, entry->d_name);
+            HeroSave__AddToList(&list, folder, entry->d_name);
         }
         closedir(directory);
     }

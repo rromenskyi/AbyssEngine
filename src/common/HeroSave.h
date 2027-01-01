@@ -1,10 +1,15 @@
 #ifndef ABYSS_HERO_SAVE_H
 #define ABYSS_HERO_SAVE_H
 
+#include "HeroStamp.h"
 #include "ItemProperties.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+// Has to change when heroes get something that older versions would lose, like another quest. Devices with different
+// formats do not exchange heroes, and newer files are not touched.
+#define HERO_SAVE_FORMAT 2
 
 #define HERO_NAME_MIN_LENGTH  2
 #define HERO_NAME_MAX_LENGTH  15
@@ -172,7 +177,7 @@ typedef struct HeroSave {
     int          stash_gold;
     int          quests[QUEST_COUNT]; // Stages
     HeroHireling hireling;
-    unsigned     waypoints; // One bit for each that was found, by their numbers in the table of levels
+    uint64_t     waypoints; // One bit for each that was found, by their numbers in the table of levels
     int          attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
     int          attribute_points;                 // Not spent yet
     bool         second_set;                       // The hero uses the second weapon and shield now
@@ -182,7 +187,10 @@ typedef struct HeroSave {
     int          left_skill;               // Ids of the skills on the mouse buttons, zero is the normal attack
     int          right_skill;
     int          hotkeys[HERO_HOTKEY_COUNT]; // The same for the function keys
-    int64_t      modified;                   // Time of the last save, filled in by HeroSave_List
+    int64_t      modified;                   // Time of the last save
+    uint64_t     id;                         // The same on all devices, zero if the hero was never shared
+    bool         shared;                     // With the other devices of the player
+    HeroStamp    stamp;                      // Only of those with an id
     bool         has_items;                  // False until the hero got the first equipment
     int          item_count;
     HeroItem     items[HERO_ITEMS_MAX];
@@ -201,10 +209,26 @@ bool HeroSave_IsNameValid(const char *name);
 
 // Stores a new hero. Never overwrites an existing one; names are compared case insensitively.
 HeroSaveResult HeroSave_Create(const char *name, HeroClass hero_class);
-HeroSaveResult HeroSave_Save(const HeroSave *hero); // Overwrites the stored hero
+
+// Overwrites the stored hero, and counts that for this device in the stamp of those with an id
+HeroSaveResult HeroSave_Save(HeroSave *hero);
 HeroSaveResult HeroSave_Delete(const char *name);
+void           HeroSave_SetDevice(uint32_t device);
 
 // Returns the stored heroes, most recently saved first. Unreadable files are skipped. Free the result with free().
 HeroSave *HeroSave_List(size_t *count);
+bool      HeroSave_Load(const char *name, HeroSave *hero);
+uint32_t  HeroSave_GetChanges(void); // Another number after something was stored or deleted
+
+// The content of a file. Free the text with free(). Parsing fails for everything that is not a valid hero.
+char *HeroSave_CreateText(const HeroSave *hero, size_t *size);
+bool  HeroSave_Parse(const char *text, size_t size, HeroSave *hero);
+
+// The same for copies in folders next to the heroes, or for the heroes themselves if the folder is NULL. The stamp does
+// not change. File names have no extension.
+HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const HeroSave *hero);
+HeroSaveResult HeroSave_RemoveFrom(const char *folder, const char *file_name);
+bool           HeroSave_LoadFrom(const char *folder, const char *file_name, HeroSave *hero);
+HeroSave      *HeroSave_ListIn(const char *folder, size_t *count);
 
 #endif // ABYSS_HERO_SAVE_H

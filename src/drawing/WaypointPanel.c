@@ -96,7 +96,7 @@ int WaypointPanel_FindAt(const WaypointPanel *panel, int x, int y) {
     return from_y / ROW_PITCH;
 }
 
-void WaypointPanel_Draw(WaypointPanel *panel, unsigned known, int current, int mouse_x, int mouse_y) {
+void WaypointPanel_Draw(WaypointPanel *panel, uint64_t known, int current, int mouse_x, int mouse_y) {
     const int pointed = WaypointPanel_FindAt(panel, mouse_x, mouse_y);
     Sprite_DrawMulti(panel->background, 0, panel->x, panel->y, 2, 2);
     for (int i = 0; i < ACT_COUNT; i++) {
@@ -106,7 +106,7 @@ void WaypointPanel_Draw(WaypointPanel *panel, unsigned known, int current, int m
     Label_Draw(panel->title, panel->x + (WIDTH / 2), panel->y + TITLE_Y);
     for (int i = 0; i < WAYPOINT_COUNT; i++) {
         const int  y     = panel->y + ROW_Y + (i * ROW_PITCH);
-        const bool found = (known & (1U << i)) != 0;
+        const bool found = (known & (1ULL << i)) != 0;
         const int  frame = i == current ? FRAME_CURRENT : (found ? FRAME_KNOWN : FRAME_UNKNOWN);
         Sprite_DrawMulti(panel->icons, (uint32_t)frame, panel->x + ROW_X + 1, y + 1, 1, 1);
         if (!found) {

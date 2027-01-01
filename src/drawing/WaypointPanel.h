@@ -11,6 +11,6 @@ void           WaypointPanel_Destroy(WaypointPanel **panel);
 int            WaypointPanel_FindAt(const WaypointPanel *panel, int x, int y); // Returns NO_WAYPOINT if there is none
 
 // Known waypoints have a bit each, the current one is where the hero stands
-void WaypointPanel_Draw(WaypointPanel *panel, unsigned known, int current, int mouse_x, int mouse_y);
+void WaypointPanel_Draw(WaypointPanel *panel, uint64_t known, int current, int mouse_x, int mouse_y);
 
 #endif // ABYSS_WAYPOINT_PANEL_H

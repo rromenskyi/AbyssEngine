@@ -15,6 +15,7 @@ target_sources(${PROJECT_NAME}
         HeroLook.c HeroLook.h
         HeroPace.c HeroPace.h
         HeroSave.c HeroSave.h
+        HeroStamp.c HeroStamp.h
         HeroTable.c HeroTable.h
         Hirelings.c Hirelings.h
         Inventory.c Inventory.h

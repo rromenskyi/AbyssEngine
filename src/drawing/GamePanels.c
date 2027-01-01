@@ -1062,12 +1062,12 @@ void GamePanels_OpenStash(GamePanels *panels) {
 const ItemKind *GamePanels_GetWeapon(const GamePanels *panels) { return GamePanels__GetWeapon(panels); }
 
 bool GamePanels_KnowsWaypoint(const GamePanels *panels, int waypoint) {
-    return waypoint >= 0 && (panels->hero.waypoints & (1U << waypoint)) != 0;
+    return waypoint >= 0 && (panels->hero.waypoints & (1ULL << waypoint)) != 0;
 }
 
 void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint) {
     if (!GamePanels_KnowsWaypoint(panels, waypoint)) {
-        panels->hero.waypoints |= 1U << waypoint;
+        panels->hero.waypoints |= 1ULL << waypoint;
         panels->changed         = true;
         GamePanels__ShowMessage(panels, "You found a waypoint");
     }

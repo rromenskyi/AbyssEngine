@@ -8,7 +8,7 @@ target_compile_definitions(ring_buffer_test PRIVATE NO_LOGGING)
 
 add_test(NAME ring_buffer_test COMMAND $<TARGET_FILE:ring_buffer_test>)
 
-add_executable(hero_save_test ./HeroSaveTest.c ../src/common/HeroSave.c ../src/common/ItemProperties.c)
+add_executable(hero_save_test ./HeroSaveTest.c ../src/common/HeroSave.c ../src/common/HeroStamp.c ../src/common/ItemProperties.c)
 target_compile_definitions(hero_save_test PRIVATE NO_LOGGING)
 
 add_test(NAME hero_save_test COMMAND $<TARGET_FILE:hero_save_test>)
@@ -137,14 +137,14 @@ target_compile_definitions(game_folder_test PRIVATE NO_LOGGING)
 add_test(NAME game_folder_test COMMAND $<TARGET_FILE:game_folder_test>)
 
 add_executable(session_test ./SessionTest.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/HeroStamp.c
         ../src/common/ItemProperties.c)
 
 add_test(NAME session_test COMMAND $<TARGET_FILE:session_test>)
 
 # With real connections inside of this computer
 add_executable(network_test ./NetworkTest.c ../src/common/Network.c ../src/common/Session.c ../src/common/Message.c
-        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c
+        ../src/common/MonsterRecord.c ../src/common/ItemRecord.c ../src/common/HeroSave.c ../src/common/HeroStamp.c
         ../src/common/ItemProperties.c
         ../src/util/Socket.c)
 if (WIN32)
@@ -185,3 +185,7 @@ add_test(NAME touch_test COMMAND $<TARGET_FILE:touch_test>)
 add_executable(voice_test ./VoiceTest.c ../src/audio/Voice.c)
 
 add_test(NAME voice_test COMMAND $<TARGET_FILE:voice_test>)
+
+add_executable(hero_stamp_test ./HeroStampTest.c ../src/common/HeroStamp.c)
+
+add_test(NAME hero_stamp_test COMMAND $<TARGET_FILE:hero_stamp_test>)
