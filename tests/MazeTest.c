@@ -143,6 +143,10 @@ int main(void) {
             assert(maze.rooms[i].preset <= 500 || maze.rooms[i].preset == 509);
         }
         assert(queens == 1);
+        static const MazeSpecial crowd[] = {MAZE_SPECIAL_NEXT, MAZE_SPECIAL_RADAMENT, MAZE_SPECIAL_WAYPOINT,
+                                            MAZE_SPECIAL_CHEST};
+        generate(&maze, MAZE_KIND_SEWER, 1, seed, crowd, 4); // Needs more rooms than it asks for
+        assert(maze.room_count > 6 && maze.room_count < 12);
         generate(&maze, MAZE_KIND_CELLAR, 4, seed, &last, 1);
         assert(maze.rooms[0].file == 4 && maze.rooms[3].file == 4 && maze.rooms[1].file < 3);
         generate(&maze, MAZE_KIND_ARCANE, 21, seed, NULL, 0);

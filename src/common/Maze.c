@@ -368,12 +368,13 @@ static void Maze__GenerateLine(Maze *maze, uint32_t *random) {
 
 #define MAX_TRIES 10000
 
-// Connects all rooms, the special ones come last. Returns the number of the others, or zero if it got stuck.
-static int Maze__Grow(Maze *maze, const MazeStyle *style, const MazePlan *plan, uint32_t *random) {
+// Connects all rooms and some more, the special ones come last. Returns the number of the others, or zero if it got
+// stuck.
+static int Maze__Grow(Maze *maze, const MazeStyle *style, const MazePlan *plan, int more, uint32_t *random) {
     int       count  = Maze__Begin(maze, style, random);
     const int least  = count + plan->special_count;
-    const int rooms  = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
-    maze->room_count = rooms < least ? least : rooms;
+    const int rooms  = (plan->rooms < least ? least : plan->rooms) + more;
+    maze->room_count = rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : rooms;
     const int common = maze->room_count - plan->special_count;
     for (int tries = 0; tries < MAX_TRIES && count < maze->room_count; tries++) {
         // The entrance keeps its exits
@@ -424,10 +425,10 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         *maze = (Maze){.rooms = {{.preset = ALTAR_ROOM, .file = 1}}, .room_count = 1, .columns = 1, .rows = 1};
         return;
     }
-    int common = Maze__Grow(maze, style, plan, &random);
-    while (common == 0) { // There was no room for everything
+    int common = Maze__Grow(maze, style, plan, 0, &random);
+    for (int tries = 1; common == 0; tries++) { // There was no room for everything, in the end it needs more
         memset(maze, 0, sizeof(*maze));
-        common = Maze__Grow(maze, style, plan, &random);
+        common = Maze__Grow(maze, style, plan, tries / 10, &random);
     }
     Maze__Furnish(maze, plan, style, common, &random);
     Maze__Arrange(maze);

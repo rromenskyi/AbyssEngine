@@ -10,9 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_MAPS     20
-#define BLOCK_SIZE   8 // Tiles. Whole blocks of the map are revealed
-#define HALF_WIDTH   8 // Of a tile on the automap
+#define MAX_MAPS     160 // One for each level
+#define BLOCK_SIZE   8   // Tiles. Whole blocks of the map are revealed
+#define HALF_WIDTH   8   // Of a tile on the automap
 #define HALF_HEIGHT  4
 #define IMAGE_HEIGHT 32
 #define VIEW_WIDTH   800

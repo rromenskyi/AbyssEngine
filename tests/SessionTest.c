@@ -465,6 +465,14 @@ static void test_areas(void) {
     // Whoever comes later learns everything at once
     Session_Enter(sessions[0], 5);
     assert(count_records(sessions[0], SESSION_EVENT_CATCH_UP, 5, &state) == 300);
+    // The last level of the game is an area like all others, and nothing behind it is one
+    assert(Session_GetOwner(sessions[1], SESSION_MAX_AREAS) == SESSION_NOBODY);
+    assert(Session_GetOwner(sessions[1], -1) == SESSION_NOBODY);
+    Session_Enter(sessions[2], SESSION_MAX_AREAS - 1);
+    run(sessions, 3, 100);
+    assert(Session_GetOwner(sessions[0], SESSION_MAX_AREAS - 1) == 2);
+    Session_Enter(sessions[2], 5);
+    run(sessions, 3, 100);
     // The next one takes over, and nobody is left at the end
     Session_Enter(sessions[1], 6);
     run(sessions, 3, 100);

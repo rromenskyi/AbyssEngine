@@ -14,8 +14,8 @@
 // Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
 #define SESSION_VERSION     9
 #define SESSION_MAX_PLAYERS 8
-#define SESSION_HOST        0 // The number of the host
-#define SESSION_MAX_AREAS   64
+#define SESSION_HOST        0   // The number of the host
+#define SESSION_MAX_AREAS   160 // The ids of all levels
 #define SESSION_NOBODY      (-1)
 
 // What a hero looks like. Changes rarely.

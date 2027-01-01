@@ -132,6 +132,7 @@ typedef struct Entity {
     bool             waypoint;
     bool             light;
     bool             chest;
+    bool             used;   // Has its last images, or is on the way to them
     bool             person; // Or an animal
     ContainerKind    container;
     ThingUse         use;
@@ -496,6 +497,10 @@ bool Population_IsChest(const Population *population, int index) { return popula
 
 void Population_Activate(Population *population, int index) {
     Entity *entity = &population->entities[index];
+    if (entity->used) {
+        return;
+    }
+    entity->used = true;
     if (entity->opening != NULL) {
         Population__ReplaceImages(entity, &entity->opening);
         Character_Play(entity->character, CHARACTER_MODE_NEUTRAL);

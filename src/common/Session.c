@@ -1265,7 +1265,9 @@ void Session_Enter(Session *session, int area) {
     Session__SendAll(session, &message, NOBODY_YET);
 }
 
-int Session_GetOwner(const Session *session, int area) { return session->owners[area]; }
+int Session_GetOwner(const Session *session, int area) {
+    return area >= 0 && area < SESSION_MAX_AREAS ? session->owners[area] : SESSION_NOBODY;
+}
 
 Message Session_StartEvent(void) {
     Message message;

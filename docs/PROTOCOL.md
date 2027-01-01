@@ -24,7 +24,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 6       | How well an item is made, whether it is ethereal and whose name it has in *item*, more stats for items |
 | 7       | Areas have the ids of their levels in the table of the game |
 | 8       | The Stony Field, the Black Marsh and the Tamoe Highland lead to more levels, so their maps are others. PROGRESS tells about all quests (4) |
-| 9       | The levels and quests of the second act, and the parts of the Horadric Staff in PROGRESS (5) |
+| 9       | The levels and quests of the second act, the parts of the Horadric Staff in PROGRESS (5), and its portals (6). Areas up to 159 |
 
 ## Roles
 
@@ -92,6 +92,7 @@ What only one player can have is decided by the host, for all areas, and remembe
 The quests belong to the heroes and are saved with them, but the company advances together: PROGRESS tells everybody what
 was achieved, wherever they are, and whoever was not that far goes on from there. Rewards are given to each hero by the
 people in the town. Those who join later only have what they achieved before.
+The portals that quests open are there for everybody: whoever is next to one tells the others every 2 seconds.
 
 ## Voices
 
@@ -161,7 +162,7 @@ until the end of the message.
 | 6    | ALLIES   | everybody in the area | list of *allies*, all that the sender has there               |
 | 7    | WOUND    | a player             | u8 area, u16 number of the ally, u16 damage                    |
 | 8    | PORTAL   | everybody            | u8 1 if it is open, u8 area outside, then the ends in the town and outside: u16 x, u16 y in subtiles |
-| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done, 5 parts of the Horadric Staff), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, how many stones, or the sum of `StaffQuest` |
+| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done, 5 parts of the Horadric Staff, 6 a portal of a quest is open), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, how many stones, the sum of `StaffQuest`, or the portal (0 Tristram, 1 Canyon of the Magi, 2 Duriel) |
 | 10   | DROP     | the host             | list of *items* with id 0                                      |
 | 11   | ITEMS    | everybody in the area | u8 1 if they lie there for a while, list of *items*           |
 | 12   | TAKE     | the host             | u32 id                                                         |

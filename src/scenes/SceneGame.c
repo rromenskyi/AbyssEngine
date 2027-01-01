@@ -135,7 +135,7 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define PORTAL_INTERVAL 2000 // Milliseconds, for those who came later
 
 // Areas have the ids of their levels. The town of the first act is on the map of the Blood Moor.
-#define AREA_COUNT 160
+#define AREA_COUNT SESSION_MAX_AREAS
 #define NO_AREA    0
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
@@ -164,7 +164,8 @@ typedef struct Portal {
 typedef struct SceneGame {
     World       *world;
     Area         areas[AREA_COUNT];
-    int          area; // The hero is in, the next four belong to it
+    unsigned     passages; // Bits of Passage that somebody else in the company has opened
+    int          area;     // The hero is in, the next four belong to it
     LevelMap    *map;
     Population  *population;
     Monsters    *monsters;
@@ -417,38 +418,112 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
     return result;
 }
 
-// Puts what the search for Cain changed into an area that is loaded already
-static void Game__PlaceQuestThings(SceneGame *scene, int id) {
-    const Area *area  = &scene->areas[id];
-    const int   tomb  = Quests_GetTrueTomb(Game__GetSeed());
-    const int   staff = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
-    if (id == LEVEL_ID_DURIEL) {
-        Population_AddPortal(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), tomb,
-                             PALETTE_ACT_2);
-    } else if ((id == tomb && (staff & STAFF_QUEST_PLACED) != 0) ||
-               (id == LEVEL_ID_ARCANE && GamePanels_GetQuest(scene->panels, QUEST_ARCANE) >= QUEST_STAGE_DONE)) {
-        const int thing = Population_FindUse(area->population, id == tomb ? THING_USE_ORIFICE : THING_USE_JOURNAL);
-        if (thing != NOBODY) {
-            const PathPoint place = Game__FindFreeSubtile(area->map, Population_GetSubtile(area->population, thing));
-            Population_AddPortal(area->population, Game__FindPortalPlace(area->map, place),
-                                 id == tomb ? LEVEL_ID_DURIEL : LEVEL_ID_CANYON, PALETTE_ACT_2);
+// Portals that quests open. They are there for everybody in the company, also for those who have not got that far.
+typedef enum Passage { PASSAGE_TRISTRAM, PASSAGE_CANYON, PASSAGE_DURIEL, PASSAGE_COUNT } Passage;
+
+static int Game__GetPassageArea(Passage passage) {
+    switch (passage) {
+    case PASSAGE_TRISTRAM:
+        return LEVEL_ID_STONY_FIELD;
+    case PASSAGE_CANYON:
+        return LEVEL_ID_ARCANE;
+    default:
+        return Quests_GetTrueTomb(Game__GetSeed());
+    }
+}
+
+static bool Game__IsPassageOpen(const SceneGame *scene, Passage passage) {
+    bool own = (scene->passages & (1U << passage)) != 0;
+    switch (passage) {
+    case PASSAGE_TRISTRAM:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_CAIN) >= CAIN_QUEST_OPENED;
+        break;
+    case PASSAGE_CANYON:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_ARCANE) >= QUEST_STAGE_DONE;
+        break;
+    default:
+        own |= (GamePanels_GetQuest(scene->panels, QUEST_STAFF) & STAFF_QUEST_PLACED) != 0;
+        break;
+    }
+    return own;
+}
+
+// Does nothing if there is one already
+static void Game__AddPortal(const Area *area, PathPoint cell, int level, const char *palette) {
+    for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
+        int other;
+        if (Population_GetUse(area->population, i, &other) == THING_USE_PORTAL && other == level) {
+            return;
         }
     }
-    const int quest = GamePanels_GetQuest(scene->panels, QUEST_CAIN);
-    if (id == LEVEL_ID_BLOOD_MOOR && quest >= CAIN_QUEST_RESCUED) {
+    Population_AddPortal(area->population, cell, level, palette);
+}
+
+static void Game__PlacePassage(SceneGame *scene, Passage passage) {
+    const Area *area = &scene->areas[Game__GetPassageArea(passage)];
+    if (area->map == NULL || !Game__IsPassageOpen(scene, passage)) {
+        return;
+    }
+    if (passage == PASSAGE_TRISTRAM) {
+        const PathPoint goal = LevelMap_GetGoal(area->map);
+        Game__AddPortal(area, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
+        return;
+    }
+    const int thing =
+        Population_FindUse(area->population, passage == PASSAGE_DURIEL ? THING_USE_ORIFICE : THING_USE_JOURNAL);
+    if (thing != NOBODY) {
+        const PathPoint place = Game__FindFreeSubtile(area->map, Population_GetSubtile(area->population, thing));
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, place),
+                        passage == PASSAGE_DURIEL ? LEVEL_ID_DURIEL : LEVEL_ID_CANYON, PALETTE_ACT_2);
+    }
+}
+
+// What was used for a quest looks like that
+static void Game__UpdateQuestThings(const SceneGame *scene, const Area *area) {
+    const int staff = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+    for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
+        int            number;
+        const ThingUse use = Population_GetUse(area->population, i, &number);
+        const bool     done =
+            (use == THING_USE_PART && (staff & number) != 0) ||
+            (use == THING_USE_ORIFICE && (staff & STAFF_QUEST_PLACED) != 0) ||
+            (use == THING_USE_ALTAR && GamePanels_GetQuest(scene->panels, QUEST_SUN) >= QUEST_STAGE_DONE) ||
+            (use == THING_USE_GIBBET && GamePanels_GetQuest(scene->panels, QUEST_CAIN) >= CAIN_QUEST_RESCUED);
+        if (done) {
+            Population_Activate(area->population, i);
+        }
+    }
+}
+
+// The same in all areas that are loaded
+static void Game__UpdateAllQuestThings(SceneGame *scene) {
+    for (int i = 0; i < AREA_COUNT; i++) {
+        if (scene->areas[i].population != NULL) {
+            Game__UpdateQuestThings(scene, &scene->areas[i]);
+        }
+    }
+    for (int i = 0; i < PASSAGE_COUNT; i++) {
+        Game__PlacePassage(scene, (Passage)i);
+    }
+}
+
+// Puts what quests have changed into an area that is loaded already
+static void Game__PlaceQuestThings(SceneGame *scene, int id) {
+    const Area *area = &scene->areas[id];
+    Game__UpdateQuestThings(scene, area);
+    for (int i = 0; i < PASSAGE_COUNT; i++) {
+        if (Game__GetPassageArea((Passage)i) == id) {
+            Game__PlacePassage(scene, (Passage)i);
+        }
+    }
+    if (id == LEVEL_ID_DURIEL) {
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
+                        Game__GetPassageArea(PASSAGE_DURIEL), PALETTE_ACT_2);
+    } else if (id == LEVEL_ID_TRISTRAM) {
+        Game__AddPortal(area, LevelMap_GetStart(area->map), LEVEL_ID_STONY_FIELD, PALETTE_ACT_1);
+    } else if (id == LEVEL_ID_BLOOD_MOOR && GamePanels_GetQuest(scene->panels, QUEST_CAIN) >= CAIN_QUEST_RESCUED) {
         Population_AddCain(area->population, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
                            PALETTE_ACT_1);
-    } else if (id == LEVEL_ID_STONY_FIELD && quest >= CAIN_QUEST_OPENED) {
-        const PathPoint goal = LevelMap_GetGoal(area->map);
-        Population_AddPortal(area->population, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
-    } else if (id == LEVEL_ID_TRISTRAM) {
-        Population_AddPortal(area->population, LevelMap_GetStart(area->map), LEVEL_ID_STONY_FIELD, PALETTE_ACT_1);
-        for (int i = 0; quest >= CAIN_QUEST_RESCUED && i < (int)Population_GetCount(area->population); i++) {
-            int number;
-            if (Population_GetUse(area->population, i, &number) == THING_USE_GIBBET) {
-                Population_Activate(area->population, i);
-            }
-        }
     }
 }
 
@@ -1269,7 +1344,15 @@ static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
     return result;
 }
 
-enum Progress { PROGRESS_DEN, PROGRESS_RAVEN, PROGRESS_CAIN, PROGRESS_STONE, PROGRESS_QUEST, PROGRESS_STAFF };
+enum Progress {
+    PROGRESS_DEN,
+    PROGRESS_RAVEN,
+    PROGRESS_CAIN,
+    PROGRESS_STONE,
+    PROGRESS_QUEST,
+    PROGRESS_STAFF,
+    PROGRESS_PASSAGE
+};
 
 // What somebody says about a quest, or false if there is nothing to say
 static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person, SpokenLine *line) {
@@ -1653,9 +1736,7 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
     if (ends[quest].comment != NULL) {
         Game__CommentAct(scene, Quests_GetInfo(quest)->act, ends[quest].comment);
     }
-    if (quest == QUEST_ARCANE && scene->areas[LEVEL_ID_ARCANE].map != NULL) {
-        Game__PlaceQuestThings(scene, LEVEL_ID_ARCANE);
-    }
+    Game__UpdateAllQuestThings(scene);
 }
 
 // Parts of the staff, for everybody in the company
@@ -1666,12 +1747,9 @@ static void Game__AddStaffParts(SceneGame *scene, int parts) {
         return;
     }
     GamePanels_SetQuest(scene->panels, QUEST_STAFF, next);
+    Game__UpdateAllQuestThings(scene);
     if ((parts & STAFF_QUEST_PLACED) != 0) {
-        const int tomb = Quests_GetTrueTomb(Game__GetSeed());
         GamePanels_ShowMessage(scene->panels, "The staff opens the way into the chamber of Tal Rasha");
-        if (scene->areas[tomb].map != NULL) {
-            Game__PlaceQuestThings(scene, tomb);
-        }
     } else if ((next & STAFF_QUEST_WHOLE) == STAFF_QUEST_WHOLE && (old & STAFF_QUEST_WHOLE) != STAFF_QUEST_WHOLE) {
         GamePanels_ShowMessage(scene->panels, "The cube joins the shaft and the amulet: you have the Horadric Staff");
     } else if ((parts & STAFF_QUEST_CUBE) != 0) {
@@ -1733,6 +1811,9 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
         Game__FinishDen(scene);
     } else if (progress == PROGRESS_RAVEN) {
         Game__FinishQuest(scene, QUEST_RAVEN);
+    } else if (progress == PROGRESS_PASSAGE && stage < PASSAGE_COUNT) {
+        scene->passages |= 1U << stage;
+        Game__PlacePassage(scene, (Passage)stage);
     } else if (progress == PROGRESS_STAFF && stage > 0 && stage < STAFF_QUEST_COUNT) {
         Game__AddStaffParts(scene, stage & ~(int)STAFF_QUEST_READ);
     } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && stage != QUEST_CAIN && stage != QUEST_STAFF) {
@@ -2005,7 +2086,6 @@ static bool Game__UseThing(SceneGame *scene, int index) {
             GamePanels_ShowMessage(scene->panels, "There is nothing left");
             return false;
         }
-        Population_Activate(scene->population, index);
         if (use == THING_USE_ALTAR) {
             Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_TAINTEDSUNALTAR");
             Game__FinishQuest(scene, QUEST_SUN);
@@ -2024,7 +2104,6 @@ static bool Game__UseThing(SceneGame *scene, int index) {
             GamePanels_ShowMessage(scene->panels, "Something belongs here. It has the form of a staff");
             return false;
         }
-        Population_Activate(scene->population, index);
         Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_DOOR_DURIEL");
         Game__AddStaffParts(scene, STAFF_QUEST_PLACED);
         Game__TellProgress(scene, PROGRESS_STAFF, STAFF_QUEST_PLACED);
@@ -3349,7 +3428,12 @@ static void Game__SendBelongings(SceneGame *scene, Session *session, uint64_t de
     if (scene->portal_time >= PORTAL_INTERVAL) {
         const Portal *portal = &scene->portals[scene->slot];
         scene->portal_time   = 0;
-        content              = Session_StartEvent();
+        for (int i = 0; i < PASSAGE_COUNT; i++) {
+            if (Game__GetPassageArea((Passage)i) == scene->area && Game__IsPassageOpen(scene, (Passage)i)) {
+                Game__TellProgress(scene, PROGRESS_PASSAGE, i);
+            }
+        }
+        content = Session_StartEvent();
         Message_WriteU8(&content, portal->open);
         Message_WriteU8(&content, portal->areas[PORTAL_OUTSIDE]);
         for (int i = 0; i < PORTAL_END_COUNT; i++) {

@@ -1061,7 +1061,7 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
         loaded = LevelMap__LoadPlace(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_MAZE) {
         loaded = LevelMap__LoadMaze(result, info, types, presets, palette, seed);
-    } else if (info->build == LEVEL_BUILD_OUTDOOR && info->type == DESERT_TYPE) {
+    } else if (info->build == LEVEL_BUILD_OUTDOOR && level_id >= LEVEL_ID_ROCKY_WASTE && level_id <= LEVEL_ID_CANYON) {
         loaded = LevelMap__LoadDesert(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR) {
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
