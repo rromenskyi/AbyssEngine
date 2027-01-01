@@ -159,6 +159,16 @@ static size_t count_in(const Device *device, const char *folder) {
     return count;
 }
 
+// As the vault calls them
+static void get_copy_name(const HeroSave *hero, char *name, size_t size) {
+    uint32_t sum = 2166136261U;
+    for (int i = 0; i < hero->stamp.count; i++) {
+        sum = (sum ^ hero->stamp.devices[i]) * 16777619U;
+        sum = (sum ^ hero->stamp.saves[i]) * 16777619U;
+    }
+    snprintf(name, size, "%016llx-%08x", (unsigned long long)hero->id, (unsigned)sum);
+}
+
 static void clean(const Device *device) {
     static const char *const folders[] = {"deleted", "other", "lost", "previous", NULL};
     use(device);
@@ -169,9 +179,8 @@ static void clean(const Device *device) {
             char name[64];
             if (folders[i] == NULL) {
                 HeroSave_GetStem(list[k].name, name, sizeof(name));
-            } else if (i == 2) {
-                snprintf(name, sizeof(name), "%016llx-%lld", (unsigned long long)list[k].id,
-                         (long long)list[k].modified);
+            } else if (i == 1 || i == 2) {
+                get_copy_name(&list[k], name, sizeof(name));
             } else {
                 snprintf(name, sizeof(name), "%016llx", (unsigned long long)list[k].id);
             }
@@ -348,12 +357,84 @@ static void test_deleting(void) {
     assert(load(&pad, "Bob").gold == 88);
 }
 
+// What a review found
+static void test_rare_cases(void) {
+    // The iPad never had the last progress, but can bring it back
+    meet();
+    disconnect();
+    play(&mac, "Bob", 1000);
+    use(&mac);
+    assert(HeroVault_Delete("Bob"));
+    meet();
+    use(&pad);
+    assert(!HeroSave_Exists("Bob") && HeroVault_Restore(11));
+    run(300);
+    assert(load(&pad, "Bob").gold == 1000 && load(&mac, "Bob").gold == 1000);
+
+    // Both delete it
+    disconnect();
+    use(&mac);
+    assert(HeroVault_Delete("Bob"));
+    use(&pad);
+    assert(HeroVault_Delete("Bob"));
+    meet();
+    assert(SyncPeer_IsSettled(mac.peer) && SyncPeer_IsSettled(pad.peer));
+    use(&pad);
+    assert(HeroVault_Restore(11));
+    run(300);
+    assert(load(&mac, "Bob").gold == 1000 && SyncPeer_IsSettled(mac.peer));
+
+    // Copies of several devices wait side by side, each of them once
+    use(&mac);
+    for (uint32_t device = 7; device < 10; device++) {
+        HeroSave hero = load(&mac, "Bob");
+        hero.gold     = (int)device;
+        hero.stamp    = (HeroStamp){0};
+        assert(HeroStamp_Add(&hero.stamp, device, 1));
+        assert(HeroVault_Receive(&hero) == VAULT_RESULT_SPLIT && HeroVault_Receive(&hero) == VAULT_RESULT_KNOWN);
+    }
+    assert(count_in(&mac, "other") == 3);
+    // Somebody deletes the hero without knowing one of them, so that one lives
+    HeroSave deleted = load(&mac, "Bob");
+    assert(HeroStamp_Add(&deleted.stamp, 7, 1) && HeroStamp_Add(&deleted.stamp, 8, 1));
+    HeroStamp_Count(&deleted.stamp, 8);
+    assert(HeroVault_ReceiveDeletion(&deleted) == VAULT_RESULT_STORED);
+    assert(load(&mac, "Bob").gold == 9);
+    for (int i = 0; i < 2; i++) {
+        assert(HeroVault_Choose("Bob", false));
+    }
+    assert(!HeroVault_Choose("Bob", false) && load(&mac, "Bob").gold == 9);
+    run(300);
+    assert(load(&pad, "Bob").gold == 9 && SyncPeer_IsSettled(pad.peer));
+
+    // The longest name, and a hero that only one side wants to share
+    create(&mac, "Abcdefghijklmno", 31);
+    run(300);
+    assert(load(&pad, "Abcdefghijklmno").id == 31);
+    use(&pad);
+    assert(HeroVault_Share("Abcdefghijklmno", false, 0));
+    play(&mac, "Abcdefghijklmno", 5);
+    run(300);
+    assert(load(&pad, "Abcdefghijklmno").gold == 0);
+    assert(SyncPeer_IsSettled(mac.peer) && SyncPeer_IsSettled(pad.peer));
+
+    // Nothing happens while nothing changes
+    use(&mac);
+    const uint32_t changes = HeroSave_GetChanges();
+    const size_t   written = pipes[0].written + pipes[1].written;
+    run(100);
+    assert(HeroSave_GetChanges() == changes && pipes[0].written + pipes[1].written < written + 200);
+}
+
 static void test_names(void) {
     create(&mac, "Alice", 21);
     create(&pad, "aLICE", 22);
     run(300);
     assert(load(&mac, "Alice").id == 21 && load(&pad, "Alice").id == 22);
     assert(SyncPeer_MissesName(mac.peer) && SyncPeer_MissesName(pad.peer));
+    const size_t written = pipes[0].written + pipes[1].written;
+    run(100);
+    assert(pipes[0].written + pipes[1].written < written + 200); // Nobody asks again and again
     use(&mac);
     assert(!HeroVault_Share("Nobody", true, 5));
 }
@@ -396,10 +477,13 @@ int main(void) {
     test_transfer();
     test_split();
     test_deleting();
+    test_rare_cases();
     test_names();
     test_settings();
     disconnect();
     clean(&mac);
     clean(&pad);
+    SyncHome_Clear(&mac.home);
+    SyncHome_Clear(&pad.home);
     return 0;
 }

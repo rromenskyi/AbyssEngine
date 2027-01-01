@@ -16,6 +16,7 @@ typedef struct SyncDevice {
 void HeroSync_CreateSingleton(const char *settings_path, uint16_t port);
 void HeroSync_DestroySingleton(void); // Waits a moment for the others
 void HeroSync_Update(uint64_t delta);
+void HeroSync_Flush(void);   // Waits a moment until the others have everything, before the system stops the program
 void HeroSync_Restart(void); // After the system has closed all connections
 
 bool HeroSync_IsPaired(void);

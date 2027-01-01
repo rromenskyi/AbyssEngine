@@ -18,6 +18,7 @@
 #define ASK_LIMIT      20000 // Then a hero that was asked for is asked for again
 #define MAX_WAITING    (4 * 1024 * 1024)
 #define RECEIVE_SIZE   16384
+#define MAX_REMOTE     4096 // Heroes of the other side
 
 enum MessageType {
     TYPE_HELLO,
@@ -36,42 +37,44 @@ typedef struct RemoteEntry {
     uint64_t  id;
     HeroStamp stamp;
     bool      deleted;
-    uint32_t  tried; // Version of the own list for which there was nothing to do
+    bool      unwanted; // The other side has it only for itself
+    uint32_t  tried;    // Version of the own list for which there was nothing to do
 } RemoteEntry;
 
 struct SyncPeer {
-    Link      link;
-    SyncHome *home;
-    SyncState state;
-    bool      caller;
-    bool      pairing;
-    bool      paired; // The key has changed
-    bool      greeted;
-    bool      proven; // The other side knows the key or the code
-    bool      name_taken;
-    char      code[SYNC_CODE_LENGTH + 1];
-    uint8_t   nonce[NONCE_SIZE];
-    uint8_t   transcript[2 * (NONCE_SIZE + 4)]; // The numbers of the caller, then those of the other one
-    uint8_t   secret[SHA256_SIZE];              // To prove who one is
-    uint8_t   session[SHA256_SIZE];             // To sign the messages
-    uint32_t  sent_count;
-    uint32_t  received_count;
-    uint32_t  device;
-    char      name[SYNC_NAME_LENGTH + 1];
-    uint64_t  playing;      // Of the other side
-    uint64_t  told_playing; // What it knows about this one
-    uint32_t  told_version;
-    SyncEntry told[SYNC_MAX_HEROES];
-    int       told_count;
+    Link       link;
+    SyncHome  *home;
+    SyncState  state;
+    bool       caller;
+    bool       pairing;
+    bool       paired; // The key has changed
+    bool       greeted;
+    bool       proven; // The other side knows the key or the code
+    bool       name_taken;
+    char       code[SYNC_CODE_LENGTH + 1];
+    uint8_t    nonce[NONCE_SIZE];
+    uint8_t    transcript[2 * (NONCE_SIZE + 4)]; // The numbers of the caller, then those of the other one
+    uint8_t    secret[SHA256_SIZE];              // To prove who one is
+    uint8_t    session[SHA256_SIZE];             // To sign the messages
+    uint32_t   sent_count;
+    uint32_t   received_count;
+    uint32_t   device;
+    char       name[SYNC_NAME_LENGTH + 1];
+    uint64_t   playing;      // Of the other side
+    uint64_t   told_playing; // What it knows about this one
+    uint32_t   told_version;
+    SyncEntry *told;
+    int        told_count;
 
-    RemoteEntry remote[SYNC_MAX_HEROES];
-    int         remote_count;
+    RemoteEntry *remote;
+    int          remote_count;
 
     uint64_t asked; // The hero that is on its way
     uint64_t asked_time;
     char    *incoming;
     size_t   incoming_size;
     size_t   incoming_count;
+    bool     incoming_deleted;
 
     uint8_t  in[HEADER_SIZE + MESSAGE_MAX_SIZE];
     size_t   in_size;
@@ -209,6 +212,8 @@ void SyncPeer_Destroy(SyncPeer **peer) {
         SyncPeer__Close(*peer, SYNC_STATE_LOST);
         free((*peer)->incoming);
         free((*peer)->out);
+        free((*peer)->told);
+        free((*peer)->remote);
         free(*peer);
         *peer = NULL;
     }
@@ -362,7 +367,8 @@ static void SyncPeer__ReadHero(SyncPeer *peer, Message *message) {
     RemoteEntry entry = {.id = SyncPeer__ReadU64(message)};
     entry.deleted     = Message_ReadU8(message) != 0;
     const int count   = Message_ReadU8(message);
-    bool      valid   = count > 0 && count <= HERO_STAMP_MAX_DEVICES;
+    bool      valid   = count <= HERO_STAMP_MAX_DEVICES;
+    entry.unwanted    = count == 0;
     for (int i = 0; i < count && valid; i++) {
         const uint32_t device = Message_ReadU32(message);
         valid                 = HeroStamp_Add(&entry.stamp, device, Message_ReadU32(message));
@@ -374,9 +380,17 @@ static void SyncPeer__ReadHero(SyncPeer *peer, Message *message) {
     RemoteEntry *old = SyncPeer__FindRemote(peer, entry.id);
     if (old != NULL) {
         *old = entry;
-    } else if (peer->remote_count < SYNC_MAX_HEROES) {
-        peer->remote[peer->remote_count++] = entry;
+        return;
     }
+    RemoteEntry *bigger = peer->remote_count < MAX_REMOTE
+                              ? realloc(peer->remote, ((size_t)peer->remote_count + 1) * sizeof(RemoteEntry))
+                              : NULL;
+    if (bigger == NULL) {
+        SyncPeer__Close(peer, SYNC_STATE_LOST);
+        return;
+    }
+    peer->remote                       = bigger;
+    peer->remote[peer->remote_count++] = entry;
 }
 
 // Sends nothing but the size if the hero is gone
@@ -392,8 +406,14 @@ static void SyncPeer__SendHeroText(SyncPeer *peer, uint64_t id) {
         }
     }
     free(list);
+    HeroSave   deleted;
+    const bool is_deleted = text == NULL && entry != NULL && entry->deleted && HeroVault_LoadDeleted(id, &deleted);
+    if (is_deleted) {
+        text = HeroSave_CreateText(&deleted, &size);
+    }
     Message begin = SyncPeer__Start(TYPE_BEGIN);
     SyncPeer__WriteU64(&begin, id);
+    Message_WriteU8(&begin, is_deleted);
     Message_WriteU32(&begin, (uint32_t)size);
     SyncPeer__Send(peer, &begin);
     for (size_t sent = 0; sent < size && peer->state == SYNC_STATE_OPEN; sent += PART_SIZE) {
@@ -417,14 +437,16 @@ static void SyncPeer__ForgetIncoming(SyncPeer *peer) {
 }
 
 static void SyncPeer__ReadBegin(SyncPeer *peer, Message *message) {
-    const uint64_t id   = SyncPeer__ReadU64(message);
-    const uint32_t size = Message_ReadU32(message);
+    const uint64_t id      = SyncPeer__ReadU64(message);
+    const bool     deleted = Message_ReadU8(message) != 0;
+    const uint32_t size    = Message_ReadU32(message);
     if (message->broken || size > HERO_MAX_SIZE || peer->incoming != NULL || id == NO_HERO_ID || id != peer->asked) {
         SyncPeer__Close(peer, SYNC_STATE_LOST);
         return;
     }
-    peer->incoming      = size == 0 ? NULL : malloc(size);
-    peer->incoming_size = size;
+    peer->incoming         = size == 0 ? NULL : malloc(size);
+    peer->incoming_size    = size;
+    peer->incoming_deleted = deleted;
     if (peer->incoming == NULL) {
         SyncPeer__ForgetIncoming(peer);
     }
@@ -443,7 +465,7 @@ static void SyncPeer__ReadPart(SyncPeer *peer, Message *message) {
     }
     HeroSave hero;
     if (!peer->home->in_game && HeroSave_Parse(peer->incoming, peer->incoming_size, &hero) && hero.id == peer->asked) {
-        const VaultResult result = HeroVault_Receive(&hero);
+        const VaultResult result = peer->incoming_deleted ? HeroVault_ReceiveDeletion(&hero) : HeroVault_Receive(&hero);
         peer->name_taken         = result == VAULT_RESULT_NAME_TAKEN;
     }
     SyncPeer__ForgetIncoming(peer);
@@ -582,45 +604,55 @@ static void SyncPeer__Tell(SyncPeer *peer) {
     for (int i = 0; i < home->count; i++) {
         const SyncEntry *entry = &home->entries[i];
         const SyncEntry *told  = SyncPeer__FindTold(peer, entry->id);
-        if (!entry->shared || (told != NULL && told->shared && told->deleted == entry->deleted &&
-                               HeroStamp_Compare(&told->stamp, &entry->stamp) == HERO_STAMP_SAME)) {
+        if (told != NULL && told->shared == entry->shared && told->deleted == entry->deleted &&
+            (!entry->shared || HeroStamp_Compare(&told->stamp, &entry->stamp) == HERO_STAMP_SAME)) {
             continue;
         }
-        Message message = SyncPeer__Start(TYPE_HERO);
+        const int count   = entry->shared ? entry->stamp.count : 0; // Without a stamp it is not wanted
+        Message   message = SyncPeer__Start(TYPE_HERO);
         SyncPeer__WriteU64(&message, entry->id);
         Message_WriteU8(&message, entry->deleted);
-        Message_WriteU8(&message, (uint32_t)entry->stamp.count);
-        for (int k = 0; k < entry->stamp.count; k++) {
+        Message_WriteU8(&message, (uint32_t)count);
+        for (int k = 0; k < count; k++) {
             Message_WriteU32(&message, entry->stamp.devices[k]);
             Message_WriteU32(&message, entry->stamp.saves[k]);
         }
         SyncPeer__Send(peer, &message);
     }
-    memcpy(peer->told, home->entries, sizeof(peer->told));
+    SyncEntry *told = malloc(((size_t)home->count + 1) * sizeof(SyncEntry));
+    if (told == NULL) {
+        SyncPeer__Close(peer, SYNC_STATE_LOST);
+        return;
+    }
+    memcpy(told, home->entries, (size_t)home->count * sizeof(SyncEntry));
+    free(peer->told);
+    peer->told         = told;
     peer->told_count   = home->count;
     peer->told_version = home->version;
 }
 
-typedef enum Need { NEED_NOTHING, NEED_HERO, NEED_DELETION } Need;
-
-// What this side has to do about a hero of the other one
-static Need SyncPeer__GetNeed(const SyncPeer *peer, const RemoteEntry *remote) {
+// Whether this side has to ask for a hero of the other one
+static bool SyncPeer__Needs(const SyncPeer *peer, const RemoteEntry *remote) {
     const SyncEntry *own = SyncHome_Find(peer->home, remote->id);
+    if (remote->unwanted) {
+        return false;
+    }
     if (own == NULL) {
-        return remote->deleted ? NEED_NOTHING : NEED_HERO;
+        return !remote->deleted;
     }
     const HeroStampOrder order = HeroStamp_Compare(&remote->stamp, &own->stamp);
     if (!own->shared || order == HERO_STAMP_SAME || order == HERO_STAMP_OLDER || (own->deleted && remote->deleted)) {
-        return NEED_NOTHING;
+        return false;
     }
-    if (remote->deleted) {
-        return NEED_DELETION;
+    if (order == HERO_STAMP_NEWER || remote->deleted) {
+        return true;
     }
-    if (order == HERO_STAMP_NEWER) {
-        return NEED_HERO;
+    bool known = own->deleted || own->other_count == SYNC_MAX_COPIES;
+    for (int i = 0; i < own->other_count; i++) {
+        const HeroStampOrder other  = HeroStamp_Compare(&remote->stamp, &own->others[i]);
+        known                      |= other == HERO_STAMP_SAME || other == HERO_STAMP_OLDER;
     }
-    const HeroStampOrder other = own->split ? HeroStamp_Compare(&remote->stamp, &own->other) : HERO_STAMP_NEWER;
-    return own->deleted || other == HERO_STAMP_SAME || other == HERO_STAMP_OLDER ? NEED_NOTHING : NEED_HERO;
+    return !known;
 }
 
 static void SyncPeer__Ask(SyncPeer *peer) {
@@ -628,14 +660,8 @@ static void SyncPeer__Ask(SyncPeer *peer) {
         return;
     }
     for (int i = 0; i < peer->remote_count; i++) {
-        RemoteEntry *remote = &peer->remote[i];
-        const Need   need   = remote->tried == peer->home->version ? NEED_NOTHING : SyncPeer__GetNeed(peer, remote);
-        if (need == NEED_DELETION) {
-            remote->tried = peer->home->version;
-            HeroVault_ReceiveDeletion(remote->id, &remote->stamp);
-            return; // The own list is another one now
-        }
-        if (need == NEED_HERO) {
+        const RemoteEntry *remote = &peer->remote[i];
+        if (remote->tried != peer->home->version && SyncPeer__Needs(peer, remote)) {
             Message message = SyncPeer__Start(TYPE_GET);
             SyncPeer__WriteU64(&message, remote->id);
             SyncPeer__Send(peer, &message);
@@ -696,20 +722,23 @@ uint64_t SyncPeer_GetPlaying(const SyncPeer *peer) {
 
 bool SyncPeer_IsSettled(const SyncPeer *peer) {
     for (int i = 0; i < peer->home->count; i++) {
-        const SyncEntry *own = &peer->home->entries[i];
-        int              k   = 0;
-        while (k < peer->remote_count && peer->remote[k].id != own->id) {
-            k++;
+        const SyncEntry   *own    = &peer->home->entries[i];
+        const RemoteEntry *remote = NULL;
+        for (int k = 0; k < peer->remote_count; k++) {
+            remote = peer->remote[k].id == own->id ? &peer->remote[k] : remote;
         }
         // Nobody needs to hear about a hero that was deleted before they had it
-        if (own->shared && (k < peer->remote_count || !own->deleted) &&
-            (k == peer->remote_count || peer->remote[k].deleted != own->deleted ||
-             HeroStamp_Compare(&peer->remote[k].stamp, &own->stamp) != HERO_STAMP_SAME)) {
+        if (!own->shared || (own->deleted && (remote == NULL || remote->deleted)) ||
+            (remote != NULL && remote->unwanted)) {
+            continue;
+        }
+        if (remote == NULL || remote->deleted != own->deleted ||
+            HeroStamp_Compare(&remote->stamp, &own->stamp) != HERO_STAMP_SAME) {
             return false;
         }
     }
     for (int i = 0; i < peer->remote_count; i++) {
-        if (SyncPeer__GetNeed(peer, &peer->remote[i]) != NEED_NOTHING) {
+        if (SyncPeer__Needs(peer, &peer->remote[i])) {
             return false;
         }
     }

@@ -40,6 +40,9 @@ typedef struct SceneDevices {
     Button  *restore_buttons[DELETED_ROWS];
     uint64_t deleted_ids[DELETED_ROWS];
     int      deleted_count;
+    size_t   deleted_first; // Of all that can come back, the first one with a button
+    Button  *more_button;
+    bool     has_more;
     uint32_t changes; // See HeroSave_GetChanges
     bool     escape_was_down;
     bool     enter_was_down;
@@ -78,7 +81,15 @@ static void Devices__ListDeleted(SceneDevices *scene) {
     size_t    count;
     HeroSave *list = HeroVault_ListDeleted(&count);
     Devices__DestroyRestoreButtons(scene);
-    for (size_t i = 0; i < count && scene->deleted_count < DELETED_ROWS; i++) {
+    size_t possible = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!HeroSave_Exists(list[i].name)) { // Otherwise somebody else has the name now
+            list[possible++] = list[i];
+        }
+    }
+    scene->has_more      = possible > DELETED_ROWS;
+    scene->deleted_first = scene->deleted_first < possible ? scene->deleted_first : 0;
+    for (size_t i = scene->deleted_first; i < possible && scene->deleted_count < DELETED_ROWS; i++) {
         char text[64];
         snprintf(text, sizeof(text), "%s, LEVEL %d", list[i].name, list[i].level);
         scene->deleted_ids[scene->deleted_count] = list[i].id;
@@ -112,6 +123,7 @@ void *Devices_Create(void) {
     Label_SetColor(result->news, 0xFF, 0xC0, 0x60, 0xFF);
     result->connect_button = Button_Create(BUTTON_STYLE_MEDIUM, "CONNECT", 347, ENTER_Y + 20);
     result->back_button    = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
+    result->more_button    = Button_Create(BUTTON_STYLE_SMALL, "MORE", 470, DELETED_Y + 18);
     result->forget_button  = Button_Create(BUTTON_STYLE_MEDIUM, "LEAVE", 630, 537);
     result->text_box       = TextBox_Create(167, ENTER_Y + 25, SYNC_CODE_LENGTH, Devices__FilterCode);
     Devices__ListDeleted(result);
@@ -135,6 +147,9 @@ void Devices_Render(void *scene_ref) {
     Label_Draw(scene->deleted_title, CENTER_X, DELETED_Y);
     for (int i = 0; i < scene->deleted_count; i++) {
         Button_Draw(scene->restore_buttons[i]);
+    }
+    if (scene->has_more) {
+        Button_Draw(scene->more_button);
     }
     Button_Draw(scene->back_button);
     if (HeroSync_IsPaired()) {
@@ -186,6 +201,10 @@ void Devices_Update(void *scene_ref, uint64_t delta) {
             HeroVault_Restore(scene->deleted_ids[i]);
         }
     }
+    if (scene->has_more && Button_Update(scene->more_button)) {
+        scene->deleted_first += DELETED_ROWS;
+        Devices__ListDeleted(scene);
+    }
     if (scene->changes != HeroSave_GetChanges()) {
         Devices__ListDeleted(scene);
     }
@@ -203,6 +222,7 @@ void Devices_Free(void **scene_ref) {
     Button_Destroy(&scene->connect_button);
     Button_Destroy(&scene->back_button);
     Button_Destroy(&scene->forget_button);
+    Button_Destroy(&scene->more_button);
     Label_Destroy(&scene->title);
     Label_Destroy(&scene->code_title);
     Label_Destroy(&scene->code);

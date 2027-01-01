@@ -22,12 +22,14 @@ bool      HeroVault_Delete(const char *name);
 HeroSave *HeroVault_ListDeleted(size_t *count); // Free the result with free()
 bool      HeroVault_Restore(uint64_t id);
 
-// What came from another device
+// What came from another device. Deleted heroes come as they were at the end, so that they can be restored here, too.
 VaultResult HeroVault_Receive(const HeroSave *hero);
-VaultResult HeroVault_ReceiveDeletion(uint64_t id, const HeroStamp *stamp);
+VaultResult HeroVault_ReceiveDeletion(const HeroSave *hero);
+bool        HeroVault_LoadDeleted(uint64_t id, HeroSave *hero);
 
-// The copy of another device, if somebody played the same hero on both. Returns false without one.
-bool HeroVault_GetOther(uint64_t id, HeroSave *other);
-bool HeroVault_Choose(const char *name, bool other); // The player goes on with one of them, on all devices
+// The copies of other devices, if somebody played the same hero on several ones. Free the list with free().
+HeroSave *HeroVault_ListOthers(size_t *count);
+bool      HeroVault_GetOther(uint64_t id, HeroSave *other); // One of them. Returns false if there is none
+bool      HeroVault_Choose(const char *name, bool other);   // The player goes on with one of them, on all devices
 
 #endif // ABYSS_HERO_VAULT_H

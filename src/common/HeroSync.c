@@ -35,8 +35,10 @@ typedef struct HeroSync {
     uint64_t  ask_time;
     int       asked;
     SyncPeer *peers[MAX_PEERS];
-    uint64_t  ended[MAX_PEERS]; // Time since a peer stopped to work
+    uint64_t  ended[MAX_PEERS];   // Time since a peer stopped to work
+    bool      dropped[MAX_PEERS]; // It has to go
     int       peer_count;
+    bool      pairing; // The page with the code is open
     int       tries;
     char      entered[SYNC_CODE_LENGTH + 1];
     uint64_t  entered_time;
@@ -108,14 +110,16 @@ static void HeroSync__AddPeer(HeroSync *sync, Socket *socket, bool caller, const
         return;
     }
     sync->ended[sync->peer_count]   = 0;
+    sync->dropped[sync->peer_count] = false;
     sync->peers[sync->peer_count++] = peer;
 }
 
 static void HeroSync__RemovePeer(HeroSync *sync, int index) {
     SyncPeer_Destroy(&sync->peers[index]);
     sync->peer_count--;
-    sync->peers[index] = sync->peers[sync->peer_count];
-    sync->ended[index] = sync->ended[sync->peer_count];
+    sync->peers[index]   = sync->peers[sync->peer_count];
+    sync->ended[index]   = sync->ended[sync->peer_count];
+    sync->dropped[index] = sync->dropped[sync->peer_count];
 }
 
 // The devices of one player recognize each other by this. It does not tell the key.
@@ -275,7 +279,12 @@ static void HeroSync__UpdatePeers(HeroSync *sync, uint64_t delta) {
         const SyncState state = SyncPeer_GetState(peer);
         if (SyncPeer_TakePaired(peer)) {
             HeroSync__SaveSettings(sync);
-            HeroSync__CreateCode(sync); // Each code is for one device
+            if (sync->pairing) {
+                HeroSync__CreateCode(sync); // Each code is for one device
+            }
+            for (int k = 0; k < sync->peer_count; k++) { // They may have another key now, and come back if not
+                sync->dropped[k] = k != i;
+            }
             snprintf(sync->news, sizeof(sync->news), "Connected with %s", SyncPeer_GetName(peer));
             LOG_INFO("Paired with another device");
         }
@@ -289,6 +298,11 @@ static void HeroSync__UpdatePeers(HeroSync *sync, uint64_t delta) {
             if (sync->ended[i] > REFUSED_TIME || state == SYNC_STATE_LOST) {
                 HeroSync__RemovePeer(sync, i);
             }
+        }
+    }
+    for (int i = sync->peer_count - 1; i >= 0; i--) {
+        if (sync->dropped[i]) {
+            HeroSync__RemovePeer(sync, i);
         }
     }
 }
@@ -322,14 +336,10 @@ void HeroSync_Update(uint64_t delta) {
     }
 }
 
-void HeroSync_DestroySingleton(void) {
-    HeroSync *sync = sync_singleton;
-    if (sync == NULL) {
-        return;
-    }
-    HeroSync_EndGame();
-    bool waits = true;
-    for (int time = 0; time < GOODBYE_TIME && waits && sync->peer_count > 0; time += GOODBYE_STEP) {
+void HeroSync_Flush(void) {
+    HeroSync *sync  = sync_singleton;
+    bool      waits = sync != NULL && sync->peer_count > 0;
+    for (int time = 0; time < GOODBYE_TIME && waits; time += GOODBYE_STEP) {
         HeroSync__UpdatePeers(sync, GOODBYE_STEP);
         waits = false;
         for (int i = 0; i < sync->peer_count; i++) {
@@ -337,10 +347,20 @@ void HeroSync_DestroySingleton(void) {
         }
         Socket_Wait(GOODBYE_STEP);
     }
+}
+
+void HeroSync_DestroySingleton(void) {
+    HeroSync *sync = sync_singleton;
+    if (sync == NULL) {
+        return;
+    }
+    HeroSync_EndGame();
+    HeroSync_Flush();
     while (sync->peer_count > 0) {
         HeroSync__RemovePeer(sync, sync->peer_count - 1);
     }
     HeroSync__StopListening(sync);
+    SyncHome_Clear(&sync->home);
     free(sync);
     sync_singleton = NULL;
 }
@@ -386,6 +406,7 @@ int HeroSync_GetDevices(SyncDevice devices[SYNC_MAX_DEVICES]) {
 
 void HeroSync_StartPairing(void) {
     if (sync_singleton != NULL) {
+        sync_singleton->pairing = true;
         HeroSync__CreateCode(sync_singleton);
         HeroSync__SetNews(sync_singleton, "");
         sync_singleton->ask_time = 0;
@@ -394,8 +415,14 @@ void HeroSync_StartPairing(void) {
 
 void HeroSync_StopPairing(void) {
     if (sync_singleton != NULL) {
+        sync_singleton->pairing      = false;
         sync_singleton->home.code[0] = '\0';
         sync_singleton->entered[0]   = '\0';
+        for (int i = sync_singleton->peer_count - 1; i >= 0; i--) {
+            if (SyncPeer_IsPairing(sync_singleton->peers[i])) { // Nobody waits for it any more
+                HeroSync__RemovePeer(sync_singleton, i);
+            }
+        }
     }
 }
 

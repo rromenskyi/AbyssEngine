@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define HERO_STAMP_MAX_DEVICES 16
+#define HERO_STAMP_MAX_DEVICES 32
 
 // How often each device has saved a hero. Clocks may be wrong, but this tells which of two copies goes on from the
 // other one.

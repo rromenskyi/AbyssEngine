@@ -55,17 +55,18 @@ bool SyncHome_CreateKey(SyncHome *home) {
     return home->paired;
 }
 
+void SyncHome_Clear(SyncHome *home) {
+    free(home->entries);
+    home->entries = NULL;
+    home->count   = 0;
+}
+
 static void SyncHome__Add(SyncHome *home, const HeroSave *hero, bool deleted) {
-    HeroSave other;
-    if (hero->id == NO_HERO_ID || home->count == SYNC_MAX_HEROES || SyncHome_Find(home, hero->id) != NULL) {
+    if (hero->id == NO_HERO_ID || SyncHome_Find(home, hero->id) != NULL) {
         return;
     }
-    SyncEntry *entry = &home->entries[home->count++];
-    *entry           = (SyncEntry){.id = hero->id, .stamp = hero->stamp, .deleted = deleted, .shared = hero->shared};
-    if (!deleted && HeroVault_GetOther(hero->id, &other)) {
-        entry->split = true;
-        entry->other = other.stamp;
-    }
+    home->entries[home->count++] =
+        (SyncEntry){.id = hero->id, .stamp = hero->stamp, .deleted = deleted, .shared = hero->shared};
 }
 
 static void SyncHome__SetChanged(SyncHome *home) {
@@ -78,20 +79,35 @@ void SyncHome_Refresh(SyncHome *home) {
     if (home->read && changes == home->changes) {
         return;
     }
-    size_t count;
-    home->changes  = changes;
-    home->count    = 0;
-    HeroSave *list = HeroSave_List(&count);
-    for (size_t i = 0; i < count; i++) {
-        SyncHome__Add(home, &list[i], false);
+    size_t     counts[3];
+    HeroSave  *lists[3] = {HeroSave_List(&counts[0]), HeroVault_ListDeleted(&counts[1]),
+                           HeroVault_ListOthers(&counts[2])};
+    SyncEntry *entries  = calloc(counts[0] + counts[1] + 1, sizeof(SyncEntry));
+    if (entries != NULL) { // Otherwise the old ones have to do until the next time
+        free(home->entries);
+        home->entries = entries;
+        home->count   = 0;
+        home->read    = true;
+        home->changes = changes;
+        for (size_t i = 0; i < counts[0]; i++) {
+            SyncHome__Add(home, &lists[0][i], false);
+        }
+        for (size_t i = 0; i < counts[1]; i++) {
+            SyncHome__Add(home, &lists[1][i], true);
+        }
+        for (size_t i = 0; i < counts[2]; i++) {
+            for (int k = 0; k < home->count; k++) {
+                SyncEntry *entry = &home->entries[k];
+                if (entry->id == lists[2][i].id && entry->other_count < SYNC_MAX_COPIES) {
+                    entry->others[entry->other_count++] = lists[2][i].stamp;
+                }
+            }
+        }
+        SyncHome__SetChanged(home);
     }
-    free(list);
-    list = HeroVault_ListDeleted(&count);
-    for (size_t i = 0; i < count; i++) {
-        SyncHome__Add(home, &list[i], true);
+    for (int i = 0; i < 3; i++) {
+        free(lists[i]);
     }
-    free(list);
-    SyncHome__SetChanged(home);
 }
 
 void SyncHome_SetGame(SyncHome *home, bool in_game, uint64_t playing) {

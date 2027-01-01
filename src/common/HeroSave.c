@@ -9,6 +9,9 @@
 #include <time.h>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+// After the one above
 #include <direct.h>
 #include <io.h>
 #else
@@ -332,15 +335,19 @@ HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const
         return HERO_SAVE_IO_ERROR;
     }
 #ifdef _WIN32
-    remove(path); // Files cannot be renamed to an existing name
-#endif
+    const bool replaced = MoveFileExA(new_path, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else  // _WIN32
+    const bool replaced = rename(new_path, path) == 0;
+#endif // _WIN32
     changes++;
-    return rename(new_path, path) == 0 ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+    return replaced ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
 }
 
 void HeroSave_GetStem(const char *name, char *out, size_t size) {
-    HeroSave__GetFileName(name, out, size);
-    *strrchr(out, '.') = '\0';
+    snprintf(out, size, "%s", name);
+    for (char *ch = out; *ch != '\0'; ch++) {
+        *ch = (char)tolower((unsigned char)*ch);
+    }
 }
 
 HeroSaveResult HeroSave_Save(HeroSave *hero) {

@@ -221,6 +221,9 @@ int main(int argc, char **argv) {
 #ifdef ABYSS_IOS
         // In the background the game stands still. Only events may go on, they tell when it comes back.
         if (!SceneDelegate_IsActive()) {
+            if (!suspended) {
+                HeroSync_Flush(); // The game has saved the hero just now
+            }
             suspended = true;
             SDL_Delay(10);
             continue;

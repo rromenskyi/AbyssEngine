@@ -178,6 +178,8 @@ static void HeroList__Reload(SceneHeroList *scene) {
     }
     if (scene->selected >= scene->hero_count) {
         scene->selected = scene->hero_count - 1; // NO_HERO if the list is empty
+    } else if (scene->selected == NO_HERO) {
+        scene->selected = 0; // The first one has arrived
     }
 
     Button_SetEnabled(scene->ok_button, scene->hero_count > 0);
@@ -199,6 +201,9 @@ static void HeroList__DeleteSelected(SceneHeroList *scene) {
 
 // Begins with what is stored now, because another device may have sent a newer one
 static void HeroList__Play(SceneHeroList *scene) {
+    if (scene->selected == NO_HERO) {
+        return;
+    }
     HeroSave    hero;
     HeroSave    other;
     char        text[96];
