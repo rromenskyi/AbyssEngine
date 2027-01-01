@@ -196,3 +196,7 @@ add_executable(sync_test ./SyncTest.c ../src/common/SyncPeer.c ../src/common/Syn
 target_compile_definitions(sync_test PRIVATE NO_LOGGING)
 
 add_test(NAME sync_test COMMAND $<TARGET_FILE:sync_test>)
+
+add_executable(desert_test ./DesertTest.c ../src/common/Desert.c ../src/common/Wilderness.c)
+
+add_test(NAME desert_test COMMAND $<TARGET_FILE:desert_test>)

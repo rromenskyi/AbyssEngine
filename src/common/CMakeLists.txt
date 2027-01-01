@@ -6,6 +6,7 @@ target_sources(${PROJECT_NAME}
         Chests.c Chests.h
         Combat.c Combat.h
         Conversation.c Conversation.h
+        Desert.c Desert.h
         FileManager.c FileManager.h
         FirstStart.c FirstStart.h
         Flight.c Flight.h

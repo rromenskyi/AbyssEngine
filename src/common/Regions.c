@@ -25,6 +25,19 @@ static const Region regions[] = {
     {.level = 33, .unique = "Boneash", .has_home = true, .passes = {32}, .inhabitant = 43},
     {.level = 37, .inhabitant = 27, .boss = "Andariel", .quest = QUEST_ANDARIEL + 1},
     {.level = 38, .unique = "Griswold", .has_home = true},
+    {.level = 40, .passes = {41}},
+    {.level = 41, .passes = {40, 42}},
+    {.level = 42, .passes = {41, 43}},
+    {.level = 43, .unique = "Beetleburst", .has_home = true, .passes = {42, 44}, .inhabitant = 48},
+    {.level = 44, .unique = "Dark Elder", .has_home = true, .passes = {43, 45}, .inhabitant = 52},
+    {.level = 45, .passes = {44}},
+    {.level = 49, .unique = "Radament", .has_home = true, .inhabitant = 18},
+    {.level = 54, .unique = "Fire Eye", .has_home = true, .inhabitant = 51},
+    {.level = 60, .unique = "Bloodwitch the Wild", .has_home = true, .inhabitant = 46},
+    {.level = 61, .unique = "Fangskin", .has_home = true, .inhabitant = 47},
+    {.level = 64, .unique = "Coldworm the Burrower", .has_home = true, .inhabitant = 50},
+    {.level = 73, .inhabitant = 19, .boss = "duriel"},
+    {.level = 74, .unique = "The Summoner", .has_home = true, .inhabitant = 17},
 };
 
 static const struct {
@@ -35,6 +48,7 @@ static const struct {
     {27, {{WILDERNESS_SOUTH, 24, 33, 8, {28, 35}}, {WILDERNESS_NORTH, 22, 0, 12, {28, 4}}}},
     {32, {{WILDERNESS_NORTH, 3, 0, 15, {11, 5}}}                                          },
     {33, {{WILDERNESS_SOUTH, 6, 27, 16, {14, 29}}}                                        },
+    {40, {{WILDERNESS_WEST, 0, 8, 12, {3, 13}}}                                           },
 };
 
 const WildernessPass *Regions_GetEdge(int level, int pass) {

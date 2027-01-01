@@ -1,5 +1,6 @@
 #include "LevelMap.h"
 #include "../common/AbyssConfiguration.h"
+#include "../common/Desert.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
 #include "../common/Logging.h"
@@ -30,8 +31,11 @@
 #define WAYPOINT_CENTER  3       // Of its layout, in tiles
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define CRYPT_TYPE       4       // Of tiles
-#define FIRST_WILD_WAY   5       // Entrances in the wilderness have special tiles with these numbers
-#define TOWER_WAY        2       // Only the Black Marsh has one with this number
+#define DESERT_TYPE      16
+#define DESERT_TILE_SETS 0x180103U
+#define ACT_2_WAYPOINT   10 // Number of the object in the layouts
+#define FIRST_WILD_WAY   5  // Entrances in the wilderness have special tiles with these numbers
+#define TOWER_WAY        2  // Only the Black Marsh has one with this number
 #define LAST_WILD_WAY    6
 #define GRAVEYARD_WAYS   2 // The first ones lead to the crypts
 #define NEXT_WAY         1
@@ -333,12 +337,12 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 // The number of a special tile tells which way of the level begins there
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
     bool possible = map->single || number == TOWER_WAY || (number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY);
-    if (map->cave) {
+    if (map->cave || map->type == DESERT_TYPE) {
         possible = number < WORLD_WAYS;
     } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
         possible = number < GRAVEYARD_WAYS;
     }
-    return possible && map->ways[number].level > 0;
+    return possible && number < WORLD_WAYS && map->ways[number].level > 0;
 }
 
 // Wide stairs have several special tiles, the first one is enough
@@ -568,12 +572,26 @@ static void LevelMap__PlaceWoods(LevelMap *map, const TileSource *source, uint32
     free(woods);
 }
 
+// Sand without roads and trees
+static void LevelMap__PlaceSand(LevelMap *map, const TileSource *source, int left, int top, int width, int height,
+                                uint32_t seed) {
+    for (int i = 0; i < width * height; i++) {
+        const int index = ((top + (i / width)) * map->width) + left + (i % width);
+        map->missing +=
+            LevelMap__SetFloor(map, source, index, 0, 1, LevelMap__Hash(seed + (uint32_t)index + 1)) == NULL;
+    }
+}
+
 static bool LevelMap__PlacePieces(LevelMap *map, const DataTable *presets, const Wilderness *wilderness,
                                   const Palette *palette, uint32_t seed) {
     for (int i = 0; i < wilderness->piece_count; i++) {
         const WildernessPiece *piece  = &wilderness->pieces[i];
         TileSource             source = {&map->wilderness_tiles, OPEN_TILE_SETS, palette};
-        if (piece->preset == WILDERNESS_OPEN) {
+        if (piece->preset == WILDERNESS_OPEN && map->type == DESERT_TYPE) {
+            source.mask = DESERT_TILE_SETS;
+            LevelMap__PlaceSand(map, &source, piece->x - wilderness->left, piece->y - wilderness->top, piece->width,
+                                piece->height, seed);
+        } else if (piece->preset == WILDERNESS_OPEN) {
             LevelMap__PlaceOpenGround(map, &source, wilderness, piece, seed);
         } else {
             const int row    = DataTable_FindRow(presets, "Def", piece->preset);
@@ -793,6 +811,43 @@ static void LevelMap__FillRock(LevelMap *map) {
     }
 }
 
+// Adds something that is in no layout, at the middle of a tile
+static void LevelMap__AddObject(LevelMap *map, uint32_t type, uint32_t id, int x, int y) {
+    DS1Object *objects = realloc(map->objects, ((size_t)map->object_count + 1) * sizeof(DS1Object));
+    FAIL_IF_NULL(objects);
+    map->objects                      = objects;
+    map->objects[map->object_count++] = (DS1Object){
+        .type     = type,
+        .id       = id,
+        .position = {(x * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2),
+                     (y * SUBTILES_PER_TILE) + (SUBTILES_PER_TILE / 2)}
+    };
+}
+
+static bool LevelMap__LoadDesert(LevelMap *map, const LevelInfo *info, const DataTable *types, const DataTable *presets,
+                                 const Palette *palette, uint32_t seed) {
+    Wilderness desert;
+    if (!LevelMap__LoadTileSets(&map->wilderness_tiles, types, info->type, ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the desert cannot be loaded");
+        return false;
+    }
+    Desert_Generate(&desert, (DesertKind)(info->id - LEVEL_ID_ROCKY_WASTE), seed);
+    LevelMap__Describe(map, info);
+    LevelMap__LoadWays(map, info);
+    LevelMap__UseWilderness(map, &desert);
+    if (!LevelMap__PlacePieces(map, presets, &desert, palette, seed)) {
+        return false;
+    }
+    if (desert.waypoint.x != 0) {
+        LevelMap__AddObject(map, DS1_OBJECT_ITEM, ACT_2_WAYPOINT, desert.waypoint.x - desert.left,
+                            desert.waypoint.y - desert.top);
+    }
+    LevelMap__FillRock(map);
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
+    map->start = map->pass_count > 0 ? LevelMap_GetArrival(map, 0) : map->goal;
+    return true;
+}
+
 // What the rooms of a type of tiles look like. The numbers of rooms in the table are too small for our caves.
 static const struct {
     int      type;
@@ -997,6 +1052,8 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
         loaded = LevelMap__LoadPlace(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_MAZE) {
         loaded = LevelMap__LoadMaze(result, info, types, presets, palette, seed);
+    } else if (info->build == LEVEL_BUILD_OUTDOOR && info->type == DESERT_TYPE) {
+        loaded = LevelMap__LoadDesert(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR) {
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
     }
