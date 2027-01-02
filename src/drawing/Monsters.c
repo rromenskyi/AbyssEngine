@@ -66,6 +66,7 @@
 #define SHOT_ACCURACY   3 // The table has small numbers for shots, heroes in armor would hardly ever be hit
 #define SHOT_RATING     10
 #define SHOT_CHANCE     30 // Percent that hit at least
+#define BLOW_CHANCE     20 // The same for blows, or nobody would need the armor of bones after some levels
 #define MAX_NOISES      7  // Variants of the same sound
 #define HEAR_DISTANCE   25 // Everything further away from the hero is silent
 #define MAX_VARIANTS    4  // Looks of the same kind
@@ -411,7 +412,8 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
                                  .attack_rating = DataTable_GetInt(table, row, "A1ToHit"),
                                  .defense       = DataTable_GetInt(table, row, "AC"),
                                  .min_damage    = DataTable_GetInt(table, row, "A1MinD"),
-                                 .max_damage    = DataTable_GetInt(table, row, "A1MaxD")};
+                                 .max_damage    = DataTable_GetInt(table, row, "A1MaxD"),
+                                 .min_chance    = BLOW_CHANCE};
     kind->min_life   = SDL_max(DataTable_GetInt(table, row, "MinHP"), 1);
     kind->max_life   = SDL_max(DataTable_GetInt(table, row, "MaxHP"), kind->min_life);
     kind->min_group  = SDL_clamp(DataTable_GetInt(table, row, "MinGrp"), 1, MAX_GROUP_SIZE);
@@ -703,8 +705,8 @@ int Monsters_AddBoss(Monsters *monsters, const char *name, PathPoint home) {
     const int      row    = DataTable_FindRowByText(table, "Class", name);
     MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
     const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
-                        monsters->count < (size_t)MAX_MONSTERS &&
-                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
+                            monsters->count < (size_t)MAX_MONSTERS &&
+                            Monsters__ReadKind(kind, table, row, monsters->palette_name);
     DataTable_Destroy(&table);
     if (!loaded) {
         LOG_ERROR("'%s' cannot be created", name);
@@ -1361,6 +1363,7 @@ static void Monsters__Strengthen(MonsterKind *kind, const Summon *summon) {
     Fighter  *fighter        = &kind->fighter;
     const int percent        = 100 + summon->damage_percent;
     fighter->level           = summon->level;
+    fighter->min_chance      = 0;
     fighter->attack_rating  += summon->attack;
     fighter->defense        += summon->defense;
     fighter->min_damage      = (fighter->min_damage * percent / 100) + summon->min_damage;
@@ -1849,7 +1852,7 @@ static void Monsters__GuideAlly(Monsters *monsters, Monster *ally, const PathGri
     if (ally->think_time == 0) {
         ally->think_time     = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
         const PathGrid cover = LevelMap_GetCover(monsters->map);
-        const bool     stays = target != NULL && summon->archer &&
+        const bool stays = target != NULL && summon->archer &&
                            Walker_IsWayFree(&ally->walker, &cover,
                                             (PathPoint){(int)floor(target->walker.x), (int)floor(target->walker.y)});
         if (stays) {
