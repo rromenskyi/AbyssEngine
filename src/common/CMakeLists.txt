@@ -26,6 +26,7 @@ target_sources(${PROJECT_NAME}
         ItemProperties.c ItemProperties.h
         ItemRecord.c ItemRecord.h
         ItemTable.c ItemTable.h
+        Jungle.c Jungle.h
         Link.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
