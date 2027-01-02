@@ -163,6 +163,14 @@ void MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double
     }
 }
 
+bool MapPanel_HasSeen(const MapPanel *panel, const LevelMap *map, PathPoint subtile) {
+    const SeenMap *seen = MapPanel__FindMap(panel, map);
+    const int      x    = subtile.x / SUBTILES_PER_TILE;
+    const int      y    = subtile.y / SUBTILES_PER_TILE;
+    return seen != NULL && x >= 0 && y >= 0 && x < LevelMap_GetWidth(map) && y < LevelMap_GetHeight(map) &&
+           seen->seen[(y * LevelMap_GetWidth(map)) + x];
+}
+
 // The upper corner of a subtile on the screen
 static SDL_Point MapPanel__GetPosition(const MapPanel *panel, double x, double y, int center_x, int center_y) {
     const double left = (x - panel->hero_x) / SUBTILES_PER_TILE;

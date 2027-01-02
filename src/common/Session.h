@@ -12,7 +12,7 @@
 // A game that several players share. One of them is the host, all others are connected to the host only, who passes
 // everything on. It knows nothing about sockets and drawing.
 // Has to change with every message, only equal ones can play together. The messages are described in docs/PROTOCOL.md
-#define SESSION_VERSION     10
+#define SESSION_VERSION     11
 #define SESSION_MAX_PLAYERS 8
 #define SESSION_HOST        0   // The number of the host
 #define SESSION_MAX_AREAS   160 // The ids of all levels

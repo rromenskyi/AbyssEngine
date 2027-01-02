@@ -29,6 +29,9 @@ Working:
   while running. Towns, the Monastery and everything inside still begin at their entrance
 - Monsters surround their target (`src/common/Tactics.c`), tell friends nearby about it, step back if they shoot, and
   sometimes run to others when they are badly hurt
+- The third act: the docks of Kurast with its people, the jungle and the city (`src/common/Jungle.c`), all caves, sewers,
+  temples and the Durance, and its six quests. The relics of Khalim and the Golden Bird have stages of their own
+- Roofs disappear while the hero is below them, and the map names the ways to other levels that were seen
 - Wide windows show more of the world on both sides. Everything else counts from 0 to 800, see `src/drawing/Screen.h`
 - Heroes that are the same on all devices of a player in the local network, see [docs/SYNC.md](docs/SYNC.md)
 - Data tables, map tiles (DT1) and map layouts (DS1)

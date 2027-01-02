@@ -9,7 +9,7 @@
 
 // Has to change when heroes get something that older versions would lose, like another quest. Devices with different
 // formats do not exchange heroes, and newer files are not touched.
-#define HERO_SAVE_FORMAT 3
+#define HERO_SAVE_FORMAT 4
 
 #define HERO_NAME_MIN_LENGTH  2
 #define HERO_NAME_MAX_LENGTH  15
@@ -119,6 +119,12 @@ typedef enum QuestId {
     QUEST_ARCANE,
     QUEST_SUMMONER,
     QUEST_TOMBS,
+    QUEST_TOME,
+    QUEST_KHALIM, // The stages are sums of KhalimQuest
+    QUEST_GIDBINN,
+    QUEST_BIRD, // Has its own stages, see BirdQuest
+    QUEST_COUNCIL,
+    QUEST_GUARDIAN,
     QUEST_COUNT
 } QuestId;
 
@@ -156,6 +162,33 @@ typedef enum StaffQuest {
 } StaffQuest;
 
 #define STAFF_QUEST_WHOLE (STAFF_QUEST_CUBE | STAFF_QUEST_SHAFT | STAFF_QUEST_AMULET)
+
+// What is left of Khalim. It can be found in any order, like the parts of the staff.
+typedef enum KhalimQuest {
+    KHALIM_QUEST_EYE     = 1,
+    KHALIM_QUEST_HEART   = 2,
+    KHALIM_QUEST_BRAIN   = 4,
+    KHALIM_QUEST_FLAIL   = 8,
+    KHALIM_QUEST_TOLD    = 16, // Cain has explained it
+    KHALIM_QUEST_SMASHED = 32, // The orb that closed the way
+    KHALIM_QUEST_COUNT   = 64
+} KhalimQuest;
+
+#define KHALIM_QUEST_WHOLE (KHALIM_QUEST_EYE | KHALIM_QUEST_HEART | KHALIM_QUEST_BRAIN | KHALIM_QUEST_FLAIL)
+
+// The Golden Bird goes from hand to hand
+typedef enum BirdQuest {
+    BIRD_QUEST_UNKNOWN,
+    BIRD_QUEST_FIGURINE,  // Was found
+    BIRD_QUEST_SHOWN,     // Cain knows who wants it
+    BIRD_QUEST_BIRD,      // Meshif gave it in exchange
+    BIRD_QUEST_EXPLAINED, // Cain knows what is in it
+    BIRD_QUEST_GIVEN,     // To Alkor
+    BIRD_QUEST_REWARDED,
+    BIRD_QUEST_COUNT
+} BirdQuest;
+
+#define BIRD_QUEST_LIFE 20 // That his potion adds for ever
 
 typedef enum HirelingKind {
     HIRELING_KIND_FIRE, // Rogues of the first act

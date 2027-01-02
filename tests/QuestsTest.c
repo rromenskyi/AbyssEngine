@@ -102,5 +102,34 @@ int main(void) {
         assert(info->required != i && info->required < QUEST_COUNT);
     }
     assert(Quests_Find(1, 7) == NO_QUEST && Quests_Find(9, 1) == NO_QUEST);
+
+    // The third act
+    check(stages, QUEST_TOME, PERSON_ALKOR, "A3Q1InitAlkor", "ESOUND_ALKOR_ACT3_Q1_INIT");
+    stages[QUEST_TOME] = QUEST_STAGE_DONE;
+    check(stages, QUEST_TOME, PERSON_CAIN_3, "A3Q1SuccessfulCainAct3", "ESOUND_CAIN_ACT3_Q1_SUCCESS");
+    check(stages, QUEST_TOME, PERSON_MESHIF_3, "A3Q1SuccessfulMeshifAct3", "ESOUND_MESHIF_ACT3_Q1_SUCCESS");
+    assert(Quests_Advance(QUEST_TOME, PERSON_ALKOR, stages) == QUEST_STAGE_REWARDED);
+    assert(!Quests_IsOffered(QUEST_GUARDIAN, stages));
+
+    assert(Quests_GetKhalimLine(PERSON_CAIN_3, 0, &line) && strcmp(line.text, "A3Q2InitCain") == 0);
+    int parts = Quests_AdvanceKhalim(PERSON_CAIN_3, KHALIM_QUEST_EYE);
+    assert(parts == (KHALIM_QUEST_EYE | KHALIM_QUEST_TOLD) && Quests_AdvanceKhalim(PERSON_ORMUS, 0) == 0);
+    assert(Quests_GetKhalimLine(PERSON_CAIN_3, parts, &line) && strcmp(line.sound, "ESOUND_CAIN_ACT3_Q2_EARLYEYE") == 0);
+    assert(strcmp(Quests_GetKhalimText(parts), "qstsa3q22") == 0 && Quests_GetKhalimText(0) == NULL);
+    parts |= KHALIM_QUEST_WHOLE;
+    assert(Quests_GetKhalimLine(PERSON_CAIN_3, parts, &line) && strcmp(line.text, "A3Q2SuccessfulCain") == 0);
+    assert(!Quests_IsFinished(QUEST_KHALIM, parts) && Quests_IsFinished(QUEST_KHALIM, parts | KHALIM_QUEST_SMASHED));
+    assert(!Quests_GetLine(QUEST_KHALIM, PERSON_CAIN_3, stages, &line) && !Quests_HasStages(QUEST_BIRD));
+
+    // Somebody has an answer at each stage of the Golden Bird, and the next stage comes after that
+    const Person holders[] = {PERSON_CAIN_3, PERSON_MESHIF_3, PERSON_CAIN_3, PERSON_ALKOR, PERSON_ALKOR};
+    BirdQuest    bird      = BIRD_QUEST_FIGURINE;
+    assert(!Conversation_GetBirdLine(PERSON_CAIN_3, BIRD_QUEST_UNKNOWN, &line));
+    for (int i = 0; i < 5; i++) {
+        assert(Quests_GetBirdText(bird) != NULL && Conversation_GetBirdLine(holders[i], bird, &line));
+        assert(Conversation_AdvanceBird(PERSON_NATALYA, bird) == bird);
+        bird = Conversation_AdvanceBird(holders[i], bird);
+    }
+    assert(bird == BIRD_QUEST_REWARDED && Quests_IsFinished(QUEST_BIRD, bird));
     return 0;
 }

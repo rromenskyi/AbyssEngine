@@ -23,6 +23,13 @@ typedef enum Person {
     PERSON_GEGLASH,
     PERSON_JERHYN,
     PERSON_CAIN_2,
+    PERSON_HRATLI, // Those of the third act
+    PERSON_ORMUS,
+    PERSON_ALKOR,
+    PERSON_ASHEARA,
+    PERSON_NATALYA,
+    PERSON_MESHIF_3,
+    PERSON_CAIN_3,
     PERSON_COUNT,
     NO_PERSON
 } Person;
@@ -47,7 +54,11 @@ bool Conversation_MakeQuestLine(Person person, int quest, const char *text, cons
 
 // What somebody says about the search for Cain, which begins after the Den of Evil. Returns false if there is nothing
 // to say.
-bool      Conversation_GetCainLine(Person person, bool offered, CainQuest quest, SpokenLine *line);
+bool Conversation_GetCainLine(Person person, bool offered, CainQuest quest, SpokenLine *line);
+// What somebody says about the Golden Bird. Returns false if there is nothing to say.
+bool      Conversation_GetBirdLine(Person person, BirdQuest quest, SpokenLine *line);
+BirdQuest Conversation_AdvanceBird(Person person, BirdQuest quest);
+
 CainQuest Conversation_AdvanceCain(Person person, CainQuest quest); // The state of the quest after that was said
 
 #define CAIRN_STONES 5

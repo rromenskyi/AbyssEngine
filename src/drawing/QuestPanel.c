@@ -14,7 +14,7 @@
 #define PANEL_QUESTS  6
 #define COLUMNS       3
 #define ACT_COUNT     5
-#define SHOWN_ACTS    2 // That have quests already
+#define SHOWN_ACTS    3 // That have quests already
 #define TAB_HEIGHT    30
 #define TAB_WIDTH     63
 #define SOCKET_X      15 // Of the first one, relative to the panel
@@ -209,8 +209,11 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
     const int quest = Quests_Find(panel->act, panel->selected + 1);
     if (quest == QUEST_CAIN) {
         QuestPanel__DescribeCain(hero, cairn_order, text, sizeof(text));
-    } else if (quest == QUEST_STAFF) {
-        const char *staff = Quests_GetStaffText(hero->quests[QUEST_STAFF]);
+    } else if (quest != NO_QUEST && !Quests_HasStages((QuestId)quest)) {
+        const int   stage = hero->quests[quest];
+        const char *staff = quest == QUEST_STAFF    ? Quests_GetStaffText(stage)
+                            : quest == QUEST_KHALIM ? Quests_GetKhalimText(stage)
+                                                    : Quests_GetBirdText((BirdQuest)stage);
         snprintf(text, sizeof(text), "%s",
                  staff == NULL ? GameText_Get("noactivequest", "Nobody knows about it yet.") : GameText_Get(staff, ""));
     } else if (quest != NO_QUEST) {

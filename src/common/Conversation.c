@@ -1,4 +1,5 @@
 #include "Conversation.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -37,6 +38,16 @@ static const PersonInfo persons[PERSON_COUNT] = {
                        9                                                                                                                },
     [PERSON_JERHYN]  = {2, "Jerhyn",       "JERHYN",   "JerhynIntro",     "JerhynGossip",     HERO_CLASS_COUNT,       "",    "",    1, 7 },
     [PERSON_CAIN_2]  = {2, "Deckard Cain", "CAIN",     "",                "CainAct2Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 5 },
+    [PERSON_HRATLI]  = {3, "Hratli",       "HRATLI",   "HratliActIntro",  "HratliGossip",     HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
+                       11                                                                                                               },
+    [PERSON_ORMUS]   = {3, "Ormus",        "ORMUS",    "OrmusIntro",      "OrmusGossip",      HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 11},
+    [PERSON_ALKOR]   = {3, "Alkor",        "ALKOR",    "AlkorIntro",      "AlkorGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 11},
+    [PERSON_ASHEARA] = {3, "Asheara",      "ASHEARA",  "AshearaIntro",    "AshearaGossip",    HERO_CLASS_AMAZON,      "Ama", "AMA", 2,
+                       9                                                                                                                },
+    [PERSON_NATALYA] = {3, "Natalya",      "NATALYA",  "NatalyaIntro",    "NatalyaGossip",    HERO_CLASS_COUNT,       "",    "",    1, 4 },
+    [PERSON_MESHIF_3] = {3, "Meshif",       "MESHIF",   "MeshifAct3Intro", "MeshifAct3Gossip", HERO_CLASS_BARBARIAN,   "Bar",
+                       "BAR",                                                                                                      2, 10},
+    [PERSON_CAIN_3]   = {3, "Deckard Cain", "CAIN",     "CainAct3Intro",   "CainAct3Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 6 },
 };
 
 Person Conversation_FindPerson(const char *name, int act) {
@@ -95,7 +106,17 @@ SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned 
 int Conversation_GetAct(Person person) { return persons[person].act; }
 
 static const char *Conversation__GetShortName(Person person) {
-    return person == PERSON_CAIN || person == PERSON_CAIN_2 ? "Cain" : persons[person].name;
+    switch (person) {
+    case PERSON_CAIN:
+    case PERSON_CAIN_2:
+        return "Cain";
+    case PERSON_CAIN_3:
+        return "CainAct3";
+    case PERSON_MESHIF_3:
+        return "MeshifAct3";
+    default:
+        return persons[person].name;
+    }
 }
 
 bool Conversation_MakeQuestLine(Person person, int quest, const char *text, const char *sound, SpokenLine *line) {
@@ -150,6 +171,48 @@ bool Conversation_GetCainLine(Person person, bool offered, CainQuest quest, Spok
     snprintf(line->text, sizeof(line->text), "A1Q4%s%s", text, Conversation__GetShortName(person));
     snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT1_Q4_%s", persons[person].sound_name, sound);
     return true;
+}
+
+bool Conversation_GetBirdLine(Person person, BirdQuest quest, SpokenLine *line) {
+    // The numbers of the texts and the sounds follow no rule
+    static const struct {
+        BirdQuest   quest;
+        Person      person;
+        const char *text;
+        const char *sound;
+    } lines[] = {
+        {BIRD_QUEST_FIGURINE,  PERSON_CAIN_3,   "Init1",      "EARLY"         },
+        {BIRD_QUEST_FIGURINE,  PERSON_ASHEARA,  "Init1",      "EARLY"         },
+        {BIRD_QUEST_SHOWN,     PERSON_MESHIF_3, "Init2",      "EARLY"         },
+        {BIRD_QUEST_SHOWN,     PERSON_NATALYA,  "Init2",      "EARLY"         },
+        {BIRD_QUEST_BIRD,      PERSON_CAIN_3,   "Init3",      "AFTER"         },
+        {BIRD_QUEST_BIRD,      PERSON_ASHEARA,  "Init3",      "AFTER"         },
+        {BIRD_QUEST_BIRD,      PERSON_HRATLI,   "Init3",      "EARLY"         },
+        {BIRD_QUEST_EXPLAINED, PERSON_ALKOR,    "AfterInit",  "SUCCESS"       },
+        {BIRD_QUEST_EXPLAINED, PERSON_HRATLI,   "Init3",      "EARLY"         },
+        {BIRD_QUEST_GIVEN,     PERSON_ALKOR,    "Successful", "SUCCESS_REWARD"},
+        {BIRD_QUEST_GIVEN,     PERSON_HRATLI,   "AfterInit",  "AFTER"         },
+        {BIRD_QUEST_GIVEN,     PERSON_NATALYA,  "AfterInit",  "SUCCESS"       },
+        {BIRD_QUEST_GIVEN,     PERSON_ORMUS,    "AfterInit",  "AFTER"         },
+        {BIRD_QUEST_REWARDED,  PERSON_CAIN_3,   "Successful", "SUCCESS"       },
+        {BIRD_QUEST_REWARDED,  PERSON_MESHIF_3, "Successful", "AFTER"         },
+        {BIRD_QUEST_REWARDED,  PERSON_NATALYA,  "Successful", "AFTER"         },
+        {BIRD_QUEST_REWARDED,  PERSON_ORMUS,    "Successful", "EARLY"         },
+    };
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        if (lines[i].quest == quest && lines[i].person == person) {
+            return Conversation_MakeQuestLine(person, 4, lines[i].text, lines[i].sound, line);
+        }
+    }
+    return false;
+}
+
+BirdQuest Conversation_AdvanceBird(Person person, BirdQuest quest) {
+    static const Person next[BIRD_QUEST_COUNT] = {
+        [BIRD_QUEST_UNKNOWN] = NO_PERSON,  [BIRD_QUEST_FIGURINE] = PERSON_CAIN_3, [BIRD_QUEST_SHOWN] = PERSON_MESHIF_3,
+        [BIRD_QUEST_BIRD] = PERSON_CAIN_3, [BIRD_QUEST_EXPLAINED] = PERSON_ALKOR, [BIRD_QUEST_GIVEN] = PERSON_ALKOR,
+        [BIRD_QUEST_REWARDED] = NO_PERSON};
+    return person != NO_PERSON && next[quest] == person ? (BirdQuest)(quest + 1) : quest;
 }
 
 CainQuest Conversation_AdvanceCain(Person person, CainQuest quest) {

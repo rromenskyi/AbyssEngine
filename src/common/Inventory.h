@@ -36,6 +36,10 @@ typedef enum Trader {
     TRADER_LYSANDER,
     TRADER_DROGNAN,
     TRADER_ELZIX,
+    TRADER_HRATLI,
+    TRADER_ORMUS,
+    TRADER_ALKOR,
+    TRADER_ASHEARA,
     TRADER_COUNT,
     NO_TRADER
 } Trader;

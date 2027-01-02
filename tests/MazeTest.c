@@ -70,6 +70,19 @@ int main(void) {
         assert(cave.rooms[cave.entrance].preset >= 83 && cave.rooms[cave.entrance].preset <= 86);
     }
 
+    for (uint32_t seed = 0; seed < 1000; seed++) {
+        Maze              sewer;
+        const MazeSpecial special    = MAZE_SPECIAL_DOWN;
+        int               corners[4] = {0};
+        generate(&sewer, MAZE_KIND_KURAST_SEWER, 12, seed, &special, 1);
+        for (int i = 0; i < sewer.room_count; i++) {
+            if (sewer.rooms[i].preset >= 735 && sewer.rooms[i].preset <= 738) {
+                corners[sewer.rooms[i].preset - 735]++;
+            }
+        }
+        assert(corners[0] == 1 && corners[1] == 1 && corners[2] == 1 && corners[3] == 1);
+    }
+
     // Crypts have more and smaller rooms with their own layouts
     for (uint32_t seed = 0; seed < 2000; seed++) {
         Maze              crypt;
@@ -118,7 +131,7 @@ int main(void) {
             }
             memset(seen, 0, sizeof(seen));
             assert(maze.room_count >= 2 + count && maze.room_count <= MAZE_MAX_ROOMS);
-            assert(rooms < 8 || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
+            assert(rooms < 8 || kind == MAZE_KIND_KURAST_SEWER || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
             visit(&maze, maze.entrance, seen);
             for (int i = 0; i < maze.room_count; i++) {
                 assert(seen[i] > 0 && maze.rooms[i].file >= 1);

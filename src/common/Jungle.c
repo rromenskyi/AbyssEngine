@@ -263,8 +263,10 @@ static void Jungle__BuildCity(Generator *generator, JungleKind kind) {
     Jungle__AddPass(result, WILDERNESS_SOUTH, gate, city->south_width * CHUNK);
     Jungle__AddPass(result, WILDERNESS_NORTH, kind == JUNGLE_UPPER_KURAST ? gate + (CHUNK / 2) : gate, CHUNK);
     result->goal = (PathPoint){result->right / 2, result->bottom / 2};
-    if (kind == JUNGLE_LOWER_KURAST) { // No layout has a waypoint there
+    if (kind == JUNGLE_LOWER_KURAST) { // These two have no layout with a waypoint
         result->waypoint = (PathPoint){gate + CHUNK, result->bottom - CHUNK - 1};
+    } else if (kind == JUNGLE_UPPER_KURAST) {
+        result->waypoint = (PathPoint){gate + CHUNK + 2, result->bottom - CHUNK + 1};
     }
 }
 

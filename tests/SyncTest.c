@@ -496,9 +496,9 @@ static void test_names(void) {
 
 // An older version would lose what is new in a hero. If this fails, raise HERO_SAVE_FORMAT and change the numbers.
 static void test_format(void) {
-    assert(HERO_SAVE_FORMAT == 3 && QUEST_COUNT == 12 && ITEM_PLACE_COUNT == 7 && ITEM_QUALITY_COUNT == 5 &&
+    assert(HERO_SAVE_FORMAT == 4 && QUEST_COUNT == 18 && ITEM_PLACE_COUNT == 7 && ITEM_QUALITY_COUNT == 5 &&
            HIRELING_KIND_COUNT == 9);
-    static const char newer[] = "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nformat=4\n";
+    static const char newer[] = "abyss-hero 1\nname=Bob\nclass=Druid\nlevel=1\nformat=5\n";
     HeroSave          hero;
     assert(!HeroSave_Parse(newer, sizeof(newer) - 1, &hero));
 }

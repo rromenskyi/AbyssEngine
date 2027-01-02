@@ -6,37 +6,47 @@
 
 static const QuestInfo quests[QUEST_COUNT] = {
     [QUEST_DEN] =
-        {1, 1, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  8,  NO_QUEST,   {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"} },
+        {1, 1, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  8,   NO_QUEST,      {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"} },
     [QUEST_RAVEN] = {1,
                      2,    PERSON_KASHYA,
                      NO_PERSON,                       PERSON_KASHYA,
                      0,                                                   17,
-                     QUEST_DEN,                                                           {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"} },
-    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  0,  QUEST_DEN,  {NULL}                                        },
+                     QUEST_DEN,                                                               {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"} },
+    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  0,   QUEST_DEN,     {NULL}                                        },
     // A book in the wilderness tells about it, and the treasure is the reward
-    [QUEST_TOWER] = {1, 5, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  20, NO_QUEST,   {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
+    [QUEST_TOWER] = {1, 5, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  20,  NO_QUEST,      {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
     [QUEST_TOOLS] =
-        {1, 3, PERSON_CHARSI,  NO_PERSON, NO_PERSON,      0,  28, QUEST_DEN,  {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
+        {1, 3, PERSON_CHARSI,  NO_PERSON, NO_PERSON,      0,  28,  QUEST_DEN,     {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
     [QUEST_ANDARIEL] =
-        {1, 6, PERSON_CAIN,    NO_PERSON, PERSON_WARRIV,  0,  37, QUEST_CAIN, {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
+        {1, 6, PERSON_CAIN,    NO_PERSON, PERSON_WARRIV,  0,  37,  QUEST_CAIN,    {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
     [QUEST_RADAMENT] =
-        {2, 1, PERSON_ATMA,    NO_PERSON, PERSON_ATMA,    0,  49, NO_QUEST,   {NULL, "qstsa2q11", "qstsa2q12", "qstsa2q13"} },
-    [QUEST_STAFF] = {2, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,  NO_QUEST,   {NULL}                                        },
+        {2, 1, PERSON_ATMA,    NO_PERSON, PERSON_ATMA,    0,  49,  NO_QUEST,      {NULL, "qstsa2q11", "qstsa2q12", "qstsa2q13"} },
+    [QUEST_STAFF] = {2, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
     // The sun goes out when somebody comes to the Lost City
     [QUEST_SUN] = {2,
                      3,    NO_PERSON,
                      PERSON_DROGNAN,                  PERSON_DROGNAN,
                      44,                                                  61,
-                     NO_QUEST,                                                            {NULL, "qstsa2q31a", "qstsa2q32", "qstsa2q33"}},
+                     NO_QUEST,                                                                {NULL, "qstsa2q31a", "qstsa2q32", "qstsa2q33"}},
     [QUEST_ARCANE] =
-        {2, 4, PERSON_DROGNAN, NO_PERSON, NO_PERSON,      0,  74, QUEST_SUN,  {NULL, "qstsa2q41", "qstsa2q42", NULL}        },
+        {2, 4, PERSON_DROGNAN, NO_PERSON, NO_PERSON,      0,  74,  QUEST_SUN,     {NULL, "qstsa2q41", "qstsa2q42", NULL}        },
     [QUEST_SUMMONER] =
-        {2, 5, NO_PERSON,      NO_PERSON, PERSON_DROGNAN, 74, 0,  NO_QUEST,   {NULL, "qstsa2q52", "qstsa2q52", "qstsa2q53"} },
+        {2, 5, NO_PERSON,      NO_PERSON, PERSON_DROGNAN, 74, 0,   NO_QUEST,      {NULL, "qstsa2q52", "qstsa2q52", "qstsa2q53"} },
     [QUEST_TOMBS] = {2,
                      6,    PERSON_JERHYN,
                      NO_PERSON,                       PERSON_JERHYN,
                      0,                                                   73,
-                     QUEST_SUMMONER,                                                      {NULL, "qstsa2q61", "qstsa2q62", "qstsa2q64"} },
+                     QUEST_SUMMONER,                                                          {NULL, "qstsa2q61", "qstsa2q62", "qstsa2q64"} },
+    [QUEST_TOME] =
+        {3, 1, PERSON_ALKOR,   NO_PERSON, PERSON_ALKOR,   0,  94,  NO_QUEST,      {NULL, "qstsa3q11", "qstsa3q11", "qstsa3q12"} },
+    [QUEST_KHALIM] = {3, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
+    [QUEST_GIDBINN] =
+        {3, 3, PERSON_HRATLI,  NO_PERSON, PERSON_ORMUS,   0,  78,  NO_QUEST,      {NULL, "qstsa3q31", "qstsa3q32", "qstsa3q33"} },
+    [QUEST_BIRD] = {3, 4, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
+    [QUEST_COUNCIL] =
+        {3, 5, PERSON_ORMUS,   NO_PERSON, PERSON_CAIN_3,  0,  83,  NO_QUEST,      {NULL, "qstsa3q51", "qstsa3q52", "qstsa3q53"} },
+    [QUEST_GUARDIAN] =
+        {3, 6, PERSON_ORMUS,   NO_PERSON, NO_PERSON,      0,  102, QUEST_COUNCIL, {NULL, "qstsa3q62", "qstsa3q63", NULL}        },
 };
 
 const QuestInfo *Quests_GetInfo(QuestId quest) { return &quests[quest]; }
@@ -57,6 +67,10 @@ static bool Quests__IsRewarded(int quest, const int stages[QUEST_COUNT]) {
     return stages[quest] >= (quest == QUEST_CAIN ? (int)CAIN_QUEST_REWARDED : (int)QUEST_STAGE_REWARDED);
 }
 
+bool Quests_HasStages(QuestId quest) {
+    return quest != QUEST_CAIN && quest != QUEST_STAFF && quest != QUEST_KHALIM && quest != QUEST_BIRD;
+}
+
 bool Quests_IsOffered(QuestId quest, const int stages[QUEST_COUNT]) {
     return stages[quest] == QUEST_STAGE_UNKNOWN && Quests__IsRewarded(quests[quest].required, stages);
 }
@@ -66,8 +80,8 @@ bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT],
     static const char *const sounds[QUEST_STAGE_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
     const QuestInfo         *info                      = &quests[quest];
     const int                stage                     = stages[quest];
-    if (quest == QUEST_CAIN || quest == QUEST_STAFF || person == NO_PERSON ||
-        Conversation_GetAct(person) != info->act || stage >= QUEST_STAGE_COUNT || texts[stage] == NULL ||
+    if (!Quests_HasStages(quest) || person == NO_PERSON || Conversation_GetAct(person) != info->act ||
+        stage >= QUEST_STAGE_COUNT || texts[stage] == NULL ||
         (stage == QUEST_STAGE_UNKNOWN && (person != info->giver || !Quests_IsOffered(quest, stages)))) {
         return false;
     }
@@ -89,7 +103,7 @@ QuestStage Quests_Advance(QuestId quest, Person person, const int stages[QUEST_C
 QuestStage Quests_Enter(QuestId quest, int level, const int stages[QUEST_COUNT]) {
     const QuestInfo *info  = &quests[quest];
     QuestStage       stage = (QuestStage)stages[quest];
-    if (quest == QUEST_CAIN || quest == QUEST_STAFF || level == 0) {
+    if (!Quests_HasStages(quest) || level == 0) {
         return stage;
     }
     if (stage == QUEST_STAGE_UNKNOWN && level == info->begin && Quests_IsOffered(quest, stages)) {
@@ -146,6 +160,72 @@ const char *Quests_GetStaffText(int parts) {
     return (parts & STAFF_QUEST_SCROLL) != 0 ? "qstsa2q21" : "qstsa2q25";
 }
 
+bool Quests_GetKhalimLine(Person person, int parts, SpokenLine *line) {
+    static const struct {
+        int         part;
+        const char *text;
+        const char *sound;
+    } lines[] = {
+        {KHALIM_QUEST_FLAIL, "EarlyReturnFlail", "EARLYFLAIL"},
+        {KHALIM_QUEST_HEART, "EarlyReturnHeart", "EARLYHEART"},
+        {KHALIM_QUEST_BRAIN, "EarlyReturnBrain", "EARLYBRAIN"},
+        {KHALIM_QUEST_EYE,   "EarlyReturnEye",   "EARLYEYE"  },
+    };
+    const char *text  = "Init";
+    const char *sound = "INIT";
+    if (person != PERSON_CAIN_3 || (parts & KHALIM_QUEST_SMASHED) != 0) {
+        return false;
+    }
+    if ((parts & KHALIM_QUEST_WHOLE) == KHALIM_QUEST_WHOLE) {
+        text  = "Successful";
+        sound = "SUCCESSFUL";
+    } else if ((parts & KHALIM_QUEST_TOLD) != 0) { // The last one on the way north that was found
+        bool found = false;
+        for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]) && !found; i++) {
+            found = (parts & lines[i].part) != 0;
+            text  = found ? lines[i].text : text;
+            sound = found ? lines[i].sound : sound;
+        }
+    }
+    // He speaks about it under his own name, unlike about everything else
+    snprintf(line->text, sizeof(line->text), "A3Q2%sCain", text);
+    snprintf(line->sound, sizeof(line->sound), "ESOUND_CAIN_ACT3_Q2_%s", sound);
+    return true;
+}
+
+int Quests_AdvanceKhalim(Person person, int parts) {
+    return person == PERSON_CAIN_3 ? parts | KHALIM_QUEST_TOLD : parts;
+}
+
+const char *Quests_GetKhalimText(int parts) {
+    if (parts == 0) {
+        return NULL;
+    }
+    if ((parts & KHALIM_QUEST_SMASHED) != 0) {
+        return "qstsComplete";
+    }
+    if ((parts & KHALIM_QUEST_WHOLE) == KHALIM_QUEST_WHOLE) {
+        return "qstsa3q26";
+    }
+    if ((parts & KHALIM_QUEST_TOLD) == 0) {
+        return "qstsa3q21a";
+    }
+    if ((parts & KHALIM_QUEST_EYE) == 0) {
+        return "qstsa3q21";
+    }
+    if ((parts & KHALIM_QUEST_BRAIN) == 0) {
+        return "qstsa3q22";
+    }
+    return (parts & KHALIM_QUEST_HEART) == 0 ? "qstsa3q24" : "qstsa3q23";
+}
+
+const char *Quests_GetBirdText(BirdQuest quest) {
+    static const char *const texts[BIRD_QUEST_COUNT] = {
+        [BIRD_QUEST_FIGURINE] = "qstsa3q41",  [BIRD_QUEST_SHOWN] = "qstsa3q42", [BIRD_QUEST_BIRD] = "qstsa3q43",
+        [BIRD_QUEST_EXPLAINED] = "qstsa3q44", [BIRD_QUEST_GIVEN] = "qstsa3q45", [BIRD_QUEST_REWARDED] = "qstsComplete"};
+    return texts[quest];
+}
+
 int Quests_GetTrueTomb(uint32_t seed) {
     seed ^= seed >> 16;
     seed *= 0x45D9F3BU;
@@ -159,6 +239,12 @@ bool Quests_IsFinished(QuestId quest, int stage) {
     }
     if (quest == QUEST_STAFF) {
         return (stage & STAFF_QUEST_PLACED) != 0;
+    }
+    if (quest == QUEST_KHALIM) {
+        return (stage & KHALIM_QUEST_SMASHED) != 0;
+    }
+    if (quest == QUEST_BIRD) {
+        return stage >= BIRD_QUEST_REWARDED;
     }
     // Without a text about the reward there is none to wait for
     return stage >= QUEST_STAGE_REWARDED || (stage == QUEST_STAGE_DONE && quests[quest].texts[stage] == NULL);

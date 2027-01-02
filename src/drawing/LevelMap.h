@@ -41,7 +41,10 @@ enum LevelId {
     LEVEL_ID_ARCANE      = 74,
     LEVEL_ID_ACT_3_TOWN  = 75,
     LEVEL_ID_JUNGLE      = 76, // The way to the north follows
-    LEVEL_ID_TRAVINCAL   = 83
+    LEVEL_ID_TRAVINCAL   = 83,
+    LEVEL_ID_DURANCE     = 100,
+    LEVEL_ID_MEPHISTO    = 102,
+    LEVEL_ID_FORTRESS    = 103
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision
@@ -120,6 +123,8 @@ const DS1Object *LevelMap_GetObjects(const LevelMap *map, uint32_t *count);
 // Converts between subtiles and world pixels
 void LevelMap_SubtileToWorld(double x, double y, double *world_x, double *world_y);
 void LevelMap_WorldToSubtile(double world_x, double world_y, double *x, double *y);
+
+void LevelMap_OpenHouse(LevelMap *map, double x, double y); // Hides the roof above the hero, in subtiles
 
 // Draws the part of the map whose top left corner is at the given world position. Objects on the same tile are drawn in
 // the given order.

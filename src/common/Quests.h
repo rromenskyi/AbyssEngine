@@ -40,6 +40,14 @@ bool        Quests_GetStaffLine(Person person, int parts, SpokenLine *line);
 int         Quests_AdvanceStaff(Person person, int parts); // After that was said
 const char *Quests_GetStaffText(int parts);                // For the list of quests, NULL before anything was found
 
+// The same for what is left of Khalim
+bool        Quests_GetKhalimLine(Person person, int parts, SpokenLine *line);
+int         Quests_AdvanceKhalim(Person person, int parts);
+const char *Quests_GetKhalimText(int parts);
+const char *Quests_GetBirdText(BirdQuest quest); // For the list of quests, NULL before anything was found
+
+bool Quests_HasStages(QuestId quest); // Whether it goes the usual way, without stages of its own
+
 // The level with the real tomb of Tal Rasha, one of seven. It is another one for each seed.
 int Quests_GetTrueTomb(uint32_t seed);
 

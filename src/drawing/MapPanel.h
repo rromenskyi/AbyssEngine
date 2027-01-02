@@ -19,6 +19,7 @@ void      MapPanel_Destroy(MapPanel **panel);
 void      MapPanel_Toggle(MapPanel *panel);
 bool      MapPanel_IsOpen(const MapPanel *panel);
 void      MapPanel_Update(MapPanel *panel, const LevelMap *map, double hero_x, double hero_y); // In subtiles
+bool      MapPanel_HasSeen(const MapPanel *panel, const LevelMap *map, PathPoint subtile); // Whether it is on the map
 void      MapPanel_Draw(const MapPanel *panel, const LevelMap *map, int center_x, int center_y, const MapMark *marks,
                         int mark_count);
 

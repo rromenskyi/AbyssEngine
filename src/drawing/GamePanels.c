@@ -105,6 +105,7 @@
 #define MAGIC_FILE_COUNT        11
 #define RESISTANCE_MAX          75
 #define RESISTANCE_LIMIT        95  // With items that raise the other one
+#define TOME_POINTS             5   // The reward for the book of Lam Esen
 #define ABSORB_MAX              40  // Percent
 #define IMBUE_LEVELS            4   // Above the hero, our own choice
 #define NAME_PRICE              400 // Of the name on an item, and for each level of the hero
@@ -197,8 +198,10 @@ static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = 
 
 // Rows of the table of traders
 static const char *const trader_rows[TRADER_COUNT] = {
-    [TRADER_AKARA] = "akara",       [TRADER_GHEED] = "gheed",     [TRADER_CHARSI] = "charsi", [TRADER_FARA] = "fara",
-    [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan", [TRADER_ELZIX] = "elzix"};
+    [TRADER_AKARA] = "akara", [TRADER_GHEED] = "gheed",       [TRADER_CHARSI] = "charsi",
+    [TRADER_FARA] = "fara",   [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan",
+    [TRADER_ELZIX] = "elzix", [TRADER_HRATLI] = "hratli",     [TRADER_ORMUS] = "ormus",
+    [TRADER_ALKOR] = "alkor", [TRADER_ASHEARA] = "asheara"};
 
 // Column prefixes in the inventory table
 static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
@@ -646,6 +649,7 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     }
     panels->stats          = HeroTable_GetStats(panels->hero_table, panels->hero.hero_class, panels->hero.level, added);
     panels->stats.life    += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE);
+    panels->stats.life    += panels->hero.quests[QUEST_BIRD] == BIRD_QUEST_REWARDED ? BIRD_QUEST_LIFE : 0;
     panels->stats.mana    += GamePanels_GetItemStat(panels, ITEM_STAT_MANA);
     panels->stats.stamina += GamePanels_GetItemStat(panels, ITEM_STAT_STAMINA);
 }
@@ -1134,7 +1138,8 @@ void GamePanels_OpenShop(GamePanels *panels, Trader trader) {
     }
     panels->trader   = trader;
     panels->gambling = false;
-    panels->tab      = trader == TRADER_AKARA || trader == TRADER_LYSANDER ? SHOP_TAB_MISC : SHOP_TAB_WEAPONS;
+    panels->tab      = trader == TRADER_AKARA || trader == TRADER_LYSANDER || trader == TRADER_ALKOR ? SHOP_TAB_MISC
+                                                                                                     : SHOP_TAB_WEAPONS;
     panels->left     = LEFT_SHOP;
     panels->right    = RIGHT_INVENTORY;
 }
@@ -1327,8 +1332,17 @@ void GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage) {
         hero->skill_points = SDL_min(hero->skill_points + 1, HERO_SKILL_POINT_MAX);
         GamePanels__ShowMessage(panels, "You got a skill point");
     }
+    if (quest == QUEST_TOME && stage == QUEST_STAGE_REWARDED) {
+        hero->attribute_points = SDL_min(hero->attribute_points + TOME_POINTS, HERO_ATTRIBUTE_MAX);
+        GamePanels__ShowMessage(panels, "You got five points for your attributes");
+    }
     hero->quests[quest] = stage;
     panels->changed     = true;
+    if (quest == QUEST_BIRD && stage == BIRD_QUEST_REWARDED) {
+        GamePanels__UpdateStats(panels);
+        panels->life += BIRD_QUEST_LIFE;
+        GamePanels__ShowMessage(panels, "The Potion of Life makes you stronger for ever");
+    }
     GamePanels__Save(panels);
 }
 

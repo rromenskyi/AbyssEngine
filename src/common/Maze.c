@@ -218,12 +218,17 @@ bool Maze_HasSpecial(MazeKind kind, MazeSpecial special) {
     if (ring != NULL) {
         return ((special == MAZE_SPECIAL_WAYPOINT || special == MAZE_SPECIAL_PORTAL) && kind == MAZE_KIND_CELLAR) ||
                (special == MAZE_SPECIAL_WAYPOINT && ring->waypoints[1] != 0) ||
-               (special == MAZE_SPECIAL_NEXT && ring->nexts[1] != 0);
+               (special == MAZE_SPECIAL_NEXT && ring->nexts[1] != 0) ||
+               (kind == MAZE_KIND_SPIDER && (special == MAZE_SPECIAL_EYE || special == MAZE_SPECIAL_TREASURE));
     }
     return Maze__FindSpecial(kind, special) != NULL || (kind == MAZE_KIND_TOMB && special == MAZE_SPECIAL_ALTAR);
 }
 
 #define CELLAR_WAYPOINT_FILE 3
+#define SPIDER_EYE_ROOM      3
+#define SPIDER_EYE           663
+#define SPIDER_TREASURE_ROOM 2
+#define SPIDER_TREASURE      664
 #define CELLAR_LAST_FILE     4 // Of the first and the last room, which have the stairs down otherwise
 
 // The layouts of the cellars have files for everything
@@ -255,12 +260,33 @@ static void Maze__GenerateRing(Maze *maze, const RingStyle *ring, const MazePlan
             Maze__ChangeCellar(maze, plan->specials[i], room);
             continue;
         }
+        if (ring->kind == MAZE_KIND_SPIDER) { // The layouts are the same with a chest
+            const bool eye                                                   = plan->specials[i] == MAZE_SPECIAL_EYE;
+            maze->rooms[eye ? SPIDER_EYE_ROOM : SPIDER_TREASURE_ROOM].preset = eye ? SPIDER_EYE : SPIDER_TREASURE;
+            continue;
+        }
         const int preset = plan->specials[i] == MAZE_SPECIAL_WAYPOINT ? ring->waypoints[room] : ring->nexts[room];
         if (preset != 0) {
             maze->rooms[room].preset = preset;
             maze->rooms[room].file   = 1;
         }
     }
+}
+
+// The sewers of Kurast have a way out in all four corners, each one leads to another place of the city
+static bool Maze__PlaceCorners(Maze *maze, const MazeStyle *style, int common, bool place) {
+    int found = 0;
+    for (int corner = 0; corner < MAX_ENTRANCES; corner++) {
+        for (int i = 0; i < common; i++) {
+            if (maze->rooms[i].exits == style->entrances[corner]) {
+                maze->rooms[i].preset = place ? style->entrance + corner : maze->rooms[i].preset;
+                maze->rooms[i].file   = place ? 1 : maze->rooms[i].file;
+                found++;
+                break;
+            }
+        }
+    }
+    return found == MAX_ENTRANCES;
 }
 
 // Picks the layouts of all rooms
@@ -387,7 +413,9 @@ static int Maze__Grow(Maze *maze, const MazeStyle *style, const MazePlan *plan, 
             count += Maze__AddRoom(maze, count, from, direction, Maze__IsCourt(style));
         }
     }
-    return count == maze->room_count ? common : 0;
+    const bool whole = count == maze->room_count &&
+                       (plan->kind != MAZE_KIND_KURAST_SEWER || Maze__PlaceCorners(maze, style, common, false));
+    return whole ? common : 0;
 }
 
 #define ALTAR_ROOM 480
@@ -431,5 +459,8 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
         common = Maze__Grow(maze, style, plan, tries / 10, &random);
     }
     Maze__Furnish(maze, plan, style, common, &random);
+    if (plan->kind == MAZE_KIND_KURAST_SEWER) {
+        Maze__PlaceCorners(maze, style, common, true);
+    }
     Maze__Arrange(maze);
 }

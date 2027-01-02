@@ -56,7 +56,12 @@ typedef enum ThingUse {
     THING_USE_PART,    // Of the Horadric Staff, the number is that of StaffQuest
     THING_USE_ALTAR,   // Where the snakes have put out the sun
     THING_USE_ORIFICE, // Where the staff belongs
-    THING_USE_JOURNAL
+    THING_USE_JOURNAL,
+    THING_USE_TOME,
+    THING_USE_RELIC, // Of Khalim, the number is that of KhalimQuest
+    THING_USE_GIDBINN,
+    THING_USE_ORB,
+    THING_USE_HELLGATE // Where the way to the next act opens
 } ThingUse;
 
 ThingUse Population_GetUse(const Population *population, int index, int *number);

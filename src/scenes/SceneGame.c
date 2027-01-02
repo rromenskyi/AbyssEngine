@@ -136,6 +136,7 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define PORTAL_SPACE      5    // Subtiles between the portals of two players in the town
 #define NEIGHBOR_SIGHT    26   // Tiles to the edge from where one can look behind it
 #define NEIGHBOR_INTERVAL 300  // Milliseconds
+#define MAP_WAYS          16   // To other levels that the map shows at most
 #define TITLE_TIME        3200 // Milliseconds that the name of a new level stays in the middle
 #define TITLE_RISE        400
 #define TITLE_FADE        1000
@@ -153,7 +154,8 @@ typedef struct Area {
     Population *population;
     Monsters   *monsters;
     Loot       *loot;
-    int         boss; // Its death ends a quest, or NOBODY
+    int         bosses[REGION_GUARDS + 2]; // Their death ends a quest
+    int         boss_count;
     bool        boss_dead;
 } Area;
 
@@ -435,7 +437,7 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 }
 
 // Portals that quests open. They are there for everybody in the company, also for those who have not got that far.
-typedef enum Passage { PASSAGE_TRISTRAM, PASSAGE_CANYON, PASSAGE_DURIEL, PASSAGE_COUNT } Passage;
+typedef enum Passage { PASSAGE_TRISTRAM, PASSAGE_CANYON, PASSAGE_DURIEL, PASSAGE_HELL, PASSAGE_COUNT } Passage;
 
 static int Game__GetPassageArea(Passage passage) {
     switch (passage) {
@@ -443,6 +445,8 @@ static int Game__GetPassageArea(Passage passage) {
         return LEVEL_ID_STONY_FIELD;
     case PASSAGE_CANYON:
         return LEVEL_ID_ARCANE;
+    case PASSAGE_HELL:
+        return LEVEL_ID_MEPHISTO;
     default:
         return Quests_GetTrueTomb(Game__GetSeed());
     }
@@ -456,6 +460,9 @@ static bool Game__IsPassageOpen(const SceneGame *scene, Passage passage) {
         break;
     case PASSAGE_CANYON:
         own |= GamePanels_GetQuest(scene->panels, QUEST_ARCANE) >= QUEST_STAGE_DONE;
+        break;
+    case PASSAGE_HELL:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_GUARDIAN) >= QUEST_STAGE_DONE;
         break;
     default:
         own |= (GamePanels_GetQuest(scene->panels, QUEST_STAFF) & STAFF_QUEST_PLACED) != 0;
@@ -485,6 +492,11 @@ static void Game__PlacePassage(SceneGame *scene, Passage passage) {
         Game__AddPortal(area, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
         return;
     }
+    if (passage == PASSAGE_HELL) {
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetGoal(area->map)), LEVEL_ID_FORTRESS,
+                        PALETTE_ACT_3);
+        return;
+    }
     const int thing =
         Population_FindUse(area->population, passage == PASSAGE_DURIEL ? THING_USE_ORIFICE : THING_USE_JOURNAL);
     if (thing != NOBODY) {
@@ -496,12 +508,16 @@ static void Game__PlacePassage(SceneGame *scene, Passage passage) {
 
 // What was used for a quest looks like that
 static void Game__UpdateQuestThings(const SceneGame *scene, const Area *area) {
-    const int staff = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+    const int staff  = GamePanels_GetQuest(scene->panels, QUEST_STAFF);
+    const int khalim = GamePanels_GetQuest(scene->panels, QUEST_KHALIM);
     for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
         int            number;
         const ThingUse use = Population_GetUse(area->population, i, &number);
         const bool     done =
-            (use == THING_USE_PART && (staff & number) != 0) ||
+            (use == THING_USE_PART && (staff & number) != 0) || (use == THING_USE_RELIC && (khalim & number) != 0) ||
+            (use == THING_USE_ORB && (khalim & KHALIM_QUEST_SMASHED) != 0) ||
+            (use == THING_USE_TOME && GamePanels_GetQuest(scene->panels, QUEST_TOME) >= QUEST_STAGE_DONE) ||
+            (use == THING_USE_GIDBINN && GamePanels_GetQuest(scene->panels, QUEST_GIDBINN) >= QUEST_STAGE_DONE) ||
             (use == THING_USE_ORIFICE && (staff & STAFF_QUEST_PLACED) != 0) ||
             (use == THING_USE_ALTAR && GamePanels_GetQuest(scene->panels, QUEST_SUN) >= QUEST_STAGE_DONE) ||
             (use == THING_USE_GIBBET && GamePanels_GetQuest(scene->panels, QUEST_CAIN) >= CAIN_QUEST_RESCUED);
@@ -608,6 +624,20 @@ static void Game__JoinAreas(SceneGame *scene, int id) {
     }
 }
 
+static void Game__AddBoss(Area *area, int monster) {
+    if (monster != NOBODY) {
+        area->bosses[area->boss_count++] = monster;
+    }
+}
+
+static bool Game__AreBossesDead(const Area *area) {
+    bool result = area->boss_count > 0;
+    for (int i = 0; i < area->boss_count; i++) {
+        result = result && !Monsters_IsAlive(area->monsters, area->bosses[i]);
+    }
+    return result;
+}
+
 static bool Game__LoadArea(SceneGame *scene, int id) {
     Area          *area    = &scene->areas[id];
     const Region  *region  = Regions_Find(id);
@@ -626,15 +656,19 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
     Population_AddChests(area->population, area->map, id, start, palette, seed);
     area->monsters       = Monsters_Create(area->map, id, start, palette, seed);
     const PathPoint home = LevelMap_GetGoal(area->map);
-    int             boss = NOBODY;
     if (region->unique != NULL) {
-        boss = Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL);
+        Game__AddBoss(area, Monsters_AddUnique(area->monsters, region->unique, start, region->has_home ? &home : NULL));
+    }
+    for (int i = 0; i < REGION_GUARDS && region->guards[i] != NULL; i++) {
+        Game__AddBoss(area,
+                      Monsters_AddUnique(area->monsters, region->guards[i], start, region->has_home ? &home : NULL));
     }
     if (region->boss != NULL) {
-        boss = Monsters_AddBoss(area->monsters, region->boss, home);
+        area->boss_count = 0; // Nobody else matters
+        Game__AddBoss(area, Monsters_AddBoss(area->monsters, region->boss, home));
     }
-    area->boss = region->quest != 0 ? boss : NOBODY;
-    area->loot = Loot_Create(area->map, palette);
+    area->boss_count = region->quest != 0 ? area->boss_count : 0;
+    area->loot       = Loot_Create(area->map, palette);
     Game__JoinAreas(scene, id); // After the monsters have their places, which are the same for all players
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
@@ -1044,7 +1078,7 @@ static bool Game__IsPortalHere(const SceneGame *scene, int end) {
 }
 
 static void Game__DrawMap(const SceneGame *scene) {
-    MapMark marks[PERSON_COUNT + 1 + MONSTERS_MAX_ALLIES + SESSION_MAX_PLAYERS];
+    MapMark marks[PERSON_COUNT + 1 + MAP_WAYS + MONSTERS_MAX_ALLIES + SESSION_MAX_PLAYERS];
     int     count = 0;
     for (int i = 0; i < (int)Population_GetCount(scene->population) && count < PERSON_COUNT; i++) {
         const char *name = Population_GetName(scene->population, i);
@@ -1057,6 +1091,14 @@ static void Game__DrawMap(const SceneGame *scene) {
     if (waypoint != NOBODY) {
         const PathPoint cell = Population_GetSubtile(scene->population, waypoint);
         marks[count++]       = (MapMark){cell.x + 0.5, cell.y + 0.5, Population_GetName(scene->population, waypoint)};
+    }
+    // Ways out of caves look all the same
+    for (int i = 0; i < SDL_min(LevelMap_GetWarpCount(scene->map), MAP_WAYS); i++) {
+        const PathPoint cell = LevelMap_GetWarp(scene->map, i);
+        if (MapPanel_HasSeen(scene->map_panel, scene->map, cell)) {
+            marks[count++] =
+                (MapMark){cell.x + 0.5, cell.y + 0.5, Game__GetAreaName(scene, LevelMap_GetWarpLevel(scene->map, i))};
+        }
     }
     for (int i = 0; i < Monsters_GetAllyCount(scene->monsters); i++) {
         double x;
@@ -1430,12 +1472,14 @@ static Person Game__GetAgent(const HeroHireling *hireling) {
     return Hirelings_GetOrigin(hireling->kind) == HIRELING_ORIGIN_ROGUES ? PERSON_KASHYA : PERSON_WARRIV;
 }
 
-// Lists the kinds that would follow somebody with the level of the hero. The list may be NULL.
-static int Game__CountTravellers(const SceneGame *scene, HirelingKind *kinds) {
+// Lists the kinds that would follow somebody with the level of the hero. Asheara only has her wolves. The list may be
+// NULL.
+static int Game__CountTravellers(const SceneGame *scene, Person agent, HirelingKind *kinds) {
     int result = 0;
     for (int i = HIRELING_KIND_PRAYER; i < HIRELING_KIND_COUNT; i++) {
-        if (Hirelings_GetFirstLevel(GamePanels_GetHirelingTable(scene->panels), (HirelingKind)i) <=
-            GamePanels_GetHeroLevel(scene->panels)) {
+        const bool known = agent != PERSON_ASHEARA || Hirelings_GetOrigin((HirelingKind)i) == HIRELING_ORIGIN_WOLVES;
+        if (known && Hirelings_GetFirstLevel(GamePanels_GetHirelingTable(scene->panels), (HirelingKind)i) <=
+                         GamePanels_GetHeroLevel(scene->panels)) {
             if (kinds != NULL) {
                 kinds[result] = (HirelingKind)i;
             }
@@ -1452,7 +1496,9 @@ enum Progress {
     PROGRESS_STONE,
     PROGRESS_QUEST,
     PROGRESS_STAFF,
-    PROGRESS_PASSAGE
+    PROGRESS_PASSAGE,
+    PROGRESS_KHALIM,
+    PROGRESS_BIRD
 };
 
 // What somebody says about a quest, or false if there is nothing to say
@@ -1463,6 +1509,12 @@ static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person,
     }
     if (quest == QUEST_STAFF) {
         return Quests_GetStaffLine(person, stages[QUEST_STAFF], line);
+    }
+    if (quest == QUEST_KHALIM) {
+        return Quests_GetKhalimLine(person, stages[QUEST_KHALIM], line);
+    }
+    if (quest == QUEST_BIRD) {
+        return Conversation_GetBirdLine(person, (BirdQuest)stages[QUEST_BIRD], line);
     }
     return quest == QUEST_CAIN ? Conversation_GetCainLine(person, Quests_IsOffered(QUEST_CAIN, stages),
                                                           (CainQuest)stages[QUEST_CAIN], line)
@@ -1490,6 +1542,12 @@ static int Game__GetJourney(const SceneGame *scene, Person person) {
     if (person == PERSON_WARRIV_2) {
         return LEVEL_ID_BLOOD_MOOR;
     }
+    if (person == PERSON_MESHIF_3) {
+        return LEVEL_ID_ACT_2_TOWN;
+    }
+    if (person == PERSON_MESHIF) {
+        return GamePanels_GetQuest(scene->panels, QUEST_TOMBS) >= QUEST_STAGE_DONE ? LEVEL_ID_ACT_3_TOWN : NO_AREA;
+    }
     const bool free = GamePanels_GetQuest(scene->panels, QUEST_ANDARIEL) >= QUEST_STAGE_DONE;
     return person == PERSON_WARRIV && free ? LEVEL_ID_ACT_2_TOWN : NO_AREA;
 }
@@ -1498,13 +1556,14 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     const Person person = Game__GetPerson(scene, index);
     unsigned choices  = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
     choices          |= Game__OfferQuests(scene, person);
-    if (person == PERSON_KASHYA || person == PERSON_WARRIV) {
+    if (person == PERSON_KASHYA || person == PERSON_WARRIV || person == PERSON_ASHEARA) {
         const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
         const bool          known    = GamePanels_GetQuest(scene->panels, QUEST_RAVEN) == QUEST_STAGE_REWARDED ||
                            GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
-        const bool travels  = Game__CountTravellers(scene, NULL) > 0;
-        choices            |= (person == PERSON_WARRIV ? travels : known) ? 1U << DIALOG_CHOICE_HIRE : 0;
-        if (hireling->name != 0 && hireling->dead && Game__GetAgent(hireling) == person) {
+        const bool travels  = Game__CountTravellers(scene, person, NULL) > 0;
+        choices            |= (person == PERSON_KASHYA ? known : travels) ? 1U << DIALOG_CHOICE_HIRE : 0;
+        if (hireling->name != 0 && hireling->dead &&
+            (Game__GetAgent(hireling) == person || person == PERSON_ASHEARA)) { // She can help everybody
             char text[64];
             snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
                      GamePanels_GetHirelingName(hireling), Hirelings_GetRevivalPrice(hireling));
@@ -1522,7 +1581,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_NAME, text);
         choices |= 1U << DIALOG_CHOICE_NAME;
     }
-    if (person == PERSON_CAIN || person == PERSON_CAIN_2) {
+    if (person == PERSON_CAIN || person == PERSON_CAIN_2 || person == PERSON_CAIN_3) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
     }
     const int journey = Game__GetJourney(scene, person);
@@ -1574,12 +1633,12 @@ static void Game__OpenOffers(SceneGame *scene, Person agent) {
     const int        level   = GamePanels_GetHeroLevel(scene->panels);
     unsigned         choices = 1U << DIALOG_CHOICE_LEAVE;
     HirelingKind     kinds[HIRELING_KIND_COUNT];
-    const int        count = Game__CountTravellers(scene, kinds);
+    const int        count = Game__CountTravellers(scene, agent, kinds);
     const bool       fresh = scene->offer_level != level || scene->offer_agent != agent;
     for (int i = 0; i < OFFER_COUNT; i++) {
         HeroHireling *offer = &scene->offers[i];
         char          text[96];
-        if (fresh && agent == PERSON_WARRIV) {
+        if (fresh && agent != PERSON_KASHYA) {
             const int pick = (int)Combat_Random(&scene->random, (uint32_t)count);
             *offer         = Hirelings_RollKind(table, kinds[pick], level, &scene->random);
         } else if (fresh) {
@@ -1686,11 +1745,22 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
         GamePanels_SetQuest(scene->panels, QUEST_STAFF, Quests_AdvanceStaff(person, old));
         return;
     }
+    if (quest == QUEST_KHALIM) {
+        GamePanels_SetQuest(scene->panels, QUEST_KHALIM, Quests_AdvanceKhalim(person, old));
+        return;
+    }
+    if (quest == QUEST_BIRD) {
+        GamePanels_SetQuest(scene->panels, QUEST_BIRD, (int)Conversation_AdvanceBird(person, (BirdQuest)old));
+        return;
+    }
     const int stage = Quests_Advance((QuestId)quest, person, GamePanels_GetQuests(scene->panels));
     if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED && !Game__GiveHireling(scene)) {
         return;
     }
     GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
+    if (quest == QUEST_GIDBINN && old != stage && stage == QUEST_STAGE_REWARDED) {
+        Game__GiveRing(scene);
+    }
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
@@ -1817,15 +1887,19 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         const char *message;
         const char *comment;
     } ends[QUEST_COUNT] = {
-        [QUEST_RAVEN]    = {"Blood Raven is dead. Return to Kashya for a reward",   "COMPLETE_BURIAL"  },
-        [QUEST_TOWER]    = {"The Countess is dead. Her treasure is yours",          "COMPLETE_TOWER"   },
-        [QUEST_TOOLS]    = {"You found the Horadric Malus. Return to Charsi",       NULL               },
-        [QUEST_ANDARIEL] = {"Andariel is dead. Warriv can take you to the east",    "COMPLETE_ANDARIEL"},
-        [QUEST_RADAMENT] = {"Radament is dead. Return to Atma for a reward",        "COMPLETE_RADAMENT"},
-        [QUEST_SUN]      = {"The sun shines again. Return to Drognan",              "COMPLETE_TAINTED" },
-        [QUEST_ARCANE]   = {"The journal opens a portal to the Canyon of the Magi", NULL               },
-        [QUEST_SUMMONER] = {"The Summoner is dead. Return to Drognan",              "COMPLETE_SUMMONER"},
-        [QUEST_TOMBS]    = {"Duriel is dead. Return to Jerhyn",                     "COMPLETE_TOMBS"   },
+        [QUEST_RAVEN]    = {"Blood Raven is dead. Return to Kashya for a reward",   "COMPLETE_BURIAL"   },
+        [QUEST_TOWER]    = {"The Countess is dead. Her treasure is yours",          "COMPLETE_TOWER"    },
+        [QUEST_TOOLS]    = {"You found the Horadric Malus. Return to Charsi",       NULL                },
+        [QUEST_ANDARIEL] = {"Andariel is dead. Warriv can take you to the east",    "COMPLETE_ANDARIEL" },
+        [QUEST_RADAMENT] = {"Radament is dead. Return to Atma for a reward",        "COMPLETE_RADAMENT" },
+        [QUEST_SUN]      = {"The sun shines again. Return to Drognan",              "COMPLETE_TAINTED"  },
+        [QUEST_ARCANE]   = {"The journal opens a portal to the Canyon of the Magi", NULL                },
+        [QUEST_SUMMONER] = {"The Summoner is dead. Return to Drognan",              "COMPLETE_SUMMONER" },
+        [QUEST_TOMBS]    = {"Duriel is dead. Return to Jerhyn",                     "COMPLETE_TOMBS"    },
+        [QUEST_TOME]     = {"You found the tome of Lam Esen. Return to Alkor",      "COMPLETE_LAMESEN"  },
+        [QUEST_GIDBINN]  = {"You have the Gidbinn. Return to Ormus",                "COMPLETE_BLADE"    },
+        [QUEST_COUNCIL]  = {"The High Council is dead. Ask Cain what to do",        "COMPLETE_BLACKENED"},
+        [QUEST_GUARDIAN] = {"Mephisto is dead. A portal leads into hell",           "COMPLETE_GUARDIAN" },
     };
     if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
         return;
@@ -1861,6 +1935,48 @@ static void Game__AddStaffParts(SceneGame *scene, int parts) {
         GamePanels_ShowMessage(scene->panels, "You found the Amulet of the Viper");
     } else if ((parts & STAFF_QUEST_SCROLL) != 0) {
         GamePanels_ShowMessage(scene->panels, "You found the Horadric Scroll. Cain may be able to read it");
+    }
+}
+
+// The same for what is left of Khalim
+static void Game__AddRelics(SceneGame *scene, int parts) {
+    static const struct {
+        int         part;
+        const char *text;
+    } relics[] = {
+        {KHALIM_QUEST_EYE,   "You found Khalim's Eye"  },
+        {KHALIM_QUEST_HEART, "You found Khalim's Heart"},
+        {KHALIM_QUEST_BRAIN, "You found Khalim's Brain"},
+        {KHALIM_QUEST_FLAIL, "You found Khalim's Flail"},
+    };
+    const int old  = GamePanels_GetQuest(scene->panels, QUEST_KHALIM);
+    const int next = old | parts;
+    if (next == old) {
+        return;
+    }
+    GamePanels_SetQuest(scene->panels, QUEST_KHALIM, next);
+    Game__UpdateAllQuestThings(scene);
+    if ((parts & KHALIM_QUEST_SMASHED) != 0) {
+        GamePanels_ShowMessage(scene->panels, "The orb is broken. The way to Mephisto is open");
+        Game__CommentAct(scene, 3, "COMPLETE_BENEATH");
+        return;
+    }
+    if ((next & KHALIM_QUEST_WHOLE) == KHALIM_QUEST_WHOLE) {
+        GamePanels_ShowMessage(scene->panels, "The cube joins the relics: you have Khalim's Will");
+        return;
+    }
+    for (size_t i = 0; i < SDL_arraysize(relics); i++) {
+        if ((parts & relics[i].part) != 0) {
+            GamePanels_ShowMessage(scene->panels, relics[i].text);
+        }
+    }
+}
+
+static void Game__FindFigurine(SceneGame *scene) {
+    if (GamePanels_GetQuest(scene->panels, QUEST_BIRD) == BIRD_QUEST_UNKNOWN) {
+        GamePanels_SetQuest(scene->panels, QUEST_BIRD, BIRD_QUEST_FIGURINE);
+        GamePanels_ShowMessage(scene->panels, "You found a figurine of jade. Cain may know more about it");
+        Game__CommentAct(scene, 3, "FIND_JADE");
     }
 }
 
@@ -1917,7 +2033,11 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
         Game__PlacePassage(scene, (Passage)stage);
     } else if (progress == PROGRESS_STAFF && stage > 0 && stage < STAFF_QUEST_COUNT) {
         Game__AddStaffParts(scene, stage & ~(int)STAFF_QUEST_READ);
-    } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && stage != QUEST_CAIN && stage != QUEST_STAFF) {
+    } else if (progress == PROGRESS_KHALIM && stage > 0 && stage < KHALIM_QUEST_COUNT) {
+        Game__AddRelics(scene, stage & ~(int)KHALIM_QUEST_TOLD);
+    } else if (progress == PROGRESS_BIRD) {
+        Game__FindFigurine(scene);
+    } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && Quests_HasStages((QuestId)stage)) {
         Game__FinishQuest(scene, (QuestId)stage);
     } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
         Game__AdvanceCain(scene, (CainQuest)stage);
@@ -1937,8 +2057,9 @@ static void Game__UpdateQuest(SceneGame *scene) {
     }
     for (int i = 0; i < QUEST_COUNT; i++) {
         static const char *const comments[QUEST_COUNT] = {
-            [QUEST_DEN] = "FIND_DEN",       [QUEST_RAVEN] = "FIND_BURIAL",  [QUEST_RADAMENT] = "FIND_RADAMENT",
-            [QUEST_SUN] = "FIND_CLAWVIPER", [QUEST_ARCANE] = "FIND_ARCANE", [QUEST_TOMBS] = "FIND_TOMB_TRUE"};
+            [QUEST_DEN] = "FIND_DEN",       [QUEST_RAVEN] = "FIND_BURIAL",      [QUEST_RADAMENT] = "FIND_RADAMENT",
+            [QUEST_SUN] = "FIND_CLAWVIPER", [QUEST_ARCANE] = "FIND_ARCANE",     [QUEST_TOMBS] = "FIND_TOMB_TRUE",
+            [QUEST_TOME] = "FIND_LAMESEN",  [QUEST_COUNCIL] = "FIND_BLACKENED", [QUEST_GUARDIAN] = "FIND_GUARDIAN"};
         const int old  = GamePanels_GetQuest(scene->panels, (QuestId)i);
         const int next = (int)Quests_Enter((QuestId)i, scene->area, GamePanels_GetQuests(scene->panels));
         if (next == old) {
@@ -1955,12 +2076,21 @@ static void Game__UpdateQuest(SceneGame *scene) {
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
     for (int i = 0; i < AREA_COUNT; i++) {
         Area *area = &scene->areas[i];
-        if (area->monsters != NULL && area->boss != NOBODY && !area->boss_dead &&
-            !Monsters_IsAlive(area->monsters, area->boss)) {
-            const int quest = Regions_Find(i)->quest - 1;
-            area->boss_dead = true;
-            Game__FinishQuest(scene, (QuestId)quest);
-            Game__TellProgress(scene, PROGRESS_QUEST, quest);
+        if (area->monsters == NULL || area->boss_dead || !Game__AreBossesDead(area)) {
+            continue;
+        }
+        const int quest = Regions_Find(i)->quest - 1;
+        area->boss_dead = true;
+        if (quest == QUEST_BIRD) {
+            Game__FindFigurine(scene);
+            Game__TellProgress(scene, PROGRESS_BIRD, 0);
+            continue;
+        }
+        Game__FinishQuest(scene, (QuestId)quest);
+        Game__TellProgress(scene, PROGRESS_QUEST, quest);
+        if (quest == QUEST_COUNCIL) {
+            Game__AddRelics(scene, KHALIM_QUEST_FLAIL);
+            Game__TellProgress(scene, PROGRESS_KHALIM, KHALIM_QUEST_FLAIL);
         }
     }
 }
@@ -2209,6 +2339,38 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_DOOR_DURIEL");
         Game__AddStaffParts(scene, STAFF_QUEST_PLACED);
         Game__TellProgress(scene, PROGRESS_STAFF, STAFF_QUEST_PLACED);
+        return false;
+    }
+    case THING_USE_TOME:
+    case THING_USE_GIDBINN: {
+        const QuestId other = use == THING_USE_TOME ? QUEST_TOME : QUEST_GIDBINN;
+        if (GamePanels_GetQuest(scene->panels, other) >= QUEST_STAGE_DONE) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+            return false;
+        }
+        Game__FinishQuest(scene, other);
+        Game__TellProgress(scene, PROGRESS_QUEST, other);
+        return false;
+    }
+    case THING_USE_RELIC:
+        if ((GamePanels_GetQuest(scene->panels, QUEST_KHALIM) & number) != 0) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+            return false;
+        }
+        Game__AddRelics(scene, number);
+        Game__TellProgress(scene, PROGRESS_KHALIM, number);
+        return false;
+    case THING_USE_ORB: {
+        const int parts = GamePanels_GetQuest(scene->panels, QUEST_KHALIM);
+        if ((parts & KHALIM_QUEST_SMASHED) != 0) {
+            return false;
+        }
+        if ((parts & KHALIM_QUEST_WHOLE) != KHALIM_QUEST_WHOLE) {
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "Only Khalim's Will can break the orb");
+            return false;
+        }
+        Game__AddRelics(scene, KHALIM_QUEST_SMASHED);
+        Game__TellProgress(scene, PROGRESS_KHALIM, KHALIM_QUEST_SMASHED);
         return false;
     }
     case THING_USE_JOURNAL: {
@@ -2465,6 +2627,11 @@ static void Game__UpdateWarp(SceneGame *scene) {
         GamePanels_GetQuest(scene->panels, QUEST_ARCANE) == QUEST_STAGE_UNKNOWN) {
         GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE,
                           "The guards do not let you into the palace. Talk to Drognan first");
+        return;
+    }
+    if (other == LEVEL_ID_DURANCE && scene->area == LEVEL_ID_TRAVINCAL &&
+        (GamePanels_GetQuest(scene->panels, QUEST_KHALIM) & KHALIM_QUEST_SMASHED) == 0) {
+        GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The power of an orb closes the stairs");
         return;
     }
     if (other == NO_AREA || !Game__LoadArea(scene, other)) {
@@ -3605,7 +3772,7 @@ static void Game__ReadMonsters(SceneGame *scene, SessionEvent *event) {
     // Whoever was in the company at that time knows about it already, and for others it does not count
     if (old && monsters != NULL) {
         Area *area       = &scene->areas[event->target];
-        area->boss_dead |= area->boss != NOBODY && !Monsters_IsAlive(monsters, area->boss);
+        area->boss_dead |= Game__AreBossesDead(area);
     }
 }
 
@@ -4286,6 +4453,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     const bool controlled = !GameMenu_IsOpen(scene->menu);
     HelpPanel_Update(scene->help);
     MapPanel_Update(scene->map_panel, scene->map, scene->walker.x, scene->walker.y);
+    LevelMap_OpenHouse(scene->map, scene->walker.x, scene->walker.y);
 
     const bool run_down = InputManager_IsKeyPressed(SDL_SCANCODE_R);
     if (run_down && !scene->run_was_down) {

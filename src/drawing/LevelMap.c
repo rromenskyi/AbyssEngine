@@ -94,6 +94,8 @@ typedef struct MapCell {
     MapTile *shadow;
     MapTile *walls[MAX_LAYERS];
     MapTile *roofs[DS1_MAX_WALLS];
+    bool     blank; // Stands for a floor without an image
+    int      house; // Number of the roof it is under, or zero
 } MapCell;
 
 // A way to another level as the table describes it. Special tiles tell where it is.
@@ -115,6 +117,7 @@ typedef struct Neighbor {
 } Neighbor;
 
 struct LevelMap {
+    int            open_house; // The hero is in there, or zero
     const Palette *palette;
     int            level_id; // Zero for the town and the Blood Moor
     int            type;     // Of the tiles
@@ -479,7 +482,8 @@ static void LevelMap__PlaceLayout(LevelMap *map, const TileSource *source, DS1 *
             LevelMap__ClearCell(map, index);
 
             for (uint32_t layer = 0; layer < layout->floor_count; layer++) {
-                const DS1Cell *floor = &layout->floors[layer][from];
+                const DS1Cell *floor  = &layout->floors[layer][from];
+                cell->blank          |= floor->present && floor->main_index == BLANK_MAIN_INDEX;
                 if (floor->present && !floor->hidden && floor->main_index != BLANK_MAIN_INDEX) {
                     cell->floors[layer]  = LevelMap__FindTile(map, source, ORIENTATION_FLOOR, floor, random);
                     map->missing        += cell->floors[layer] == NULL;
@@ -842,7 +846,9 @@ static void LevelMap__FillRock(LevelMap *map) {
     for (int i = 0; i < map->width * map->height; i++) {
         const int x = (i % map->width) * SUBTILES_PER_TILE;
         const int y = (i / map->width) * SUBTILES_PER_TILE;
-        for (int row = 0; map->cells[i].floors[0] == NULL && row < SUBTILES_PER_TILE; row++) {
+        // In the houses of Kurast one can walk there
+        const bool open = map->cells[i].floors[0] != NULL || (map->cells[i].blank && map->type == KURAST_TYPE);
+        for (int row = 0; !open && row < SUBTILES_PER_TILE; row++) {
             const int subtile = ((y + row) * map->width * SUBTILES_PER_TILE) + x;
             memset(&map->collision[subtile], 1, SUBTILES_PER_TILE);
             memset(&map->cover[subtile], 1, SUBTILES_PER_TILE);
@@ -958,6 +964,8 @@ static const struct {
     {54,                   MAZE_SPECIAL_PORTAL   },
     {61,                   MAZE_SPECIAL_ALTAR    },
     {64,                   MAZE_SPECIAL_TREASURE },
+    {84,                   MAZE_SPECIAL_TREASURE },
+    {85,                   MAZE_SPECIAL_EYE      },
     {92,                   MAZE_SPECIAL_DOWN     }
 };
 
@@ -1101,6 +1109,54 @@ static bool LevelMap__LoadPlace(LevelMap *map, const LevelInfo *info, const Data
     return true;
 }
 
+static bool LevelMap__HasRoof(const MapCell *cell) {
+    for (int i = 0; i < DS1_MAX_WALLS; i++) {
+        if (cell->roofs[i] != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Gives all tiles below the same roof a number
+static void LevelMap__FindHouse(LevelMap *map, int first, int number) {
+    int *open  = malloc((size_t)map->width * (size_t)map->height * sizeof(int));
+    int  count = 1;
+    FAIL_IF_NULL(open);
+    open[0]                 = first;
+    map->cells[first].house = number;
+    while (count > 0) {
+        const int index = open[--count];
+        for (int i = 0; i < 9; i++) {
+            const int x     = (index % map->width) + (i % 3) - 1;
+            const int y     = (index / map->width) + (i / 3) - 1;
+            const int other = (y * map->width) + x;
+            if (x >= 0 && y >= 0 && x < map->width && y < map->height && map->cells[other].house == 0 &&
+                LevelMap__HasRoof(&map->cells[other])) {
+                map->cells[other].house = number;
+                open[count++]           = other;
+            }
+        }
+    }
+    free(open);
+}
+
+static void LevelMap__FindHouses(LevelMap *map) {
+    static int numbers; // Maps that can be seen together have different ones
+    for (int i = 0; i < map->width * map->height; i++) {
+        if (map->cells[i].house == 0 && LevelMap__HasRoof(&map->cells[i])) {
+            LevelMap__FindHouse(map, i, ++numbers);
+        }
+    }
+}
+
+void LevelMap_OpenHouse(LevelMap *map, double x, double y) {
+    const int  tile_x = (int)floor(x / SUBTILES_PER_TILE);
+    const int  tile_y = (int)floor(y / SUBTILES_PER_TILE);
+    const bool inside = tile_x >= 0 && tile_y >= 0 && tile_x < map->width && tile_y < map->height;
+    map->open_house   = inside ? map->cells[(tile_y * map->width) + tile_x].house : 0;
+}
+
 LevelMap *LevelMap_Create(const World *world, const char *palette_name, int level_id, uint32_t seed) {
     const LevelInfo *info = World_Find(world, level_id);
     if (info == NULL) {
@@ -1130,6 +1186,7 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
     }
     if (loaded) {
+        LevelMap__FindHouses(result);
         LOG_INFO("Level loaded: %s, %dx%d tiles", result->town_name, result->width, result->height);
         if (result->missing > 0) {
             LOG_WARN("%d tiles of the map were not found", result->missing);
@@ -1393,6 +1450,7 @@ typedef struct View {
     const Palette *palette;
     int            width;
     int            height;
+    int            house; // Whose roof is not drawn, because the hero is there
 } View;
 
 static void LevelMap__DrawTile(const View *view, MapTile *map_tile, int x, int y) {
@@ -1437,7 +1495,7 @@ static void LevelMap__DrawCell(const View *view, const MapCell *cell, enum DrawP
         break;
     case PASS_ROOFS:
         for (int i = 0; i < DS1_MAX_WALLS; i++) {
-            if (cell->roofs[i] != NULL) {
+            if (cell->roofs[i] != NULL && (cell->house == 0 || cell->house != view->house)) {
                 LevelMap__DrawTile(view, cell->roofs[i], x, y - cell->roofs[i]->tile->roof_height);
             }
         }
@@ -1497,7 +1555,7 @@ static void LevelMap__DrawObjects(const LevelMap *map, const MapObject *objects,
 
 void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width, int view_height,
                    const MapObject *objects, size_t object_count) {
-    const View view   = {map->palette, view_width, view_height};
+    const View view   = {map->palette, view_width, view_height, map->open_house};
     const int  left   = world_x - TILE_HALF_WIDTH - map->margin_x;
     const int  right  = world_x + view_width + TILE_HALF_WIDTH + map->margin_x;
     const int  top    = world_y - TILE_HEIGHT - map->margin_bottom;

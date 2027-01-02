@@ -71,6 +71,15 @@ static const CharacterKind character_kinds[] = {
     {2, 25, "M1", NULL,           false},
     {2, 26, "M2", NULL,           false},
     {2, 57, "TX", "Tyrael",       false}, // In the chamber behind the tomb
+    {3, 0,  "AH", "Asheara",      false},
+    {3, 2,  "IW", NULL,           false},
+    {3, 3,  "IW", NULL,           false},
+    {3, 4,  "AL", "Alkor",        false},
+    {3, 6,  "TZ", "Natalya",      false},
+    {3, 7,  "HR", "Hratli",       false},
+    {3, 8,  "M3", "Meshif",       false},
+    {3, 15, "OR", "Ormus",        false},
+    {3, 25, "1D", "Deckard Cain", false}, // At one of several places
 };
 
 enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED };
@@ -112,6 +121,17 @@ static const ObjectKind object_kinds[] = {
     {2, 126, 152,               OBJECT_MODE_NEUTRAL, false, "Orifice",           THING_USE_ORIFICE, 0                 },
     {2, 14,  357,               OBJECT_MODE_NEUTRAL, false, "Horazon's Journal", THING_USE_JOURNAL, 0                 },
     {2, 89,  298,               OBJECT_MODE_OPENED,  false, "Portal",            THING_USE_PORTAL,  0                 }, // Of the Arcane Sanctuary
+    {3, 1,   237,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 },
+    {3, 84,  324,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the durance
+    {3, 34,  STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",             THING_USE_NONE,    0                 },
+    {3, 108, 370,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, // Torches of the docks
+    {3, 15,  193,               OBJECT_MODE_NEUTRAL, false, "Lam Esen's Tome",   THING_USE_TOME,    0                 },
+    {3, 114, 405,               OBJECT_MODE_NEUTRAL, false, "Khalim's Chest",    THING_USE_RELIC,   KHALIM_QUEST_EYE  },
+    {3, 115, 406,               OBJECT_MODE_NEUTRAL, false, "Khalim's Chest",    THING_USE_RELIC,   KHALIM_QUEST_BRAIN},
+    {3, 113, 407,               OBJECT_MODE_NEUTRAL, false, "Khalim's Chest",    THING_USE_RELIC,   KHALIM_QUEST_HEART},
+    {3, 97,  252,               OBJECT_MODE_NEUTRAL, false, "Gidbinn",           THING_USE_GIDBINN, 0                 },
+    {3, 111, 404,               OBJECT_MODE_NEUTRAL, false, "Compelling Orb",    THING_USE_ORB,     0                 },
+    {3, 101, 366,               OBJECT_MODE_OPENED,  true,  NULL,                THING_USE_NONE,    0                 }, // Stairs in the sewers
 };
 
 typedef struct Entity {
@@ -190,7 +210,7 @@ static bool Population__CreateCharacter(Population *population, Entity *entity, 
     entity->character = Population__FindImages(population, kind);
     if (entity->character == NULL) {
         const char    *token = DataTable_GetString(monsters, row, "Code");
-        const HeroLook look  = Character_PickLook(token, CHARACTER_NO_WEAPON, 0);
+        const HeroLook look  = Character_PickLook(token, DataTable_GetString(monsters, row, "BaseW"), 0);
         entity->character    = Character_CreateMonster(token, &look, palette_name);
     }
     if (entity->source->path_length > 0 || kind->wanders) {
@@ -274,6 +294,26 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     return true;
 }
 
+// Some people have several places in the layout. Returns true if somebody is there already, at the one of both that is
+// closer to where heroes arrive.
+static bool Population__MoveDouble(Population *population, const Entity *entity) {
+    const PathPoint start = LevelMap_GetStart(population->map);
+    for (size_t i = 0; i < population->count; i++) {
+        Entity *other = &population->entities[i];
+        if (!other->person || other->name == NULL || other->source->id != entity->source->id) {
+            continue;
+        }
+        if (hypot(entity->home.x - start.x, entity->home.y - start.y) <
+            hypot(other->home.x - start.x, other->home.y - start.y)) {
+            other->home   = entity->home;
+            other->source = entity->source;
+            Walker_Place(&other->walker, entity->home);
+        }
+        return true;
+    }
+    return false;
+}
+
 Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t seed) {
     uint32_t         source_count;
     const DS1Object *sources = LevelMap_GetObjects(map, &source_count);
@@ -299,6 +339,9 @@ Population *Population_Create(LevelMap *map, const char *palette_name, uint32_t 
         Walker_Place(&entity.walker, entity.home);
 
         bool created = false;
+        if (source->type == DS1_OBJECT_CHARACTER && Population__MoveDouble(result, &entity)) {
+            continue;
+        }
         if (source->type == DS1_OBJECT_CHARACTER) {
             created = Population__CreateCharacter(result, &entity, monsters, LevelMap_GetAct(map), palette_name);
         } else if (source->type == DS1_OBJECT_ITEM) {
