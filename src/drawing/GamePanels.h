@@ -109,14 +109,28 @@ int           GamePanels_GetChosenSkill(const GamePanels *panels, bool right);
 
 // Returns why a skill cannot be used now, or NULL. The text is empty if it is only a matter of a moment.
 const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index);
-void        GamePanels_PayForSkill(GamePanels *panels, int index); // Takes the mana
-void        GamePanels_StartBuff(GamePanels *panels, int index);
-void        GamePanels_SetAllies(GamePanels *panels, int skill, int count); // Who fights for the hero, by index
-void        GamePanels_BuildUp(GamePanels *panels, int index);              // After a hit with a skill
-void        GamePanels_ClearStored(GamePanels *panels);                     // Of the martial arts
-void        GamePanels_EndShape(GamePanels *panels);
-void        GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
-void        GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
+bool        GamePanels_LacksMana(const GamePanels *panels, int index);
+
+// Why something is impossible, for the voice of the hero
+typedef enum Complaint {
+    COMPLAINT_NONE,
+    COMPLAINT_MANA,
+    COMPLAINT_CARRY, // Too much
+    COMPLAINT_USE,   // Not yet
+    COMPLAINT_TOWN,
+    COMPLAINT_IMPOSSIBLE
+} Complaint;
+
+void      GamePanels_Refuse(GamePanels *panels, Complaint complaint, const char *text); // Shows the text as well
+Complaint GamePanels_TakeComplaint(GamePanels *panels);                                 // The last one, only once
+void      GamePanels_PayForSkill(GamePanels *panels, int index);                        // Takes the mana
+void      GamePanels_StartBuff(GamePanels *panels, int index);
+void      GamePanels_SetAllies(GamePanels *panels, int skill, int count); // Who fights for the hero, by index
+void      GamePanels_BuildUp(GamePanels *panels, int index);              // After a hit with a skill
+void      GamePanels_ClearStored(GamePanels *panels);                     // Of the martial arts
+void      GamePanels_EndShape(GamePanels *panels);
+void      GamePanels_SetGuard(GamePanels *panels, int percent);   // Changes the defense during an attack
+void      GamePanels_LoseLife(GamePanels *panels, double amount); // Never kills
 
 // The list of waypoints. The one with the given number is known from then on.
 void GamePanels_OpenWaypoints(GamePanels *panels, int waypoint);

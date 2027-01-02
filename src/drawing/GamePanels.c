@@ -256,6 +256,7 @@ struct GamePanels {
     int              unknown_count;
     bool             changed;
     bool             in_town;
+    Complaint        complaint; // For the scene
     bool             portal_used;
     bool             map_used;
     bool             game_menu_used;
@@ -406,6 +407,12 @@ static void GamePanels__LoadLayout(GamePanels *panels) {
 static void GamePanels__ShowMessage(GamePanels *panels, const char *text) {
     Label_SetText(panels->message_label, text);
     panels->message_time = MESSAGE_TIME;
+}
+
+// Also lets the hero say so
+static void GamePanels__Refuse(GamePanels *panels, Complaint complaint, const char *text) {
+    GamePanels__ShowMessage(panels, text);
+    panels->complaint = complaint;
 }
 
 static int GamePanels__GetProperty(const HeroItem *item, ItemStat stat) {
@@ -1090,6 +1097,10 @@ int GamePanels_TakeWaypoint(GamePanels *panels) {
 
 void GamePanels_ShowMessage(GamePanels *panels, const char *text) { GamePanels__ShowMessage(panels, text); }
 
+void GamePanels_Refuse(GamePanels *panels, Complaint complaint, const char *text) {
+    GamePanels__Refuse(panels, complaint, text);
+}
+
 static ShopRates GamePanels__LoadRates(Trader trader) {
     size_t     size;
     uint8_t   *data  = FileManager_ReadFile(TABLE_TRADERS, &size);
@@ -1222,6 +1233,17 @@ static bool GamePanels__HasShield(const GamePanels *panels) {
     return false;
 }
 
+Complaint GamePanels_TakeComplaint(GamePanels *panels) {
+    const Complaint result = panels->complaint;
+    panels->complaint      = COMPLAINT_NONE;
+    return result;
+}
+
+bool GamePanels_LacksMana(const GamePanels *panels, int index) {
+    return !Skills_IsBorrowed(&panels->skills, index) &&
+           panels->mana < Skills_GetMana(&panels->skills.infos[index], Skills_GetLevel(&panels->skills, index));
+}
+
 const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
     const SkillInfo *info     = &panels->skills.infos[index];
     const char      *obstacle = Skills_GetWeaponObstacle(info, GamePanels__GetWeapon(panels));
@@ -1240,7 +1262,7 @@ const char *GamePanels_GetSkillObstacle(const GamePanels *panels, int index) {
     if (Skills_IsBorrowed(&panels->skills, index)) {
         return panels->skills.charges[index] > 0 ? NULL : "There are no charges left";
     }
-    if (panels->mana < Skills_GetMana(info, Skills_GetLevel(&panels->skills, index))) {
+    if (GamePanels_LacksMana(panels, index)) {
         return "You do not have enough mana";
     }
     return info->delay > 0 && panels->skills.delay > 0 ? "" : NULL;
@@ -1318,7 +1340,7 @@ const char *GamePanels_GetHirelingName(const HeroHireling *hireling) {
 
 bool GamePanels_Hire(GamePanels *panels, const HeroHireling *hireling, int price) {
     if (price > panels->hero.gold) {
-        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return false;
     }
     // What somebody else has worn goes to the backpack if it is of no use now
@@ -1331,7 +1353,7 @@ bool GamePanels_Hire(GamePanels *panels, const HeroHireling *hireling, int price
         }
         Inventory_Remove(&copy, i);
         if (!Inventory_Carry(&copy, item.kind, &item.saved)) {
-            GamePanels__ShowMessage(panels, "Your backpack has no room for the things of the one before");
+            GamePanels__Refuse(panels, COMPLAINT_CARRY, "Your backpack has no room for the things of the one before");
             return false;
         }
     }
@@ -1541,9 +1563,11 @@ void GamePanels_ExplainEmpty(GamePanels *panels) {
                  strcmp(item->kind->type, launcher->ammunition) != 0;
     }
     if (crossbow) {
-        GamePanels__ShowMessage(panels, wrong ? "A crossbow needs bolts, arrows are for bows" : "You have no bolts");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE,
+                           wrong ? "A crossbow needs bolts, arrows are for bows" : "You have no bolts");
     } else {
-        GamePanels__ShowMessage(panels, wrong ? "A bow needs arrows, bolts are for crossbows" : "You have no arrows");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE,
+                           wrong ? "A bow needs arrows, bolts are for crossbows" : "You have no arrows");
     }
 }
 
@@ -1618,11 +1642,11 @@ static int GamePanels__GetRepairCost(const GamePanels *panels) {
 static void GamePanels__Repair(GamePanels *panels) {
     const int cost = GamePanels__GetRepairCost(panels);
     if (cost == 0) {
-        GamePanels__ShowMessage(panels, "Nothing has to be repaired");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "Nothing has to be repaired");
         return;
     }
     if (cost > panels->hero.gold) {
-        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
     for (int i = 0; i < panels->inventory.count; i++) {
@@ -1821,7 +1845,7 @@ int GamePanels_AddGold(GamePanels *panels, int amount) {
     const int room  = SDL_max((panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold, 0);
     const int taken = SDL_min(amount, room);
     if (taken < amount) {
-        GamePanels__ShowMessage(panels, "You cannot carry more gold");
+        GamePanels__Refuse(panels, COMPLAINT_CARRY, "You cannot carry more gold");
     }
     panels->hero.gold += taken;
     if (taken > 0) {
@@ -1867,7 +1891,7 @@ static void GamePanels__Buy(GamePanels *panels, int index) {
     const int      price = Shop_GetPrice(shop, ware.kind, ware.quantity);
     HeroItem       item  = {.quantity = ware.quantity};
     if (price > panels->hero.gold) {
-        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
     if (panels->gambling) {
@@ -1891,7 +1915,7 @@ static void GamePanels__Sell(GamePanels *panels, int index) {
     const InventoryItem item  = panels->inventory.items[index];
     const int           offer = GamePanels__GetOffer(panels, &item);
     if (offer > (panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold) {
-        GamePanels__ShowMessage(panels, "You cannot carry more gold");
+        GamePanels__Refuse(panels, COMPLAINT_CARRY, "You cannot carry more gold");
         return;
     }
     char text[96];
@@ -1937,11 +1961,11 @@ static bool GamePanels__ClickShop(GamePanels *panels, int x, int y) {
 
 static bool GamePanels__CanWear(GamePanels *panels, int index) {
     if (panels->inventory.items[index].saved.unidentified) {
-        GamePanels__ShowMessage(panels, "Identify it with a scroll first");
+        GamePanels__Refuse(panels, COMPLAINT_USE, "Identify it with a scroll first");
         return false;
     }
     if (!GamePanels__IsAllowed(panels, index)) {
-        GamePanels__ShowMessage(panels, "You cannot use this yet");
+        GamePanels__Refuse(panels, COMPLAINT_USE, "You cannot use this yet");
         return false;
     }
     return true;
@@ -1982,14 +2006,14 @@ static void GamePanels__Equip(GamePanels *panels, int index) {
     const ItemKind *launcher = Inventory_GetLauncher(&panels->inventory);
     if (kind->quiver && launcher != NULL && strcmp(kind->type, launcher->ammunition) != 0) {
         // It would only take the bow out of the hands
-        GamePanels__ShowMessage(panels, GamePanels__IsForCrossbows(kind->type) ? "Bolts are for crossbows"
-                                                                               : "Arrows are for bows");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE,
+                           GamePanels__IsForCrossbows(kind->type) ? "Bolts are for crossbows" : "Arrows are for bows");
         return;
     }
     if (Inventory_Equip(&panels->inventory, index)) {
         panels->changed = true;
     } else {
-        GamePanels__ShowMessage(panels, "There is no room for what you wear now");
+        GamePanels__Refuse(panels, COMPLAINT_CARRY, "There is no room for what you wear now");
     }
 }
 
@@ -1997,11 +2021,11 @@ static void GamePanels__Equip(GamePanels *panels, int index) {
 static void GamePanels__OpenPortal(GamePanels *panels, int index, bool book) {
     HeroItem *item = &panels->inventory.items[index].saved;
     if (panels->in_town) {
-        GamePanels__ShowMessage(panels, "You are already in the town");
+        GamePanels__Refuse(panels, COMPLAINT_TOWN, "You are already in the town");
         return;
     }
     if (book && item->quantity <= 0) {
-        GamePanels__ShowMessage(panels, "The book is empty");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "The book is empty");
         return;
     }
     if (book) {
@@ -2040,9 +2064,9 @@ static void GamePanels__StartIdentifying(GamePanels *panels, int index) {
         useful |= panels->inventory.items[i].saved.unidentified;
     }
     if (!useful) {
-        GamePanels__ShowMessage(panels, "There is nothing to identify");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "There is nothing to identify");
     } else if (strcmp(identifier->kind->code, "ibk") == 0 && identifier->saved.quantity <= 0) {
-        GamePanels__ShowMessage(panels, "The book is empty");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "The book is empty");
     } else {
         panels->identifier = index;
         panels->naming     = false;
@@ -2056,7 +2080,7 @@ static void GamePanels__Identify(GamePanels *panels, int index) {
     const int identifier = panels->identifier;
     panels->identifier   = NO_ITEM;
     if (index == NO_ITEM || !panels->inventory.items[index].saved.unidentified) {
-        GamePanels__ShowMessage(panels, "There is nothing to identify");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "There is nothing to identify");
         return;
     }
     panels->inventory.items[index].saved.unidentified = false;
@@ -2120,7 +2144,7 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
     }
     const char *obstacle = GamePanels__GetObstacle(kind);
     if (obstacle != NULL) {
-        GamePanels__ShowMessage(panels, obstacle);
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, obstacle);
         return;
     }
     const Potion *potion = GamePanels__FindPotion(kind);
@@ -2250,7 +2274,7 @@ static void GamePanels__GiveItem(GamePanels *panels, int held, int slot) {
         return;
     }
     if (panels->inventory.items[held].saved.unidentified) {
-        GamePanels__ShowMessage(panels, "Identify it with a scroll first");
+        GamePanels__Refuse(panels, COMPLAINT_USE, "Identify it with a scroll first");
         return;
     }
     GamePanels__ShowMessage(panels, usable ? wanted[Hirelings_GetOrigin(panels->hero.hireling.kind)]
@@ -2302,7 +2326,7 @@ int GamePanels_GetNamePrice(const GamePanels *panels) { return NAME_PRICE + (pan
 
 void GamePanels_StartNaming(GamePanels *panels) {
     if (panels->hero.gold < GamePanels_GetNamePrice(panels)) {
-        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
     panels->naming     = true;
@@ -2327,13 +2351,14 @@ static void GamePanels__ImbueItem(GamePanels *panels, int index) {
     panels->naming      = false;
     if (item == NULL || (!item->kind->weapon && item->kind->defense <= 0) || !ItemMagic_IsPossible(item->kind) ||
         item->saved.quality != ITEM_QUALITY_NORMAL || item->saved.socket_count > 0) {
-        GamePanels__ShowMessage(panels, "Charsi can only improve a plain weapon or armor without sockets");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE,
+                           "Charsi can only improve a plain weapon or armor without sockets");
         return;
     }
     HeroItem *saved = &item->saved;
     if (!ItemMagic_Improve(&panels->magic, item->kind, panels->hero.level + IMBUE_LEVELS, ITEM_QUALITY_RARE,
                            &panels->random, saved)) {
-        GamePanels__ShowMessage(panels, "Charsi cannot improve this. Bring her something else");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "Charsi cannot improve this. Bring her something else");
         return;
     }
     saved->unidentified = false;
@@ -2351,11 +2376,11 @@ static void GamePanels__NameItem(GamePanels *panels, int index) {
     panels->naming      = false;
     if (item == NULL || item->saved.unidentified || item->saved.maker[0] != '\0' ||
         (!item->kind->weapon && item->kind->defense <= 0)) {
-        GamePanels__ShowMessage(panels, "This cannot get a name");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "This cannot get a name");
         return;
     }
     if (panels->hero.gold < GamePanels_GetNamePrice(panels)) { // It may be in the stash by now
-        GamePanels__ShowMessage(panels, "You do not have enough gold");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
     char text[ITEM_TITLE_MAX_LENGTH + HERO_NAME_MAX_LENGTH + 8];
@@ -2487,7 +2512,8 @@ static bool GamePanels__MoveTo(GamePanels *panels, int index, ItemPlace place) {
             }
         }
     }
-    GamePanels__ShowMessage(panels, stash ? "There is no room in the stash" : "There is no room in the backpack");
+    GamePanels__Refuse(panels, COMPLAINT_CARRY,
+                       stash ? "There is no room in the stash" : "There is no room in the backpack");
     return false;
 }
 
@@ -2606,7 +2632,8 @@ static void GamePanels__MoveGold(GamePanels *panels, int amount) {
     const int free = SDL_max((hero->level * HERO_GOLD_PER_LEVEL) - hero->gold, 0);
     const int real = SDL_clamp(amount, -SDL_min(free, hero->stash_gold), SDL_min(room, hero->gold));
     if (real != amount) {
-        GamePanels__ShowMessage(panels, amount > 0 ? "The stash cannot hold more gold" : "You cannot carry more gold");
+        GamePanels__Refuse(panels, COMPLAINT_CARRY,
+                           amount > 0 ? "The stash cannot hold more gold" : "You cannot carry more gold");
     }
     hero->gold       -= real;
     hero->stash_gold += real;
@@ -3100,7 +3127,7 @@ static int GamePanels__FindHealth(const GamePanels *panels) {
 void GamePanels_DrinkHealth(GamePanels *panels) {
     const int index = GamePanels__FindHealth(panels);
     if (index == NO_ITEM) {
-        GamePanels__ShowMessage(panels, "There are no healing potions in the belt");
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "There are no healing potions in the belt");
     } else {
         panels->identifier = NO_ITEM; // Items may move now
         panels->naming     = false;

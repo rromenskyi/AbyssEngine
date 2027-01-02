@@ -133,6 +133,7 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define NO_PORTAL       (-1)
 #define PORTAL_ENDS     (SESSION_MAX_PLAYERS * PORTAL_END_COUNT)
 #define PORTAL_SPACE    5    // Subtiles between the portals of two players in the town
+#define COMPLAINT_PAUSE 4000 // Milliseconds, whoever holds the button does not want to hear it all the time
 #define PORTAL_INTERVAL 2000 // Milliseconds, for those who came later
 
 // Areas have the ids of their levels. The town of the first act is on the map of the Blood Moor.
@@ -190,6 +191,7 @@ typedef struct SceneGame {
     uint64_t     dawn; // Milliseconds since then
     int          slot; // Of the own portal, the number of the player
     uint64_t     portal_time;
+    uint64_t     complaint_time; // Milliseconds until the hero may complain again
     MapPanel    *map_panel;
     GameMenu    *menu;
     HelpPanel   *help;
@@ -2108,7 +2110,8 @@ static bool Game__UseThing(SceneGame *scene, int index) {
             return false;
         }
         if ((parts & STAFF_QUEST_WHOLE) != STAFF_QUEST_WHOLE) {
-            GamePanels_ShowMessage(scene->panels, "Something belongs here. It has the form of a staff");
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE,
+                              "Something belongs here. It has the form of a staff");
             return false;
         }
         Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_DOOR_DURIEL");
@@ -2368,11 +2371,12 @@ static void Game__UpdateWarp(SceneGame *scene) {
     const int other = LevelMap_GetWarpLevel(scene->map, wanted);
     if (other == LEVEL_ID_HAREM && scene->area == LEVEL_ID_ACT_2_TOWN &&
         GamePanels_GetQuest(scene->panels, QUEST_ARCANE) == QUEST_STAGE_UNKNOWN) {
-        GamePanels_ShowMessage(scene->panels, "The guards do not let you into the palace. Talk to Drognan first");
+        GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE,
+                          "The guards do not let you into the palace. Talk to Drognan first");
         return;
     }
     if (other == NO_AREA || !Game__LoadArea(scene, other)) {
-        GamePanels_ShowMessage(scene->panels, "The way is blocked");
+        GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The way is blocked");
         return;
     }
     // Come out where the way back begins
@@ -2742,6 +2746,42 @@ static void Game__PlayNoise(const SceneGame *scene, const char *handle) {
     }
 }
 
+// The hero cannot do something and says why
+static void Game__Complain(SceneGame *scene, Complaint complaint) {
+    static const char *const reasons[] = {[COMPLAINT_MANA]       = "NEEDMANA",
+                                          [COMPLAINT_CARRY]      = "CANTCARRY",
+                                          [COMPLAINT_USE]        = "CANTUSEYET",
+                                          [COMPLAINT_TOWN]       = "NOT_IN_TOWN",
+                                          [COMPLAINT_IMPOSSIBLE] = "IMPOSSIBLE"};
+    char                     handle[64];
+    GameSound                voices[MAX_NOISES];
+    if (complaint == COMPLAINT_NONE || scene->complaint_time > 0) {
+        return;
+    }
+    scene->complaint_time = COMPLAINT_PAUSE;
+    snprintf(handle, sizeof(handle), "ESOUND_%s_%s", HeroClass_GetName(current_hero.hero_class), reasons[complaint]);
+    for (char *ch = handle; *ch != '\0'; ch++) {
+        *ch = (char)toupper((unsigned char)*ch);
+    }
+    if (current_hero.hero_class == HERO_CLASS_ASSASSIN && complaint == COMPLAINT_CARRY) {
+        snprintf(handle, sizeof(handle), "ESOUND_ASSASSIN_CANT_CARRY"); // The only one with another name
+    }
+    int count = GameSound_FindAll(scene->sounds, handle, voices, MAX_NOISES);
+    if (count == 0) { // Some have only one without a number
+        voices[0] = GameSound_Find(scene->sounds, handle);
+        count     = 1;
+    }
+    GameSound_Play(&voices[rand() % count]); // Nothing if there is none
+}
+
+static Complaint Game__GetComplaint(const SceneGame *scene, int skill) {
+    if (GamePanels_LacksMana(scene->panels, skill)) {
+        return COMPLAINT_MANA;
+    }
+    return Game__IsInTown(scene) && !GamePanels_GetSkills(scene->panels)->infos[skill].in_town ? COMPLAINT_TOWN
+                                                                                               : COMPLAINT_IMPOSSIBLE;
+}
+
 static bool Game__IsKick(const SceneGame *scene) {
     return scene->skill != NO_SKILL && Game__IsKickSkill(GamePanels_GetSkills(scene->panels)->infos[scene->skill].id);
 }
@@ -2756,6 +2796,7 @@ static void Game__StartAttack(SceneGame *scene, bool shooting) {
         if (obstacle != NULL) {
             if (obstacle[0] != '\0') {
                 GamePanels_ShowMessage(scene->panels, obstacle);
+                Game__Complain(scene, Game__GetComplaint(scene, scene->skill));
                 scene->victim = NOBODY;
             }
             return;
@@ -2903,7 +2944,7 @@ static bool Game__MoveWithSkill(SceneGame *scene, const SkillCast *cast) {
             place = (PathPoint){cell.x + (i % 3) - 1, cell.y + (i / 3) - 1};
         }
         if (PathFinder_IsBlocked(&grid, place.x, place.y) || LevelMap_IsTownAt(scene->map, place.x, place.y)) {
-            GamePanels_ShowMessage(scene->panels, "You cannot go there");
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "You cannot go there");
             return false;
         }
         Walker_Stop(&scene->walker);
@@ -4136,6 +4177,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     Population_Update(scene->population, step);
     Game__UpdateFlies(scene);
     Game__UpdateDawn(scene, step);
+    scene->complaint_time -= SDL_min(scene->complaint_time, step);
+    Game__Complain(scene, GamePanels_TakeComplaint(scene->panels));
     Loot_Update(scene->loot, step);
 
     // Nobody is attacked in the town
