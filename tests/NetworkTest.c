@@ -43,7 +43,7 @@ static SessionState join_and_wait(Network *host, Network *client) {
 int main(void) {
     const SessionHero dad  = create_hero("Dad");
     const SessionHero ann  = create_hero("Ann");
-    Network          *host = Network_Host(&dad, 99, 0); // Any port, others may run this at the same time
+    Network          *host = Network_Host(&dad, 99, 1, 0); // Any port, others may run this at the same time
     assert(host != NULL);
     const uint16_t port   = Network_GetPort(host);
     Network       *client = Network_Join(&ann, "127.0.0.1", port);
@@ -115,7 +115,7 @@ int main(void) {
     Network_Destroy(&client);
 
     // Finding a game. The port for this is fixed, so somebody else may have it
-    host = Network_Host(&dad, 99, NETWORK_PORT);
+    host = Network_Host(&dad, 99, 1, NETWORK_PORT);
     if (host != NULL) {
         NetworkSearch *search = NetworkSearch_Create(NETWORK_PORT);
         for (int i = 0; i < MAX_STEPS && NetworkSearch_GetCount(search) == 0; i++) {

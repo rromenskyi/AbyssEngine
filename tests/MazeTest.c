@@ -41,6 +41,7 @@ static void generate(Maze *maze, MazeKind kind, int rooms, uint32_t seed, const 
 }
 
 int main(void) {
+    int pads = 0;
     for (uint32_t seed = 0; seed < 2000; seed++) {
         Maze                     cave;
         Maze                     same;
@@ -165,8 +166,9 @@ int main(void) {
         generate(&maze, MAZE_KIND_ARCANE, 21, seed, NULL, 0);
         assert(maze.rooms[maze.entrance].file == 5);
         for (int i = 0; i < maze.room_count; i++) {
-            assert(maze.rooms[i].file != 3);
+            pads += maze.rooms[i].file == 3; // Those with teleporters
         }
     }
+    assert(pads > 0);
     return 0;
 }

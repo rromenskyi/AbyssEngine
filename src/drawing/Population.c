@@ -127,6 +127,10 @@ static const ObjectKind object_kinds[] = {
     {1, 19,           106,               OBJECT_MODE_NEUTRAL, false, "Weapon Rack",          THING_USE_NONE,             0                 }, // Along both walls
     {1, 20,           107,               OBJECT_MODE_NEUTRAL, false, "Weapon Rack",          THING_USE_NONE,             0                 }, //
     {2, 10,           156,               OBJECT_MODE_OPENED,  true,  "Waypoint",             THING_USE_NONE,             0                 },
+    {2, 2,            192,               OBJECT_MODE_NEUTRAL, true,  "Teleporter",           THING_USE_PAD,              0                 }, // Of the Arcane Sanctuary
+    {2, 3,            304,               OBJECT_MODE_NEUTRAL, true,  "Teleporter",           THING_USE_PAD,              0                 }, //
+    {2, 4,            305,               OBJECT_MODE_NEUTRAL, true,  "Teleporter",           THING_USE_PAD,              0                 }, //
+    {2, 5,            306,               OBJECT_MODE_NEUTRAL, true,  "Teleporter",           THING_USE_PAD,              0                 }, //
     {2, 88,           288,               OBJECT_MODE_OPENED,  true,  "Waypoint",             THING_USE_NONE,             0                 }, // In the cellars
     {2, 115,          323,               OBJECT_MODE_OPENED,  true,  "Waypoint",             THING_USE_NONE,             0                 }, // In the sewers
     {2, 134,          402,               OBJECT_MODE_OPENED,  true,  "Waypoint",             THING_USE_NONE,             0                 }, // In the canyon and the sanctuary
@@ -294,6 +298,9 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
             kind = &object_kinds[i];
         }
     }
+    if (kind != NULL && kind->use == THING_USE_PAD && LevelMap_GetLevelId(map) != LEVEL_ID_ARCANE) {
+        kind = NULL; // These numbers mean something else there
+    }
     const int row = kind == NULL ? DATA_TABLE_NOT_FOUND : DataTable_FindRow(objects, "Id", kind->table_id);
     if (row == DATA_TABLE_NOT_FOUND) {
         // Some are invisible, like sources of sounds
@@ -434,7 +441,7 @@ static bool Population__CreateChest(Population *population, const ChestPlace *pl
 void Population_AddChests(Population *population, LevelMap *map, int level_id, PathPoint start,
                           const char *palette_name, uint32_t seed) {
     const PathGrid grid    = LevelMap_GetCollision(map);
-    bool          *allowed = PathFinder_FindReachable(&grid, start);
+    bool          *allowed = LevelMap_FindReachable(map, start);
     FAIL_IF_NULL(allowed);
     for (int y = 0; y < grid.height; y++) {
         for (int x = 0; x < grid.width; x++) {
@@ -684,6 +691,16 @@ void Population_RemoveGroup(Population *population, PeopleGroup group) {
         if (group != PEOPLE_GROUP_NONE && entity->group == group) {
             entity->gone = true;
             entity->name = NULL;
+        }
+    }
+}
+
+void Population_ReturnGroup(Population *population, PeopleGroup group) {
+    for (size_t i = 0; i < population->count; i++) {
+        Entity *entity = &population->entities[i];
+        if (group != PEOPLE_GROUP_NONE && entity->group == group && entity->gone) {
+            entity->gone = false;
+            entity->name = entity->kind == NULL ? NULL : ((const CharacterKind *)entity->kind)->name;
         }
     }
 }

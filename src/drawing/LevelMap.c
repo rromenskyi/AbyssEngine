@@ -63,6 +63,9 @@
 #define MAX_WARPS        (WORLD_WAYS * 2)
 #define MARKER_DARK      117 // Colors of the palettes
 #define MARKER_LIGHT     129
+#define FIRST_PAD_ID     2 // Teleporters of the sanctuary in the layouts
+#define LAST_PAD_ID      5
+#define PAD_REACH        9  // Subtiles
 #define BLANK_MAIN_INDEX 30 // Floors with this index may stand for solid rock and have no tile
 #define TREE_KINDS       13
 #define FLAG_BLOCK_WALK  0x01
@@ -834,7 +837,8 @@ static bool LevelMap__LoadWilderness(LevelMap *map, const LevelInfo *info, const
         {LEVEL_ID_STONY_FIELD, {WILDERNESS_CAIRN, true, true, false, false, 0x570E1U, WILDERNESS_BOOK} },
         {LEVEL_ID_DARK_WOOD,   {WILDERNESS_TREE, false, true, true, false, 0xDA2CU, 0}                 },
         {LEVEL_ID_BLACK_MARSH, {WILDERNESS_COTTAGE, true, true, true, false, 0xB1ACU, WILDERNESS_TOWER}},
-        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, true, false, 0x7A30EU, 0}      }
+        {LEVEL_ID_TAMOE,       {WILDERNESS_CAMP_OF_CARVERS, true, true, true, false, 0x7A30EU, 0}      },
+        {LEVEL_ID_COWS,        {WILDERNESS_CAMP_OF_CARVERS, true, false, false, false, 0xC035U, 0}     }
     };
     size_t index = 0;
     while (index + 1 < sizeof(plans) / sizeof(plans[0]) && plans[index].level != info->id) {
@@ -866,6 +870,10 @@ static bool LevelMap__LoadWilderness(LevelMap *map, const LevelInfo *info, const
     if (info->waypoint != NO_WAYPOINT) {
         LevelMap__PlaceWaypoint(map, &source, wilderness.waypoint.x - wilderness.left,
                                 wilderness.waypoint.y - wilderness.top, seed);
+    }
+    if (info->id == LEVEL_ID_COWS) {
+        map->pass_count = 0; // Only a portal leads there
+        map->framed     = false;
     }
     LevelMap__PlaceWoods(map, &source, seed);
     return true;
@@ -1402,6 +1410,74 @@ int LevelMap_FindWarp(const LevelMap *map, int level_id) {
         }
     }
     return NO_WARP;
+}
+
+// The number of the teleporter on an object, or zero. Two with the same number that are close belong together.
+static uint32_t LevelMap__GetPad(const LevelMap *map, const DS1Object *object) {
+    return map->level_id == LEVEL_ID_ARCANE && object->type == DS1_OBJECT_ITEM && object->id >= FIRST_PAD_ID &&
+                   object->id <= LAST_PAD_ID
+               ? object->id
+               : 0;
+}
+
+bool LevelMap_FindPad(const LevelMap *map, PathPoint from, PathPoint *to) {
+    uint32_t pad      = 0;
+    int      shortest = 0;
+    for (uint32_t i = 0; i < map->object_count; i++) {
+        const DS1Object *object = &map->objects[i];
+        if (object->position.x == from.x && object->position.y == from.y) {
+            pad = SDL_max(pad, LevelMap__GetPad(map, object));
+        }
+    }
+    for (uint32_t i = 0; pad != 0 && i < map->object_count; i++) {
+        const DS1Object *object   = &map->objects[i];
+        const int        x        = object->position.x - from.x;
+        const int        y        = object->position.y - from.y;
+        const int        distance = (x * x) + (y * y);
+        if (LevelMap__GetPad(map, object) == pad && distance > 0 && (shortest == 0 || distance < shortest)) {
+            shortest = distance;
+            *to      = (PathPoint){object->position.x, object->position.y};
+        }
+    }
+    return shortest > 0;
+}
+
+static bool LevelMap__TouchesPad(const PathGrid *grid, const bool *reachable, PathPoint pad) {
+    for (int i = 0; i < PAD_REACH * PAD_REACH; i++) {
+        const int x = pad.x + (i % PAD_REACH) - (PAD_REACH / 2);
+        const int y = pad.y + (i / PAD_REACH) - (PAD_REACH / 2);
+        if (x >= 0 && y >= 0 && x < grid->width && y < grid->height && reachable[(y * grid->width) + x]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool *LevelMap_FindReachable(const LevelMap *map, PathPoint start) {
+    const PathGrid grid   = LevelMap_GetCollision(map);
+    bool          *result = PathFinder_FindReachable(&grid, start);
+    bool           grows  = result != NULL && map->level_id == LEVEL_ID_ARCANE;
+    while (grows) {
+        grows = false;
+        for (uint32_t i = 0; i < map->object_count; i++) {
+            PathPoint       other;
+            const PathPoint pad = {map->objects[i].position.x, map->objects[i].position.y};
+            if (LevelMap__GetPad(map, &map->objects[i]) == 0 || !LevelMap__TouchesPad(&grid, result, pad) ||
+                !LevelMap_FindPad(map, pad, &other) || LevelMap__TouchesPad(&grid, result, other)) {
+                continue;
+            }
+            bool *more = PathFinder_FindReachable(&grid, other);
+            if (more == NULL) {
+                return result;
+            }
+            for (int k = 0; k < grid.width * grid.height; k++) {
+                grows     = grows || (more[k] && !result[k]);
+                result[k] = result[k] || more[k];
+            }
+            free(more);
+        }
+    }
+    return result;
 }
 
 bool LevelMap_IsTown(const LevelMap *map, int level_id) { return map->town || level_id == LEVEL_ID_ACT_1_TOWN; }

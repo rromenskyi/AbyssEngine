@@ -154,7 +154,7 @@ static void test_message(void) {
 
 static void test_players(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[3] = {Session_CreateHost(&dad, 4711)};
+    Session          *sessions[3] = {Session_CreateHost(&dad, 4711, 2)};
     sessions[1]                   = join(sessions[0], "Ann");
     assert(Session_GetState(sessions[1]) == SESSION_STATE_CONNECTING);
     run(sessions, 2, 200);
@@ -203,7 +203,7 @@ static void test_players(void) {
 
 static void test_full(void) {
     const SessionHero dad                               = create_hero("Dad");
-    Session          *sessions[SESSION_MAX_PLAYERS + 1] = {Session_CreateHost(&dad, 1)};
+    Session          *sessions[SESSION_MAX_PLAYERS + 1] = {Session_CreateHost(&dad, 1, 0)};
     for (int i = 1; i <= SESSION_MAX_PLAYERS; i++) {
         sessions[i] = join(sessions[0], "Kid");
         run(sessions, i + 1, 200);
@@ -218,7 +218,7 @@ static void test_full(void) {
 // Whatever arrives, only that connection may suffer
 static void test_nonsense(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[2] = {Session_CreateHost(&dad, 1)};
+    Session          *sessions[2] = {Session_CreateHost(&dad, 1, 0)};
     sessions[1]                   = join(sessions[0], "Ann");
     run(sessions, 2, 200);
     for (int i = 0; i < 400; i++) {
@@ -249,7 +249,7 @@ static void test_nonsense(void) {
 // A real player who suddenly sends anything, one after the other
 static void test_strange_player(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[2] = {Session_CreateHost(&dad, 1)};
+    Session          *sessions[2] = {Session_CreateHost(&dad, 1, 0)};
     sessions[1]                   = join(sessions[0], "Ann");
     run(sessions, 2, 200);
     for (int i = 0; i < 600; i++) {
@@ -288,7 +288,7 @@ static void test_strange_player(void) {
 // A program with another version is told so
 static void test_version(void) {
     const SessionHero dad  = create_hero("Dad");
-    Session          *host = Session_CreateHost(&dad, 1);
+    Session          *host = Session_CreateHost(&dad, 1, 0);
     Link              near_end;
     Link              far_end;
     const uint8_t     hello[] = {8, 0, 0, 0x21, 0x41, 0x42, 0x59, SESSION_VERSION + 1, 0, 77};
@@ -309,7 +309,7 @@ static void test_version(void) {
 static void test_format(void) {
     SessionHero hero = create_hero("Dad");
     hero.build       = 77;
-    Session *host    = Session_CreateHost(&hero, 4711);
+    Session *host    = Session_CreateHost(&hero, 4711, 1);
     End     *ends[2] = {NULL, NULL};
     uint32_t sum     = 2166136261U;
     Link     near_end;
@@ -384,7 +384,7 @@ static void test_format(void) {
     }
     printf("messages: %d and %d bytes, sum 0x%08X\n", (int)to_host->written, (int)to_client->written, (unsigned)sum);
     fflush(stdout);
-    assert(SESSION_VERSION == 11 && sum == 0x5F5C9B23U);
+    assert(SESSION_VERSION == 11 && sum == 0x5B099BDBU);
     pipe_leave(to_host);
     pipe_leave(to_client);
 }
@@ -414,7 +414,7 @@ static int count_records(Session *session, SessionEventType type, int area, int 
 
 static void test_areas(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[3] = {Session_CreateHost(&dad, 1)};
+    Session          *sessions[3] = {Session_CreateHost(&dad, 1, 0)};
     SessionEvent      event;
     int               state = 0;
     sessions[1]             = join(sessions[0], "Ann");
@@ -566,7 +566,7 @@ static void expect(Session *session, SessionEventType type, SessionEvent *event)
 // Everything exists only once, whoever is faster
 static void test_things(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[3] = {Session_CreateHost(&dad, 1)};
+    Session          *sessions[3] = {Session_CreateHost(&dad, 1, 0)};
     SessionEvent      event;
     sessions[1] = join(sessions[0], "Ann");
     sessions[2] = join(sessions[0], "Bob");
@@ -660,7 +660,7 @@ static Message create_number(uint32_t number) {
 static void test_return(void) {
     const SessionHero dad         = create_hero("Dad");
     const SessionHero ann         = create_hero("Ann");
-    Session          *sessions[2] = {Session_CreateHost(&dad, 5)};
+    Session          *sessions[2] = {Session_CreateHost(&dad, 5, 0)};
     SessionEvent      event;
     Link              near_end;
     Link              far_end;
@@ -731,7 +731,7 @@ static void test_return(void) {
 // Tablets in the background
 static void test_away(void) {
     const SessionHero dad         = create_hero("Dad");
-    Session          *sessions[3] = {Session_CreateHost(&dad, 5)};
+    Session          *sessions[3] = {Session_CreateHost(&dad, 5, 0)};
     sessions[1]                   = join(sessions[0], "Ann");
     run(sessions, 2, 200);
     sessions[2] = join(sessions[0], "Bob");

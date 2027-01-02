@@ -2,6 +2,7 @@
 #define ABYSS_MONSTERS_H
 
 #include "../common/Combat.h"
+#include "../common/HeroSave.h"
 #include "../common/MonsterRecord.h"
 #include "../common/Skills.h"
 #include "Character.h"
@@ -16,7 +17,8 @@ typedef void (*MonsterKillCallback)(void *context, int monster);
 typedef struct Monsters Monsters;
 
 // Spreads the monsters of a level over its parts that can be reached from the start
-Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed);
+Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed,
+                          Difficulty difficulty);
 void      Monsters_Destroy(Monsters **monsters);
 
 // A hero that monsters may attack
@@ -51,7 +53,8 @@ void Monsters_Hide(Monsters *monsters, int index);
 void Monsters_Show(Monsters *monsters, int index);           // Only if it is hidden and nobody else controls them
 bool Monsters_IsAsleep(const Monsters *monsters, int index); // Hidden and never called
 
-int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
+void Monsters_AddMachine(Monsters *monsters, const char *name, PathPoint cell); // A catapult, by its class
+int  Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
 // Adds Blood Raven at her place. She shoots, walks around and calls the dead out of their graves, who die with her.
 // Returns her index or NOBODY.

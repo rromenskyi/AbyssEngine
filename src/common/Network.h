@@ -11,7 +11,7 @@
 typedef struct Network Network;
 
 // These return NULL if it is impossible, for example because there is another host on this computer
-Network *Network_Host(const SessionHero *hero, uint32_t seed, uint16_t port);
+Network *Network_Host(const SessionHero *hero, uint32_t seed, int difficulty, uint16_t port);
 uint16_t Network_GetPort(const Network *network); // Of the host, which may have asked for any
 Network *Network_Join(const SessionHero *hero, const char *address, uint16_t port);
 void     Network_Destroy(Network **network);

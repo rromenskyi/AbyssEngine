@@ -224,5 +224,6 @@
 
 // -- Videos
 #define VIDEO_BLIZZARD_STARTUP_1 "/data/local/video/New_Bliz640x480.bik"
+#define VIDEO_LAST               "/data/local/video/eng/D2x_Out_640x292.bik"
 #define VIDEO_BLIZZARD_STARTUP_2 "/data/local/video/BlizNorth640x480.bik"
 #endif // ABYSS_RESOURCEPATHS_H

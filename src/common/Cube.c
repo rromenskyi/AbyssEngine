@@ -3,10 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define INGREDIENTS 7 // Columns of the table
-#define MODS        5
-#define GEM_GRADES  5
-#define ANY_NUMBER  0
+#define INGREDIENTS     7 // Columns of the table
+#define MODS            5
+#define PORTAL_FUNCTION 1 // Of the recipe in the table
+#define GEM_GRADES      5
+#define ANY_NUMBER      0
 
 // What the letters in the table stand for
 typedef enum Demand {
@@ -33,6 +34,7 @@ typedef struct Mod {
 } Mod;
 
 typedef struct Recipe {
+    bool        portal; // Opens the way to the cows instead of making something
     Ingredient  ingredients[INGREDIENTS];
     int         ingredient_count;
     int         item_count; // Of all of them together
@@ -210,14 +212,15 @@ Cube *Cube_Create(const DataTable *table) {
         return NULL;
     }
     for (int i = 0; i < rows; i++) {
-        // TODO: The function is the portal to the level of the cows
-        if (DataTable_GetInt(table, i, "enabled") != 1 || DataTable_GetInt(table, i, "function") != 0) {
+        const int function = DataTable_GetInt(table, i, "function");
+        if (DataTable_GetInt(table, i, "enabled") != 1 || (function != 0 && function != PORTAL_FUNCTION)) {
             continue;
         }
         Recipe *recipe = &result->recipes[result->count];
         Cube__ReadRecipe(recipe, table, i);
-        const bool known =
-            recipe->model != NO_ITEM || (recipe->product[0] != '\0' && strcmp(recipe->product, "non") != 0);
+        recipe->portal   = function == PORTAL_FUNCTION;
+        const bool known = recipe->portal || recipe->model != NO_ITEM ||
+                           (recipe->product[0] != '\0' && strcmp(recipe->product, "non") != 0);
         result->count += known && recipe->item_count > 0 && recipe->item_count <= CUBE_ITEMS_MAX;
     }
     return result;
@@ -339,3 +342,5 @@ HeroItem Cube_Make(const Cube *cube, int recipe, const MagicTables *tables, cons
     result.unidentified = false;
     return result;
 }
+
+bool Cube_IsPortal(const Cube *cube, int recipe) { return recipe != NO_RECIPE && cube->recipes[recipe].portal; }

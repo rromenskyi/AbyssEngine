@@ -185,6 +185,7 @@ static const KindExtra kind_infos[MISSILE_KIND_COUNT] = {
     [MISSILE_RAVEN_FIRE] = {.name = "Raven2", .sound = "ESOUND_AMAZON_FIREARROW_%d", .sound_count = 3,
         .explosion = MISSILE_FIRE_EXPLOSION},
     [MISSILE_QUILL] = {.name = "Spike1"},
+    [MISSILE_CATAPULT_SPIKE] = {.name = "Catapult Spike In Air"},
     [MISSILE_POTION_EXPLOSION] = {.name = "ExplosivePotionExp", .sound = "ESOUND_EXPLOSION_MEDIUM_%d",
         .sound_count = 3},
     [MISSILE_GAS_CLOUD] = {.name = "RancidGasCloud"},
@@ -477,7 +478,7 @@ void Missiles_Throw(Missiles *missiles, int number, bool grenade, const Hit *hit
 void Missiles_ShootAtHero(Missiles *missiles, const MonsterShot *shot) {
     const size_t index = missiles->count;
     MissileKind  kind  = shot->missile == 0 ? MISSILE_SHAMAN_FIRE : MISSILE_ROGUE_ARROW; // The others look alike
-    for (int i = MISSILE_ROGUE_ARROW; shot->missile != 0 && i <= MISSILE_QUILL; i++) {
+    for (int i = MISSILE_ROGUE_ARROW; shot->missile != 0 && i <= MISSILE_CATAPULT_SPIKE; i++) {
         kind = missiles->kinds[i].number == shot->missile ? (MissileKind)i : kind;
     }
     Missiles__Shoot(missiles, kind, 1, 0, NULL, shot->x, shot->y, shot->direction_x, shot->direction_y);

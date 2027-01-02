@@ -365,10 +365,12 @@ struct GamePanels {
     uint32_t         hireling_state;                       // Changes with everything that is worn
     bool             hireling_changed;
     uint32_t         repair_time;
-    bool             naming;    // The next item that is clicked gets the name of the hero
-    bool             drilling;  // Or it gets sockets
-    bool             engraving; // Or a name without a price
-    bool             imbuing;   // Or it becomes a rare one, naming is set as well
+    bool             naming;      // The next item that is clicked gets the name of the hero
+    const char      *cow_refusal; // Why the way to the cows cannot be opened now, or NULL
+    bool             cow_portal;  // It was opened just now
+    bool             drilling;    // Or it gets sockets
+    bool             engraving;   // Or a name without a price
+    bool             imbuing;     // Or it becomes a rare one, naming is set as well
     double           hireling_healing;
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
@@ -672,6 +674,15 @@ static bool GamePanels__IsInUse(const InventoryItem *item) {
            (item->saved.place == ITEM_PLACE_BACKPACK && ItemMagic_IsCharm(item->kind));
 }
 
+// In how many difficulties somebody has given a reward that stays for ever
+static int GamePanels__CountRewards(const GamePanels *panels, QuestId quest, int stage) {
+    int result = 0;
+    for (int i = 0; i < DIFFICULTY_COUNT; i++) {
+        result += HeroSave_GetStage(&panels->hero, (Difficulty)i, quest) >= stage ? 1 : 0;
+    }
+    return result;
+}
+
 // Has to be called after everything that changes the hero or the items that are worn
 static void GamePanels__UpdateStats(GamePanels *panels) {
     static const ItemStat stats[HERO_ATTRIBUTE_COUNT] = {ITEM_STAT_STRENGTH, ITEM_STAT_DEXTERITY, ITEM_STAT_VITALITY,
@@ -689,7 +700,7 @@ static void GamePanels__UpdateStats(GamePanels *panels) {
     }
     panels->stats          = HeroTable_GetStats(panels->hero_table, panels->hero.hero_class, panels->hero.level, added);
     panels->stats.life    += GamePanels_GetItemStat(panels, ITEM_STAT_LIFE);
-    panels->stats.life    += panels->hero.quests[QUEST_BIRD] == BIRD_QUEST_REWARDED ? BIRD_QUEST_LIFE : 0;
+    panels->stats.life    += GamePanels__CountRewards(panels, QUEST_BIRD, BIRD_QUEST_REWARDED) * BIRD_QUEST_LIFE;
     panels->stats.mana    += GamePanels_GetItemStat(panels, ITEM_STAT_MANA);
     panels->stats.stamina += GamePanels_GetItemStat(panels, ITEM_STAT_STAMINA);
 }
@@ -1736,17 +1747,19 @@ static void GamePanels__Repair(GamePanels *panels) {
 }
 
 static int GamePanels__GetResistance(const GamePanels *panels, ItemStat stat) {
-    const SkillBonuses bonuses = GamePanels_GetBonuses(panels);
-    const Element      element = stat == ITEM_STAT_FIRE_RESISTANCE        ? ELEMENT_FIRE
-                                 : stat == ITEM_STAT_COLD_RESISTANCE      ? ELEMENT_COLD
-                                 : stat == ITEM_STAT_LIGHTNING_RESISTANCE ? ELEMENT_LIGHTNING
-                                                                          : ELEMENT_POISON;
-    const ItemStat     more    = element == ELEMENT_FIRE        ? ITEM_STAT_MAX_FIRE_RESISTANCE
-                                 : element == ELEMENT_COLD      ? ITEM_STAT_MAX_COLD_RESISTANCE
-                                 : element == ELEMENT_LIGHTNING ? ITEM_STAT_MAX_LIGHTNING_RESISTANCE
-                                                                : ITEM_STAT_MAX_POISON_RESISTANCE;
-    const int          scroll  = panels->hero.quests[QUEST_ICE] >= ICE_QUEST_THANKED ? ICE_QUEST_RESISTANCE : 0;
-    const int          max     = RESISTANCE_MAX + GamePanels_GetItemStat(panels, more) +
+    const SkillBonuses bonuses                  = GamePanels_GetBonuses(panels);
+    const Element      element                  = stat == ITEM_STAT_FIRE_RESISTANCE        ? ELEMENT_FIRE
+                                                  : stat == ITEM_STAT_COLD_RESISTANCE      ? ELEMENT_COLD
+                                                  : stat == ITEM_STAT_LIGHTNING_RESISTANCE ? ELEMENT_LIGHTNING
+                                                                                           : ELEMENT_POISON;
+    const ItemStat     more                     = element == ELEMENT_FIRE        ? ITEM_STAT_MAX_FIRE_RESISTANCE
+                                                  : element == ELEMENT_COLD      ? ITEM_STAT_MAX_COLD_RESISTANCE
+                                                  : element == ELEMENT_LIGHTNING ? ITEM_STAT_MAX_LIGHTNING_RESISTANCE
+                                                                                 : ITEM_STAT_MAX_POISON_RESISTANCE;
+    static const int   losses[DIFFICULTY_COUNT] = {0, 35, 90}; // Our own numbers
+    const int scroll = (GamePanels__CountRewards(panels, QUEST_ICE, ICE_QUEST_THANKED) * ICE_QUEST_RESISTANCE) -
+                       losses[panels->hero.difficulty];
+    const int max = RESISTANCE_MAX + GamePanels_GetItemStat(panels, more) +
                     GamePanels_GetItemStat(panels, ITEM_STAT_MAX_ALL_RESISTANCES);
     return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES) +
                        bonuses.resistances[element] + scroll,
@@ -2672,6 +2685,31 @@ static bool GamePanels__MoveTo(GamePanels *panels, int index, ItemPlace place) {
 }
 
 // Replaces what is in the cube with what comes out of it
+static void GamePanels__OpenCowPortal(GamePanels *panels) {
+    if (panels->cow_refusal != NULL) {
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, panels->cow_refusal);
+        return;
+    }
+    for (int i = panels->inventory.count - 1; i >= 0; i--) {
+        if (panels->inventory.items[i].saved.place == ITEM_PLACE_CUBE) {
+            Inventory_Remove(&panels->inventory, i);
+        }
+    }
+    panels->identifier = NO_ITEM;
+    panels->cow_portal = true;
+    panels->changed    = true;
+    GameSound_Play(&panels->cube_sound);
+    GamePanels__Save(panels);
+}
+
+void GamePanels_SetCowRefusal(GamePanels *panels, const char *text) { panels->cow_refusal = text; }
+
+bool GamePanels_TakeCowPortal(GamePanels *panels) {
+    const bool result  = panels->cow_portal;
+    panels->cow_portal = false;
+    return result;
+}
+
 static void GamePanels__Transmute(GamePanels *panels) {
     const InventoryItem *items[CUBE_ITEMS_MAX];
     int                  count = 0;
@@ -2680,7 +2718,11 @@ static void GamePanels__Transmute(GamePanels *panels) {
             items[count++] = &panels->inventory.items[i];
         }
     }
-    const int       recipe = Cube_Find(panels->cube, items, count);
+    const int recipe = Cube_Find(panels->cube, items, count);
+    if (Cube_IsPortal(panels->cube, recipe)) {
+        GamePanels__OpenCowPortal(panels);
+        return;
+    }
     const ItemKind *kind =
         recipe == NO_RECIPE ? NULL
                             : ItemTable_Find(panels->item_table, Cube_GetProduct(panels->cube, recipe, items, count));

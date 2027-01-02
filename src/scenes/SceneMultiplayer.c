@@ -111,7 +111,7 @@ void Multiplayer_Render(void *scene_ref) {
 
 static void Multiplayer__Host(SceneMultiplayer *scene) {
     const SessionHero hero    = Game_GetSessionHero();
-    Network          *network = Network_Host(&hero, Game_GetHeroSeed(), NETWORK_PORT);
+    Network          *network = Network_Host(&hero, Game_GetHeroSeed(), (int)Game_GetDifficulty(), NETWORK_PORT);
     if (network == NULL) {
         Label_SetText(scene->status, "Another game is already open on this computer");
         return;
@@ -165,6 +165,10 @@ static bool Multiplayer__Connect(SceneMultiplayer *scene, uint64_t delta) {
     scene->time += delta;
     switch (Session_GetState(Network_GetSession(scene->network))) {
     case SESSION_STATE_OPEN:
+        if (!Game_SetDifficulty((Difficulty)Session_GetDifficulty(Network_GetSession(scene->network)))) {
+            text = "This hero has to defeat Baal before playing at that difficulty";
+            break;
+        }
         Game_SetNetwork(scene->network);
         scene->network = NULL;
         Scene_Set(SCENE_REF(Game));

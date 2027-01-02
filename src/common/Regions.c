@@ -25,6 +25,7 @@ static const Region regions[] = {
     {.level = 33, .unique = "Boneash", .has_home = true, .passes = {32}, .inhabitant = 43},
     {.level = 37, .inhabitant = 27, .boss = "Andariel", .quest = QUEST_ANDARIEL + 1},
     {.level = 38, .unique = "Griswold", .has_home = true},
+    {.level = 39, .unique = "The Cow King", .has_home = true},
     {.level = 40, .passes = {41}},
     {.level = 41, .passes = {40, 42}},
     {.level = 42, .passes = {41, 43}},

@@ -166,6 +166,8 @@ void GamePanels_StartNaming(GamePanels *panels);
 
 // The reward of Charsi: the next plain item that is clicked becomes a rare one, and her quest is over
 void GamePanels_StartImbuing(GamePanels *panels);
+void GamePanels_SetCowRefusal(GamePanels *panels, const char *text); // Why there is no portal now, or NULL. Not copied
+bool GamePanels_TakeCowPortal(GamePanels *panels);  // Whether the cube has opened it since the last call
 void GamePanels_StartDrilling(GamePanels *panels);  // Larzuk adds sockets to an item, his reward
 void GamePanels_StartEngraving(GamePanels *panels); // Anya puts the name of the hero on an item, her reward
 int  GamePanels_GetNamePrice(const GamePanels *panels);

@@ -44,13 +44,17 @@ int main(void) {
     Cube       *cube  = Cube_Create(table);
     const char *product;
     uint32_t    random = 7;
-    assert(cube != NULL && Cube_GetCount(cube) == 5); // Not the first two
+    assert(cube != NULL && Cube_GetCount(cube) == 6); // Not the first one
     DataTable_Destroy(&table);
 
     const ItemKind *const three[] = {&chipped, &chipped, &chipped, &chipped};
     assert(find(cube, three, NULL, 3, &product) != NO_RECIPE && strcmp(product, "gfv") == 0);
     assert(find(cube, three, NULL, 2, &product) == NO_RECIPE && find(cube, three, NULL, 4, &product) == NO_RECIPE);
     assert(find(cube, three, NULL, 0, &product) == NO_RECIPE);
+    assert(!Cube_IsPortal(cube, find(cube, three, NULL, 3, &product)) && !Cube_IsPortal(cube, NO_RECIPE));
+    static const ItemKind one       = {.code = "one", .width = 1, .height = 1};
+    const ItemKind *const portal[1] = {&one};
+    assert(Cube_IsPortal(cube, find(cube, portal, NULL, 1, &product)));
 
     const ItemKind *const sharp[] = {&chipped, &chipped, &glaive}; // Its code looks like that of a gem
     assert(find(cube, sharp, NULL, 3, &product) == NO_RECIPE);

@@ -351,14 +351,14 @@ static void Maze__Arrange(Maze *maze) {
 
 #define ARMS           4
 #define ARCANE_ROOMS   509 // The exits are added to these
-#define ARCANE_LAYOUTS 3
+#define ARCANE_LAYOUTS 4
 #define ARCANE_CENTER  5   // The file with the waypoint and the portal
 #define ARCANE_LAST    525 // The end of the arm with the summoner, the direction is added
 
 // Every arm only goes outwards and to one side, so they never meet
 static void Maze__GenerateArms(Maze *maze, const MazePlan *plan, uint32_t *random) {
     static const int sides[DIRECTIONS] = {2, 3, 1, 0};
-    static const int files[]           = {1, 2, 4}; // The third one has gaps with teleporters
+    static const int files[]           = {1, 2, 3, 4}; // The third one has gaps with teleporters
     const int        rooms             = plan->rooms > MAZE_MAX_ROOMS ? MAZE_MAX_ROOMS : plan->rooms;
     const int        length            = rooms > ARMS ? (rooms - 1) / ARMS : 1;
     const int        last              = Maze__Random(random, ARMS);

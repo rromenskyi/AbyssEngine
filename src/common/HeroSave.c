@@ -163,17 +163,48 @@ static bool HeroSave__ParseQuest(const char *key, const char *value, HeroSave *h
 }
 
 static bool HeroSave__AreQuestsValid(const HeroSave *hero) {
-    for (int i = 0; i < QUEST_COUNT; i++) {
-        if (hero->quests[i] < 0 || hero->quests[i] >= HeroSave__CountStages(i)) {
-            return false;
-        }
+    bool valid = (int)hero->difficulty >= 0 && hero->difficulty < DIFFICULTY_COUNT;
+    for (int i = 0; valid && i < QUEST_COUNT * DIFFICULTY_COUNT; i++) {
+        const int quest = i % QUEST_COUNT;
+        const int stage = HeroSave_GetStage(hero, (Difficulty)(i / QUEST_COUNT), (QuestId)quest);
+        valid           = stage >= 0 && stage < HeroSave__CountStages(quest);
     }
-    return true;
+    return valid;
 }
 
 static char     save_directory[MAX_DIRECTORY_LEN];
 static uint32_t own_device;
 static uint32_t changes;
+
+const char *Difficulty_GetName(Difficulty difficulty) {
+    static const char *const names[DIFFICULTY_COUNT] = {"Normal", "Nightmare", "Hell"};
+    return names[difficulty];
+}
+
+int HeroSave_GetStage(const HeroSave *hero, Difficulty difficulty, QuestId quest) {
+    return difficulty == hero->difficulty ? hero->quests[quest] : hero->others[difficulty].quests[quest];
+}
+
+bool HeroSave_IsOpen(const HeroSave *hero, Difficulty difficulty) {
+    bool open = true;
+    for (int i = 0; i < (int)difficulty; i++) {
+        open = open && HeroSave_GetStage(hero, (Difficulty)i, QUEST_BAAL) >= QUEST_STAGE_DONE;
+    }
+    return open;
+}
+
+void HeroSave_SetDifficulty(HeroSave *hero, Difficulty difficulty) {
+    if (difficulty == hero->difficulty) {
+        return;
+    }
+    HeroProgress *old  = &hero->others[hero->difficulty];
+    HeroProgress *next = &hero->others[difficulty];
+    memcpy(old->quests, hero->quests, sizeof(old->quests));
+    old->waypoints = hero->waypoints;
+    memcpy(hero->quests, next->quests, sizeof(hero->quests));
+    hero->waypoints  = next->waypoints;
+    hero->difficulty = difficulty;
+}
 
 const char *HeroClass_GetName(HeroClass hero_class) { return hero_class_names[hero_class]; }
 
@@ -291,10 +322,21 @@ static void HeroSave__WriteMagic(HeroText *text, const HeroItem *item) {
     }
 }
 
+static void HeroSave__WriteProgress(HeroText *text, Difficulty difficulty, const int *quests, uint64_t waypoints) {
+    HeroSave__Print(text, "difficulty=%d\nwaypoints=%llu\n", (int)difficulty, (unsigned long long)waypoints);
+    for (int i = 0; i < QUEST_COUNT; i++) {
+        if (HeroSave__IsNumber(i) && quests[i] > 0) {
+            HeroSave__Print(text, "%s=%d\n", quest_names[i].key, quests[i]);
+        } else if (quests[i] > 0) {
+            HeroSave__Print(text, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, quests[i]));
+        }
+    }
+}
+
 static void HeroSave__Write(HeroText *text, const HeroSave *hero) {
     HeroSave__Print(text, HERO_FILE_HEADER "\nname=%s\nclass=%s\nlevel=%d\nexperience=%lld\ngold=%d\n", hero->name,
                     HeroClass_GetName(hero->hero_class), hero->level, (long long)hero->experience, hero->gold);
-    HeroSave__Print(text, "skillpoints=%d\nwaypoints=%llu\n", hero->skill_points, (unsigned long long)hero->waypoints);
+    HeroSave__Print(text, "skillpoints=%d\n", hero->skill_points);
     HeroSave__Print(text, "format=%d\nsaved=%lld\n", HERO_SAVE_FORMAT, (long long)hero->modified);
     if (hero->id != 0) {
         HeroSave__Print(text, "id=%016llx %d\n", (unsigned long long)hero->id, hero->shared);
@@ -302,11 +344,13 @@ static void HeroSave__Write(HeroText *text, const HeroSave *hero) {
             HeroSave__Print(text, "stamp=%08x %u\n", (unsigned)hero->stamp.devices[i], (unsigned)hero->stamp.saves[i]);
         }
     }
-    for (int i = 0; i < QUEST_COUNT; i++) {
-        if (HeroSave__IsNumber(i) && hero->quests[i] > 0) {
-            HeroSave__Print(text, "%s=%d\n", quest_names[i].key, hero->quests[i]);
-        } else if (hero->quests[i] > 0) {
-            HeroSave__Print(text, "%s=%s\n", quest_names[i].key, HeroSave__GetStageName(i, hero->quests[i]));
+    // The current one comes last, then it is the current one again after all of them were read
+    for (int i = 1; i <= DIFFICULTY_COUNT; i++) {
+        const Difficulty difficulty = (Difficulty)((hero->difficulty + i) % DIFFICULTY_COUNT);
+        const bool       current    = difficulty == hero->difficulty;
+        if (HeroSave_IsOpen(hero, difficulty) || current) {
+            HeroSave__WriteProgress(text, difficulty, current ? hero->quests : hero->others[difficulty].quests,
+                                    current ? hero->waypoints : hero->others[difficulty].waypoints);
         }
     }
     if (hero->hireling.name != 0) {
@@ -707,6 +751,12 @@ bool HeroSave_Parse(const char *text, size_t size, HeroSave *hero) {
         } else if (strcmp(line, "attributes") == 0) {
             valid          = HeroSave__ParseAttributes(value, hero);
             has_attributes = true;
+        } else if (strcmp(line, "difficulty") == 0) {
+            const long difficulty = strtol(value, NULL, 10);
+            valid                 = difficulty >= 0 && difficulty < DIFFICULTY_COUNT;
+            if (valid) {
+                HeroSave_SetDifficulty(hero, (Difficulty)difficulty);
+            }
         } else if (strcmp(line, "waypoints") == 0) {
             hero->waypoints = strtoull(value, NULL, 10);
         } else if (strcmp(line, "format") == 0) {

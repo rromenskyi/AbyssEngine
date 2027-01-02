@@ -66,7 +66,9 @@ typedef enum ThingUse {
     THING_USE_SEAL, // Of Diablo, one of five
     THING_USE_CAGE, // With soldiers, one of three
     THING_USE_ICE,  // Around Anya
-    THING_USE_ALTAR_OF_HEAVENS
+    THING_USE_ALTAR_OF_HEAVENS,
+    THING_USE_PAD, // Leads to another one close by
+    THING_USE_LEG  // Of Wirt
 } ThingUse;
 
 ThingUse Population_GetUse(const Population *population, int index, int *number);
@@ -88,6 +90,7 @@ typedef enum PeopleGroup {
 void Population_AddPerson(Population *population, PathPoint cell, const char *token, const char *name,
                           PeopleGroup group, const char *palette_name);
 void Population_RemoveGroup(Population *population, PeopleGroup group);
+void Population_ReturnGroup(Population *population, PeopleGroup group); // Only those who were in the layout
 void Population_AddThing(Population *population, PathPoint cell, int table_id, const char *name, ThingUse use,
                          int number, const char *palette_name);
 void Population_AddCain(Population *population, PathPoint cell, const char *palette_name);

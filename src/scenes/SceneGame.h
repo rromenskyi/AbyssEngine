@@ -9,7 +9,9 @@
 DESCRIBE_SCENE_CALLBACKS(Game);
 
 // Sets the hero to play with, call this before switching to the scene
-void Game_SetHero(const HeroSave *hero);
+void       Game_SetHero(const HeroSave *hero);
+Difficulty Game_GetDifficulty(void);
+bool       Game_SetDifficulty(Difficulty difficulty); // Of the hero. Returns false if it is not open yet
 
 // Plays together with others, call this after setting the hero. The game destroys the network at its end. Without it
 // the hero is alone.

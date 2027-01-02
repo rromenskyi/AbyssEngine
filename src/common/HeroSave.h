@@ -244,6 +244,14 @@ typedef struct HeroSkill {
     int level;
 } HeroSkill;
 
+// Each one has its own quests and waypoints, and opens after Baal died in the one before
+typedef enum Difficulty { DIFFICULTY_NORMAL, DIFFICULTY_NIGHTMARE, DIFFICULTY_HELL, DIFFICULTY_COUNT } Difficulty;
+
+typedef struct HeroProgress {
+    int      quests[QUEST_COUNT]; // Stages
+    uint64_t waypoints;           // One bit for each that was found, by their numbers in the table of levels
+} HeroProgress;
+
 typedef struct HeroSave {
     char         name[HERO_NAME_MAX_LENGTH + 1];
     HeroClass    hero_class;
@@ -251,9 +259,11 @@ typedef struct HeroSave {
     int64_t      experience;
     int          gold;
     int          stash_gold;
-    int          quests[QUEST_COUNT]; // Stages
+    int          quests[QUEST_COUNT]; // Stages in the current difficulty
     HeroHireling hireling;
-    uint64_t     waypoints; // One bit for each that was found, by their numbers in the table of levels
+    uint64_t     waypoints; // Also those of the current difficulty
+    Difficulty   difficulty;
+    HeroProgress others[DIFFICULTY_COUNT];         // In the other difficulties. Use HeroSave_GetStage to read them
     int          attributes[HERO_ATTRIBUTE_COUNT]; // Points that were added to those of the class
     int          attribute_points;                 // Not spent yet
     bool         second_set;                       // The hero uses the second weapon and shield now
@@ -273,6 +283,12 @@ typedef struct HeroSave {
 } HeroSave;
 
 typedef enum HeroSaveResult { HERO_SAVE_OK, HERO_SAVE_INVALID, HERO_SAVE_EXISTS, HERO_SAVE_IO_ERROR } HeroSaveResult;
+
+const char *Difficulty_GetName(Difficulty difficulty);
+
+int  HeroSave_GetStage(const HeroSave *hero, Difficulty difficulty, QuestId quest);
+bool HeroSave_IsOpen(const HeroSave *hero, Difficulty difficulty); // Whether the hero may play there
+void HeroSave_SetDifficulty(HeroSave *hero, Difficulty difficulty);
 
 const char *HeroClass_GetName(HeroClass hero_class);
 

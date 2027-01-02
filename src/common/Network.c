@@ -49,7 +49,7 @@ static Link Network__CreateLink(Socket *socket) {
     return (Link){socket, Network__Send, Network__Receive, Network__Close};
 }
 
-Network *Network_Host(const SessionHero *hero, uint32_t seed, uint16_t port) {
+Network *Network_Host(const SessionHero *hero, uint32_t seed, int difficulty, uint16_t port) {
     Socket *listener = Socket_Listen(port);
     if (listener == NULL) {
         return NULL;
@@ -59,7 +59,7 @@ Network *Network_Host(const SessionHero *hero, uint32_t seed, uint16_t port) {
     result->listener = listener;
     result->id       = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)result ^ seed;
     result->answers  = Socket_OpenPackets(port); // Without it the address has to be typed
-    result->session  = Session_CreateHost(hero, seed);
+    result->session  = Session_CreateHost(hero, seed, difficulty);
     result->port     = Socket_GetPort(listener);
     Session_SetSalt(result->session, result->id);
     return result;

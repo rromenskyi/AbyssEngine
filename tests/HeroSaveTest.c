@@ -32,6 +32,35 @@ static void test_cube(void) {
     assert(again.items[0].place == ITEM_PLACE_CUBE && again.items[0].x == 2 && again.items[0].y == 3);
 }
 
+// Every difficulty has its own quests and waypoints, and all of them are saved
+static void test_difficulties(void) {
+    static HeroSave hero;
+    static HeroSave copy;
+    hero            = (HeroSave){.name = "Kai", .hero_class = HERO_CLASS_DRUID, .level = 30, .waypoints = 7};
+    size_t size;
+    hero.quests[QUEST_DEN] = QUEST_STAGE_REWARDED;
+    assert(HeroSave_IsOpen(&hero, DIFFICULTY_NORMAL) && !HeroSave_IsOpen(&hero, DIFFICULTY_NIGHTMARE));
+    hero.quests[QUEST_BAAL] = QUEST_STAGE_DONE;
+    assert(HeroSave_IsOpen(&hero, DIFFICULTY_NIGHTMARE) && !HeroSave_IsOpen(&hero, DIFFICULTY_HELL));
+    HeroSave_SetDifficulty(&hero, DIFFICULTY_NIGHTMARE);
+    assert(hero.quests[QUEST_DEN] == 0 && hero.waypoints == 0 && !HeroSave_IsOpen(&hero, DIFFICULTY_HELL));
+    hero.quests[QUEST_STAFF] = STAFF_QUEST_CUBE;
+    hero.waypoints           = 3;
+    char *text               = HeroSave_CreateText(&hero, &size);
+    assert(HeroSave_Parse(text, size, &copy) && copy.difficulty == DIFFICULTY_NIGHTMARE && copy.waypoints == 3);
+    assert(copy.quests[QUEST_STAFF] == STAFF_QUEST_CUBE && copy.quests[QUEST_DEN] == 0);
+    assert(HeroSave_GetStage(&copy, DIFFICULTY_NORMAL, QUEST_DEN) == QUEST_STAGE_REWARDED);
+    free(text);
+    HeroSave_SetDifficulty(&copy, DIFFICULTY_NORMAL);
+    assert(copy.waypoints == 7 && copy.quests[QUEST_BAAL] == QUEST_STAGE_DONE && copy.quests[QUEST_STAFF] == 0);
+    assert(HeroSave_GetStage(&copy, DIFFICULTY_NIGHTMARE, QUEST_STAFF) == STAFF_QUEST_CUBE);
+    // Playing below again loses nothing of what is above
+    text = HeroSave_CreateText(&copy, &size);
+    assert(HeroSave_Parse(text, size, &hero) && hero.difficulty == DIFFICULTY_NORMAL);
+    assert(HeroSave_GetStage(&hero, DIFFICULTY_NIGHTMARE, QUEST_STAFF) == STAFF_QUEST_CUBE);
+    free(text);
+}
+
 int main(void) {
     test_cube();
     assert(HeroSave_IsNameValid("Bob"));
@@ -242,5 +271,6 @@ int main(void) {
     remove(TEST_DIRECTORY "/broken.hero");
     remove(TEST_DIRECTORY "/renamed.hero");
     remove(TEST_DIRECTORY);
+    test_difficulties();
     return 0;
 }

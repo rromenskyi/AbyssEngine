@@ -97,6 +97,7 @@ struct Session {
     bool          host;
     SessionState  state;
     uint32_t      seed;
+    int           difficulty;
     int           number;
     SessionPlayer players[SESSION_MAX_PLAYERS];
     SessionPlayer self;                       // Until there is a number
@@ -717,11 +718,12 @@ static Session *Session__Create(const SessionHero *hero) {
     return result;
 }
 
-Session *Session_CreateHost(const SessionHero *hero, uint32_t seed) {
+Session *Session_CreateHost(const SessionHero *hero, uint32_t seed, int difficulty) {
     Session *result               = Session__Create(hero);
     result->host                  = true;
     result->state                 = SESSION_STATE_OPEN;
     result->seed                  = seed;
+    result->difficulty            = difficulty;
     result->number                = SESSION_HOST;
     result->players[SESSION_HOST] = result->self;
     return result;
@@ -839,6 +841,7 @@ static void Session__Welcome(const Session *session, Peer *peer) {
     Message welcome = Session__Start(MESSAGE_WELCOME);
     Message_WriteU8(&welcome, (uint32_t)peer->number);
     Message_WriteU32(&welcome, session->seed);
+    Message_WriteU8(&welcome, (uint32_t)session->difficulty);
     Message_WriteU32(&welcome, peer->ticket);
     Message_WriteU32(&welcome, peer->received);
     Session__SendGreeting(peer, &welcome);
@@ -934,12 +937,13 @@ static bool Session__HandleGreeting(Session *session, Peer *peer, MessageType ty
         peer->leaving = true;
         return !message->broken;
     }
-    const int      number   = Message_ReadU8(message);
-    const uint32_t seed     = Message_ReadU32(message);
-    const uint32_t ticket   = Message_ReadU32(message);
-    const uint32_t received = Message_ReadU32(message);
-    if (type != MESSAGE_WELCOME || number == SESSION_HOST || number >= SESSION_MAX_PLAYERS ||
-        !Message_IsComplete(message)) {
+    const int      number     = Message_ReadU8(message);
+    const uint32_t seed       = Message_ReadU32(message);
+    const int      difficulty = Message_ReadU8(message);
+    const uint32_t ticket     = Message_ReadU32(message);
+    const uint32_t received   = Message_ReadU32(message);
+    if (type != MESSAGE_WELCOME || difficulty >= DIFFICULTY_COUNT || number == SESSION_HOST ||
+        number >= SESSION_MAX_PLAYERS || !Message_IsComplete(message)) {
         return false;
     }
     if (peer->greeted) { // Back again
@@ -950,6 +954,7 @@ static bool Session__HandleGreeting(Session *session, Peer *peer, MessageType ty
         peer->away        = false;
     } else {
         session->seed            = seed;
+        session->difficulty      = difficulty;
         session->number          = number;
         session->players[number] = session->self;
         session->state           = SESSION_STATE_OPEN;
@@ -1221,6 +1226,8 @@ SessionState Session_GetState(const Session *session) { return session->state; }
 bool Session_IsHost(const Session *session) { return session->host; }
 
 uint32_t Session_GetSeed(const Session *session) { return session->seed; }
+
+int Session_GetDifficulty(const Session *session) { return session->difficulty; }
 
 int Session_GetOwnNumber(const Session *session) { return session->number; }
 

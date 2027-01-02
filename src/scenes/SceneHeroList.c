@@ -16,21 +16,24 @@
 #include <string.h>
 #include <time.h>
 
-#define LIST_X          37
-#define LIST_Y          86
-#define LIST_COLUMNS    2
-#define LIST_ROWS       4
-#define LIST_SLOTS      (LIST_COLUMNS * LIST_ROWS)
-#define SLOT_WIDTH      272
-#define SLOT_HEIGHT     93
-#define DOUBLE_CLICK_MS 500
-#define NO_HERO         (-1)
-#define TEXT_X          20 // In the slot, where the lines begin
-#define TEXT_Y          17
-#define LINE_HEIGHT     20
-#define BOX_X           21 // The letters begin a little later than their lines
-#define BOX_Y           (TEXT_Y + (2 * LINE_HEIGHT))
-#define BOX_SIZE        16
+#define LIST_X           37
+#define LIST_Y           86
+#define LIST_COLUMNS     2
+#define LIST_ROWS        4
+#define LIST_SLOTS       (LIST_COLUMNS * LIST_ROWS)
+#define SLOT_WIDTH       272
+#define SLOT_HEIGHT      93
+#define DOUBLE_CLICK_MS  500
+#define NO_HERO          (-1)
+#define TEXT_X           20 // In the slot, where the lines begin
+#define TEXT_Y           17
+#define LINE_HEIGHT      20
+#define BOX_X            21 // The letters begin a little later than their lines
+#define BOX_Y            (TEXT_Y + (2 * LINE_HEIGHT))
+#define BOX_SIZE         16
+#define DIFFICULTY_X     338 // The buttons in the popup
+#define DIFFICULTY_Y     198
+#define DIFFICULTY_PITCH 42
 
 enum ListKey { KEY_ENTER, KEY_ESCAPE, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_MAX };
 
@@ -39,7 +42,7 @@ static const SDL_Scancode key_scancodes[KEY_MAX] = {
     SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,
 };
 
-typedef enum Popup { POPUP_NONE, POPUP_DELETE, POPUP_CHOOSE } Popup;
+typedef enum Popup { POPUP_NONE, POPUP_DELETE, POPUP_CHOOSE, POPUP_DIFFICULTY } Popup;
 
 typedef struct SceneHeroList {
     Sprite   *background_sprite;
@@ -63,6 +66,8 @@ typedef struct SceneHeroList {
     Button   *popup_yes_button;
     Button   *popup_here_button;
     Button   *popup_other_button;
+    Button   *difficulty_buttons[DIFFICULTY_COUNT];
+    HeroSave  chosen; // Waits for a difficulty
     HeroSave *heroes;
     bool     *is_split; // For each of them, whether there is another copy to choose from
     int       hero_count;
@@ -123,7 +128,9 @@ static void HeroList__UpdateLabels(SceneHeroList *scene) {
         }
 
         const HeroSave *hero = &scene->heroes[index];
-        snprintf(text, sizeof(text), "Level %d %s", hero->level, HeroClass_GetName(hero->hero_class));
+        snprintf(text, sizeof(text), "Level %d %s%s%s", hero->level, HeroClass_GetName(hero->hero_class),
+                 hero->difficulty == DIFFICULTY_NORMAL ? "" : ", ",
+                 hero->difficulty == DIFFICULTY_NORMAL ? "" : Difficulty_GetName(hero->difficulty));
         Label_SetText(scene->name_labels[slot], hero->name);
         Label_SetText(scene->class_labels[slot], text);
     }
@@ -202,6 +209,12 @@ static void HeroList__DeleteSelected(SceneHeroList *scene) {
     HeroList__Reload(scene);
 }
 
+static void HeroList__Begin(const HeroSave *hero) {
+    LOG_INFO("Hero chosen: %s, %s", hero->name, Difficulty_GetName(hero->difficulty));
+    Game_SetHero(hero);
+    Scene_Set(following_scene);
+}
+
 // Begins with what is stored now, because another device may have sent a newer one
 static void HeroList__Play(SceneHeroList *scene) {
     if (scene->selected == NO_HERO) {
@@ -233,9 +246,15 @@ static void HeroList__Play(SceneHeroList *scene) {
         scene->popup = POPUP_CHOOSE;
         return;
     }
-    LOG_INFO("Hero chosen: %s", hero.name);
-    Game_SetHero(&hero);
-    Scene_Set(following_scene);
+    if (HeroSave_IsOpen(&hero, DIFFICULTY_NIGHTMARE)) {
+        scene->chosen = hero;
+        scene->popup  = POPUP_DIFFICULTY;
+        for (int i = 0; i < DIFFICULTY_COUNT; i++) {
+            Button_SetEnabled(scene->difficulty_buttons[i], HeroSave_IsOpen(&hero, (Difficulty)i));
+        }
+        return;
+    }
+    HeroList__Begin(&hero);
 }
 
 static void HeroList__ToggleShare(SceneHeroList *scene, int index) {
@@ -287,6 +306,11 @@ void *HeroList_Create(void) {
     result->popup_yes_button   = Button_Create(BUTTON_STYLE_SMALL, "YES", 422, 308);
     result->popup_here_button  = Button_Create(BUTTON_STYLE_SMALL, "THIS", 282, 308);
     result->popup_other_button = Button_Create(BUTTON_STYLE_SMALL, "OTHER", 422, 308);
+    for (int i = 0; i < DIFFICULTY_COUNT; i++) {
+        static const char *const names[DIFFICULTY_COUNT] = {"NORMAL", "NIGHTMARE", "HELL"};
+        result->difficulty_buttons[i] =
+            Button_Create(BUTTON_STYLE_MEDIUM, names[i], DIFFICULTY_X, DIFFICULTY_Y + (i * DIFFICULTY_PITCH));
+    }
 
     HeroList__Reload(result);
     return result;
@@ -325,6 +349,11 @@ void HeroList_Render(void *scene_ref) {
 
     if (scene->popup != POPUP_NONE) {
         Sprite_DrawMulti(scene->popup_sprite, 0, 270, 175, 2, 1);
+        for (int i = 0; scene->popup == POPUP_DIFFICULTY && i < DIFFICULTY_COUNT; i++) {
+            Button_Draw(scene->difficulty_buttons[i]);
+        }
+    }
+    if (scene->popup == POPUP_DELETE || scene->popup == POPUP_CHOOSE) {
         for (int i = 0; i < 3; i++) {
             Label_Draw(scene->popup_labels[i], 402, 205 + (i * 20) + (i == 2 ? 10 : 0));
         }
@@ -357,6 +386,17 @@ static int HeroList__FindBox(const SceneHeroList *scene, int x, int y) {
 static void HeroList__UpdatePopup(SceneHeroList *scene, bool escape) {
     bool confirmed = false;
     bool cancelled = escape;
+    if (scene->popup == POPUP_DIFFICULTY) {
+        for (int i = 0; i < DIFFICULTY_COUNT; i++) {
+            if (Button_Update(scene->difficulty_buttons[i]) && HeroSave_IsOpen(&scene->chosen, (Difficulty)i)) {
+                HeroSave_SetDifficulty(&scene->chosen, (Difficulty)i);
+                HeroList__Begin(&scene->chosen);
+                return;
+            }
+        }
+        scene->popup = escape ? POPUP_NONE : POPUP_DIFFICULTY;
+        return;
+    }
     if (scene->popup == POPUP_DELETE) {
         confirmed  = Button_Update(scene->popup_yes_button);
         cancelled |= Button_Update(scene->popup_no_button);
@@ -481,6 +521,9 @@ void HeroList_Free(void **scene_ref) {
     Button_Destroy(&scene->popup_yes_button);
     Button_Destroy(&scene->popup_here_button);
     Button_Destroy(&scene->popup_other_button);
+    for (int i = 0; i < DIFFICULTY_COUNT; i++) {
+        Button_Destroy(&scene->difficulty_buttons[i]);
+    }
     Label_Destroy(&scene->heading_label);
     Label_Destroy(&scene->position_label);
     Label_Destroy(&scene->status_label);

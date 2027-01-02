@@ -140,6 +140,10 @@
 #define NEST_SIGHT      16   // Crows hatch when an enemy is that close
 #define NEST_PAUSE      4000 // Milliseconds
 #define NEST_BROOD      6    // How many crows come out of a nest in all
+#define MACHINE_SIGHT   34   // Subtiles
+#define MACHINE_NEAR    5    // Closer than that it cannot hit anybody
+#define MACHINE_MISSILE 27   // The spikes of the catapults in the table
+#define MACHINE_DAMAGE  18   // The least, it may be twice as much
 #define NEST_GUARDS     3    // At most, around it from the beginning
 #define CALL_LIMIT      60   // In all
 
@@ -171,9 +175,10 @@ typedef struct MonsterKind {
     bool          unique;
     bool          undead;
     bool          demon;
-    bool          raven; // Walks around while she shoots, and calls the dead
-    bool          nest;  // Of crows, it stays where it is and lets them hatch
-    int           fire;  // Number of her other missile
+    bool          raven;   // Walks around while she shoots, and calls the dead
+    bool          nest;    // Of crows, it stays where it is and lets them hatch
+    bool          machine; // Throws things from where it stands
+    int           fire;    // Number of her other missile
     int           min_fire;
     int           max_fire;
     int           missile; // Number of what it shoots, or zero
@@ -256,6 +261,7 @@ typedef struct Monster {
 } Monster;
 
 struct Monsters {
+    Difficulty      difficulty;
     const LevelMap *map;
     MonsterKind     kinds[MAX_KINDS];
     int             kind_count;
@@ -387,7 +393,24 @@ static void Monsters__LoadShot(MonsterKind *kind, const DataTable *table, int ro
     }
 }
 
-static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int row, const char *palette_name) {
+// The same column for another difficulty has the letter behind its name
+static const char *Monsters__GetString(const DataTable *table, int row, const char *column, Difficulty difficulty) {
+    static const char *const suffixes[DIFFICULTY_COUNT] = {"", "(N)", "(H)"};
+    char                     name[32];
+    snprintf(name, sizeof(name), "%s%s", column, suffixes[difficulty]);
+    const char *result = DataTable_GetString(table, row, name);
+    return *result == '\0' ? DataTable_GetString(table, row, column) : result;
+}
+
+static int Monsters__GetInt(const DataTable *table, int row, const char *column, Difficulty difficulty) {
+    return (int)strtol(Monsters__GetString(table, row, column, difficulty), NULL, 10);
+}
+
+// What they shoot is the same in all difficulties, only the monsters get stronger. Our own numbers
+static const int shot_factors[DIFFICULTY_COUNT] = {1, 3, 7};
+
+static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int row, const char *palette_name,
+                               Difficulty difficulty) {
     const char *token = DataTable_GetString(table, row, "Code");
     HeroLook    looks[MAX_VARIANTS];
     for (uint32_t i = 0; i < MAX_VARIANTS; i++) {
@@ -416,19 +439,20 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
         snprintf(kind->name, sizeof(kind->name), "%s", name);
     }
     kind->id = row;
-    snprintf(kind->treasure, sizeof(kind->treasure), "%s", DataTable_GetString(table, row, "TreasureClass1"));
+    snprintf(kind->treasure, sizeof(kind->treasure), "%s",
+             Monsters__GetString(table, row, "TreasureClass1", difficulty));
     // The chance to hit in the table is what the attack rating of the hero is called
-    kind->fighter    = (Fighter){.level         = SDL_max(DataTable_GetInt(table, row, "Level"), 1),
-                                 .attack_rating = DataTable_GetInt(table, row, "A1ToHit"),
-                                 .defense       = DataTable_GetInt(table, row, "AC"),
-                                 .min_damage    = DataTable_GetInt(table, row, "A1MinD"),
-                                 .max_damage    = DataTable_GetInt(table, row, "A1MaxD"),
+    kind->fighter    = (Fighter){.level         = SDL_max(Monsters__GetInt(table, row, "Level", difficulty), 1),
+                                 .attack_rating = Monsters__GetInt(table, row, "A1ToHit", difficulty),
+                                 .defense       = Monsters__GetInt(table, row, "AC", difficulty),
+                                 .min_damage    = Monsters__GetInt(table, row, "A1MinD", difficulty),
+                                 .max_damage    = Monsters__GetInt(table, row, "A1MaxD", difficulty),
                                  .min_chance    = BLOW_CHANCE};
-    kind->min_life   = SDL_max(DataTable_GetInt(table, row, "MinHP"), 1);
-    kind->max_life   = SDL_max(DataTable_GetInt(table, row, "MaxHP"), kind->min_life);
+    kind->min_life   = SDL_max(Monsters__GetInt(table, row, "MinHP", difficulty), 1);
+    kind->max_life   = SDL_max(Monsters__GetInt(table, row, "MaxHP", difficulty), kind->min_life);
     kind->min_group  = SDL_clamp(DataTable_GetInt(table, row, "MinGrp"), 1, MAX_GROUP_SIZE);
     kind->max_group  = SDL_clamp(DataTable_GetInt(table, row, "MaxGrp"), kind->min_group, MAX_GROUP_SIZE);
-    kind->experience = DataTable_GetInt(table, row, "Exp");
+    kind->experience = Monsters__GetInt(table, row, "Exp", difficulty);
     kind->reach      = ATTACK_DISTANCE + SDL_max(DataTable_GetInt(table, row, "MeleeRng") - 1, 0);
     kind->walk_speed = SDL_max(DataTable_GetInt(table, row, "Velocity"), 1);
     kind->run_speed  = SDL_max(DataTable_GetInt(table, row, "Run"), 1);
@@ -441,10 +465,12 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
     kind->undead = DataTable_GetInt(table, row, "eLUndead") != 0 || DataTable_GetInt(table, row, "eHUndead") != 0;
     kind->light  = DataTable_GetInt(table, row, "Light");
     for (int i = 0; i < ELEMENT_COUNT; i++) {
-        kind->resistances[i] = DataTable_GetInt(table, row, resistance_columns[i]);
+        kind->resistances[i] = Monsters__GetInt(table, row, resistance_columns[i], difficulty);
     }
     Monsters__LoadShot(kind, table, row);
-    const bool raven = strcmp(DataTable_GetString(table, row, "Class"), RAVEN_CLASS) == 0;
+    kind->min_shot   *= shot_factors[difficulty];
+    kind->max_shot   *= shot_factors[difficulty];
+    const bool raven  = strcmp(DataTable_GetString(table, row, "Class"), RAVEN_CLASS) == 0;
     Monsters__LoadNoises(kind, raven ? RAVEN_VOICE : DataTable_GetString(table, row, "Type"));
     return true;
 }
@@ -471,7 +497,8 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
         LOG_WARN("Unknown monster %d", id);
         return;
     }
-    monsters->kind_count += Monsters__ReadKind(&monsters->kinds[monsters->kind_count], table, row, palette_name);
+    monsters->kind_count +=
+        Monsters__ReadKind(&monsters->kinds[monsters->kind_count], table, row, palette_name, monsters->difficulty);
 }
 
 // The table of levels knows the crows only. Their nests are in the same order as they are.
@@ -485,7 +512,7 @@ static void Monsters__LoadNest(Monsters *monsters, const DataTable *table, const
         const int    row  = nests + monsters->kinds[i].id - crows;
         MonsterKind *nest = &monsters->kinds[monsters->kind_count];
         if (strcmp(DataTable_GetString(table, row, "Type"), NEST_TYPE) == 0 &&
-            Monsters__ReadKind(nest, table, row, palette_name)) {
+            Monsters__ReadKind(nest, table, row, palette_name, monsters->difficulty)) {
             nest->nest            = true;
             monsters->called_kind = i;
             monsters->kind_count++;
@@ -535,7 +562,7 @@ static void Monsters__AddGroup(Monsters *monsters, const MonsterKind *leader, co
 // Larger levels have more monsters
 static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
     const PathGrid grid      = LevelMap_GetCollision(monsters->map);
-    bool          *reachable = PathFinder_FindReachable(&grid, start);
+    bool          *reachable = LevelMap_FindReachable(monsters->map, start);
     int64_t        open      = 0;
     FAIL_IF_NULL(reachable);
     for (int i = 0; i < grid.width * grid.height; i++) {
@@ -575,11 +602,13 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
     free(reachable);
 }
 
-Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed) {
+Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, const char *palette_name, uint32_t seed,
+                          Difficulty difficulty) {
     Monsters *result = calloc(1, sizeof(Monsters));
     FAIL_IF_NULL(result);
     result->map          = map;
     result->palette_name = palette_name;
+    result->difficulty   = difficulty;
     result->random       = seed;
     result->called_kind  = NOBODY;
     result->strange_row  = NOBODY;
@@ -652,7 +681,7 @@ int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, co
     if (source == NULL && row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS) {
         DataTable   *all  = Monsters__LoadTable(TABLE_MONSTERS);
         MonsterKind *kind = &monsters->kinds[monsters->kind_count];
-        if (Monsters__ReadKind(kind, all, id, monsters->palette_name)) {
+        if (Monsters__ReadKind(kind, all, id, monsters->palette_name, monsters->difficulty)) {
             monsters->kind_count++;
             source = kind;
         }
@@ -676,7 +705,8 @@ int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, co
     MonsterKind *leader  = Monsters__CopyKind(monsters, source);
     DataTable   *table   = Monsters__LoadTable(TABLE_MONSTERS);
     snprintf(leader->name, sizeof(leader->name), "%s", GameText_Get(name, name));
-    snprintf(leader->treasure, sizeof(leader->treasure), "%s", DataTable_GetString(table, id, "TreasureClass3"));
+    snprintf(leader->treasure, sizeof(leader->treasure), "%s",
+             Monsters__GetString(table, id, "TreasureClass3", monsters->difficulty));
     DataTable_Destroy(&table);
     leader->unique              = true;
     leader->min_life            = source->max_life * UNIQUE_LIFE;
@@ -687,7 +717,7 @@ int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, co
     leader->fighter.max_damage *= UNIQUE_DAMAGE;
 
     const PathGrid grid      = LevelMap_GetCollision(monsters->map);
-    bool          *reachable = PathFinder_FindReachable(&grid, start);
+    bool          *reachable = LevelMap_FindReachable(monsters->map, start);
     FAIL_IF_NULL(reachable);
     PathPoint place    = start;
     double    distance = 0;
@@ -741,7 +771,7 @@ int Monsters_AddBoss(Monsters *monsters, const char *name, PathPoint home) {
     MonsterKind   *kind   = &monsters->kinds[monsters->kind_count];
     const bool     loaded = row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS &&
                         monsters->count < (size_t)MAX_MONSTERS &&
-                        Monsters__ReadKind(kind, table, row, monsters->palette_name);
+                        Monsters__ReadKind(kind, table, row, monsters->palette_name, monsters->difficulty);
     DataTable_Destroy(&table);
     if (!loaded) {
         LOG_ERROR("'%s' cannot be created", name);
@@ -770,6 +800,31 @@ int Monsters_AddBoss(Monsters *monsters, const char *name, PathPoint home) {
     }
     Monsters__Add(monsters, kind, place);
     return (int)monsters->count - 1;
+}
+
+void Monsters_AddMachine(Monsters *monsters, const char *name, PathPoint cell) {
+    DataTable   *table = Monsters__LoadTable(TABLE_MONSTERS);
+    const int    row   = DataTable_FindRowByText(table, "Class", name);
+    MonsterKind *kind  = NULL;
+    for (int i = 0; i < monsters->kind_count; i++) {
+        kind = monsters->kinds[i].machine && monsters->kinds[i].id == row ? &monsters->kinds[i] : kind;
+    }
+    if (kind == NULL && row != DATA_TABLE_NOT_FOUND && monsters->kind_count < MAX_KINDS) {
+        MonsterKind *next = &monsters->kinds[monsters->kind_count];
+        if (Monsters__ReadKind(next, table, row, monsters->palette_name, monsters->difficulty)) {
+            next->machine     = true;
+            next->missile     = MACHINE_MISSILE;
+            next->min_shot    = MACHINE_DAMAGE * shot_factors[monsters->difficulty];
+            next->max_shot    = next->min_shot * 2;
+            next->shot_rating = SHOT_RATING + (next->fighter.level * SHOT_ACCURACY);
+            monsters->kind_count++;
+            kind = next;
+        }
+    }
+    DataTable_Destroy(&table);
+    if (kind != NULL && monsters->count < (size_t)MAX_MONSTERS) {
+        Monsters__Add(monsters, kind, cell);
+    }
 }
 
 int Monsters_CountAlive(const Monsters *monsters) {
@@ -1219,6 +1274,22 @@ static void Monsters__TendNest(Monsters *monsters, Monster *nest, bool has_targe
     Character_Play(nest->character, CHARACTER_MODE_SPAWN);
 }
 
+static void Monsters__TendMachine(Monsters *monsters, Monster *machine, bool has_target, double x, double y) {
+    const PathGrid cover    = LevelMap_GetCover(monsters->map);
+    const double   distance = Monsters__GetDistance(machine, x, y);
+    machine->state          = MONSTER_STATE_IDLE; // Whatever it is told
+    if (!has_target || machine->attack_time > 0 || distance > MACHINE_SIGHT || distance < MACHINE_NEAR ||
+        !Walker_IsWayFree(&machine->walker, &cover, (PathPoint){(int)floor(x), (int)floor(y)})) {
+        return;
+    }
+    Monsters__SetState(machine, MONSTER_STATE_ATTACK);
+    machine->casting = true;
+    machine->calling = false;
+    machine->raising = NOBODY;
+    Character_Play(machine->character, CHARACTER_MODE_ATTACK);
+    Monsters__MakeNoise(monsters, machine, NOISE_ATTACK);
+}
+
 static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathGrid *grid, uint64_t delta,
                                const Fighter *hero, double hero_x, double hero_y) {
     const uint32_t step    = (uint32_t)delta;
@@ -1330,6 +1401,10 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
     default:
         if (monster->kind->nest) {
             Monsters__TendNest(monsters, monster, hero != NULL, distance);
+            break;
+        }
+        if (monster->kind->machine) {
+            Monsters__TendMachine(monsters, monster, hero != NULL, hero_x, hero_y);
             break;
         }
         if (monster->state == MONSTER_STATE_FLEE && monster->flee_time == 0) {
@@ -1444,7 +1519,7 @@ void Monsters_ImproveAlly(Monsters *monsters, const Summon *summon) {
             Character_Destroy(&ally->character);
             ally->character = character;
         }
-        if (Monsters__ReadKind(ally->own_kind, table, ally->own_kind->id, monsters->palette_name)) {
+        if (Monsters__ReadKind(ally->own_kind, table, ally->own_kind->id, monsters->palette_name, DIFFICULTY_NORMAL)) {
             Monsters__Strengthen(ally->own_kind, summon);
             const double part = ally->life / ally->max_life;
             ally->max_life    = ally->own_kind->max_life;
@@ -1568,7 +1643,8 @@ static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Sum
     if (row != DATA_TABLE_NOT_FOUND && summon->dressed) {
         Monsters__Dress(monsters, result, table, row, &summon->look);
     }
-    if (row == DATA_TABLE_NOT_FOUND || !Monsters__ReadKind(result, table, row, monsters->palette_name)) {
+    if (row == DATA_TABLE_NOT_FOUND ||
+        !Monsters__ReadKind(result, table, row, monsters->palette_name, DIFFICULTY_NORMAL)) {
         LOG_ERROR("Monster '%s' cannot be called", summon->monster == NULL ? "?" : summon->monster);
         free(result);
         result = NULL;
@@ -2100,7 +2176,7 @@ static MonsterKind *Monsters__CreateGuestKind(const Monsters *monsters, const Al
         Monsters__Dress(monsters, result, table, record->row, &record->look);
     }
     if (record->row >= DataTable_GetRowCount(table) ||
-        !Monsters__ReadKind(result, table, record->row, monsters->palette_name)) {
+        !Monsters__ReadKind(result, table, record->row, monsters->palette_name, DIFFICULTY_NORMAL)) {
         for (int i = 0; i < MAX_VARIANTS; i++) {
             Character_Destroy(&result->images[i]);
         }
@@ -2552,10 +2628,10 @@ static void Monsters__TakeBlow(Monsters *monsters, Monster *monster, const Monst
     const uint32_t part = monster->kind->unique ? 2 : 1;
     monster->chill_time = SDL_max(monster->chill_time, blow->chill / part);
     monster->stun_time  = SDL_max(monster->stun_time, blow->stun / part);
-    if (blow->push > 0 && !monster->kind->unique && !monster->kind->nest) {
+    if (blow->push > 0 && !monster->kind->unique && !monster->kind->nest && !monster->kind->machine) {
         Monsters__Push(monsters, monster, blow->push, blow->x, blow->y);
     }
-    if (monster->kind->nest) {
+    if (monster->kind->nest || monster->kind->machine) {
         return; // It does not even move
     }
     // The dead know no fear, and the great ones are too proud

@@ -61,7 +61,7 @@ typedef enum SessionState {
 
 typedef struct Session Session;
 
-Session *Session_CreateHost(const SessionHero *hero, uint32_t seed);
+Session *Session_CreateHost(const SessionHero *hero, uint32_t seed, int difficulty);
 Session *Session_CreateClient(const SessionHero *hero, const Link *link);
 void     Session_AddLink(Session *session, const Link *link); // Somebody has connected to the host
 void     Session_Destroy(Session **session);                  // Also closes all links
@@ -74,7 +74,8 @@ void Session_Update(Session *session, uint64_t delta);
 
 SessionState         Session_GetState(const Session *session);
 bool                 Session_IsHost(const Session *session);
-uint32_t             Session_GetSeed(const Session *session); // Of the world, the same for everybody
+uint32_t             Session_GetSeed(const Session *session);       // Of the world, the same for everybody
+int                  Session_GetDifficulty(const Session *session); // The same for everybody, see Difficulty
 int                  Session_GetOwnNumber(const Session *session);
 const SessionPlayer *Session_GetPlayer(const Session *session, int number); // Others and oneself
 int                  Session_CountPlayers(const Session *session);

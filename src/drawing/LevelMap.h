@@ -33,6 +33,7 @@ enum LevelId {
     LEVEL_ID_MAUSOLEUM   = 19,
     LEVEL_ID_COURTYARD   = 27, // Of the Monastery
     LEVEL_ID_TRISTRAM    = 38,
+    LEVEL_ID_COWS        = 39,
     LEVEL_ID_ACT_2_TOWN  = 40,
     LEVEL_ID_ROCKY_WASTE = 41, // The levels of the desert follow
     LEVEL_ID_CANYON      = 46,
@@ -105,10 +106,14 @@ SDL_Rect  LevelMap_GetWarpBounds(const LevelMap *map, int warp); // Where it can
 int       LevelMap_FindWarp(const LevelMap *map, int level_id);  // The one to a level, or NO_WARP
 int       LevelMap_GetWarpWay(const LevelMap *map, int warp);    // Its number in the table of levels
 int       LevelMap_FindWarpOfWay(const LevelMap *map, int way);  // Returns NO_WARP if there is none
-bool      LevelMap_IsTown(const LevelMap *map, int level_id);    // Nobody fights there
-bool      LevelMap_IsTownAt(const LevelMap *map, double x, double y);
-bool      LevelMap_IsCave(const LevelMap *map);
-bool      LevelMap_IsCrypt(const LevelMap *map); // These are caves as well
+// Like PathFinder_FindReachable, but also with teleporters. Returns NULL if out of memory. Free the result with free().
+bool *LevelMap_FindReachable(const LevelMap *map, PathPoint start);
+bool  LevelMap_FindPad(const LevelMap *map, PathPoint from, PathPoint *to); // Where the teleporter at a place leads
+
+bool LevelMap_IsTown(const LevelMap *map, int level_id); // Nobody fights there
+bool LevelMap_IsTownAt(const LevelMap *map, double x, double y);
+bool LevelMap_IsCave(const LevelMap *map);
+bool LevelMap_IsCrypt(const LevelMap *map); // These are caves as well
 
 // The levels of the wilderness are connected by passes at the edges of both maps
 #define NO_PASS (-1)
