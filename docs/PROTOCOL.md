@@ -1,4 +1,4 @@
-# Network protocol, version 9
+# Network protocol, version 10
 
 How several copies of Abyss Engine play together in a local network. The protocol is our own and has nothing in common
 with that of the original game. The code is in `src/common/Message.c` (numbers and texts), `Session.c` (messages and
@@ -25,6 +25,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 7       | Areas have the ids of their levels in the table of the game |
 | 8       | The Stony Field, the Black Marsh and the Tamoe Highland lead to more levels, so their maps are others. PROGRESS tells about all quests (4) |
 | 9       | The levels and quests of the second act, the parts of the Horadric Staff in PROGRESS (5), and its portals (6). Areas up to 159 |
+| 10      | Nests of crows among the monsters. The messages are the same |
 
 ## Roles
 

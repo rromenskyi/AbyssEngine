@@ -47,7 +47,9 @@
 #define TRAITOR_SIGHT   14 // How far those who attack other monsters look for them
 #define ACTIVE_DISTANCE 60 // Those further away from the hero do nothing
 #define SIGHT_DISTANCE  18
-#define LOSE_DISTANCE   35
+#define LOSE_DISTANCE   42
+#define VIEW_WIDTH      530 // Pixels from the hero to the edge of a wide window. Whoever can be seen sees the hero, too
+#define VIEW_HEIGHT     310
 #define RUN_FACTOR      2 // Our own choice
 #define ATTACK_DISTANCE 2.2
 #define CROWD_DISTANCE  1.0
@@ -121,8 +123,15 @@
 #define RAVEN_PAUSE     900
 #define CALL_PAUSE      3500
 #define CALL_DISTANCE   5
-#define MAX_CALLED      7  // At the same time
-#define CALL_LIMIT      60 // In all
+#define MAX_CALLED      7 // At the same time
+#define CROW_TYPE       "BloodHawk"
+#define NEST_TYPE       "FoulCrowNest"
+#define NEST_SOUND      "ESOUND_HAWKNEST_SPAWN_1"
+#define NEST_SIGHT      16   // Crows hatch when an enemy is that close
+#define NEST_PAUSE      4000 // Milliseconds
+#define NEST_BROOD      6    // How many crows come out of a nest in all
+#define NEST_GUARDS     3    // At most, around it from the beginning
+#define CALL_LIMIT      60   // In all
 
 // How much stronger unique monsters and their companions are, our own approximation
 #define UNIQUE_LEVELS     3
@@ -153,6 +162,7 @@ typedef struct MonsterKind {
     bool          undead;
     bool          demon;
     bool          raven; // Walks around while she shoots, and calls the dead
+    bool          nest;  // Of crows, it stays where it is and lets them hatch
     int           fire;  // Number of her other missile
     int           min_fire;
     int           max_fire;
@@ -208,13 +218,14 @@ typedef struct Monster {
     int                raising;      // The dead monster a shaman is raising, or NOBODY
     bool               casting;      // The attack is a spell
     bool               calling;      // The spell calls the dead
-    bool               called;       // Out of its grave
+    bool               called;       // Out of its grave, or its nest
     uint32_t           call_time;    // Until the next spell of that kind
     int                side;         // Of the target, where it attacks, or NOBODY
     bool               circling;     // On the way to that side
     bool               warned;       // Has told the friends about the enemy
     bool               gave_up;      // Once, because of its wounds
     uint32_t           retreat_time; // Until it may step back again
+    int                hatched;      // Crows out of this nest
     MonsterKind       *own_kind;     // Of an ally, NULL for others
     int                skill;        // That called the ally
     int                blows;        // An ally still has, or zero if there is no limit
@@ -256,7 +267,7 @@ struct Monsters {
     GameSound       raise_sound;
     GameSound       call_sound;
     GameSound       taunt_sound; // Played once, when Blood Raven sees the hero
-    int             called_kind; // Who comes out of the graves, by index
+    int             called_kind; // Who comes out of the graves or the nests, by index
     int             called_count;
     AllyShot        ally_shots[MAX_SHOTS];
     int             ally_shot_count;
@@ -305,6 +316,7 @@ static const struct {
     const char *type;
     const char *voice;
 } voices[] = {
+    {"FoulCrowNest",      "HawkNest"  },
     {"Wendigo",           "YETI"      },
     {"CorruptRogue",      "CORRUPT"   },
     {"QuillRat",          "SPIKEFIEND"},
@@ -434,6 +446,27 @@ static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int i
     monsters->kind_count += Monsters__ReadKind(&monsters->kinds[monsters->kind_count], table, row, palette_name);
 }
 
+// The table of levels knows the crows only. Their nests are in the same order as they are.
+static void Monsters__LoadNest(Monsters *monsters, const DataTable *table, const char *palette_name) {
+    const int crows = DataTable_FindRowByText(table, "Type", CROW_TYPE);
+    const int nests = DataTable_FindRowByText(table, "Type", NEST_TYPE);
+    for (int i = 0; i < monsters->kind_count && monsters->kind_count < MAX_KINDS; i++) {
+        if (strcmp(DataTable_GetString(table, monsters->kinds[i].id, "Type"), CROW_TYPE) != 0 || nests < 0) {
+            continue;
+        }
+        const int    row  = nests + monsters->kinds[i].id - crows;
+        MonsterKind *nest = &monsters->kinds[monsters->kind_count];
+        if (strcmp(DataTable_GetString(table, row, "Type"), NEST_TYPE) == 0 &&
+            Monsters__ReadKind(nest, table, row, palette_name)) {
+            nest->nest            = true;
+            monsters->called_kind = i;
+            monsters->kind_count++;
+            monsters->follower_kinds++;
+        }
+        return;
+    }
+}
+
 static bool Monsters__IsFarFromTown(const LevelMap *map, int x, int y) {
     for (int i = 0; i < 9; i++) {
         const int offset_x = ((i % 3) - 1) * TOWN_DISTANCE;
@@ -480,8 +513,9 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
     for (int i = 0; i < grid.width * grid.height; i++) {
         open += reachable[i] && !LevelMap_IsTownAt(monsters->map, i % grid.width, i / grid.width);
     }
-    const int group_count = (int)SDL_clamp(open * density / DENSITY_UNIT, 1, MAX_GROUPS);
-    int       groups      = 0;
+    const MonsterKind *crow        = monsters->called_kind == NOBODY ? NULL : &monsters->kinds[monsters->called_kind];
+    const int          group_count = (int)SDL_clamp(open * density / DENSITY_UNIT, 1, MAX_GROUPS);
+    int                groups      = 0;
     for (int i = 0; i < SPAWN_ATTEMPTS && groups < group_count; i++) {
         const PathPoint center = {Monsters__Random(monsters, 0, grid.width - 1),
                                   Monsters__Random(monsters, 0, grid.height - 1)};
@@ -499,6 +533,12 @@ static void Monsters__Spawn(Monsters *monsters, PathPoint start, int density) {
                 others = &monsters->kinds[k];
                 size   = 1 + Monsters__Random(monsters, MIN_FOLLOWERS, MAX_FOLLOWERS);
                 break;
+            }
+        }
+        for (int k = 0; kind == crow && k < monsters->kind_count; k++) {
+            if (monsters->kinds[k].nest) {
+                kind = &monsters->kinds[k];
+                size = 1 + Monsters__Random(monsters, 1, NEST_GUARDS);
             }
         }
         Monsters__AddGroup(monsters, kind, others, size, center, &grid, reachable);
@@ -539,7 +579,9 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
         Monsters__LoadKind(result, table, DataTable_GetInt(table, row, "PopulateId"), palette_name);
         result->follower_kinds = 1;
     }
+    Monsters__LoadNest(result, table, palette_name);
     DataTable *sounds   = GameSound_LoadTable();
+    result->call_sound  = GameSound_Find(sounds, NEST_SOUND);
     result->raise_sound = GameSound_Find(sounds, "ESOUND_FALLENSHAMAN_RESURRECT");
     DataTable_Destroy(&sounds);
     DataTable_Destroy(&table);
@@ -745,6 +787,18 @@ static double Monsters__GetDistance(const Monster *monster, double x, double y) 
     return hypot(x - monster->walker.x, y - monster->walker.y);
 }
 
+// In caves it is too dark to see everything in the window
+static bool Monsters__CanSee(const Monsters *monsters, const Monster *monster, double x, double y) {
+    double from_x;
+    double from_y;
+    double to_x;
+    double to_y;
+    LevelMap_SubtileToWorld(monster->walker.x, monster->walker.y, &from_x, &from_y);
+    LevelMap_SubtileToWorld(x, y, &to_x, &to_y);
+    return Monsters__GetDistance(monster, x, y) < SIGHT_DISTANCE ||
+           (!LevelMap_IsCave(monsters->map) && fabs(to_x - from_x) < VIEW_WIDTH && fabs(to_y - from_y) < VIEW_HEIGHT);
+}
+
 // Walks to a free cell around a point, or to the point itself if there is an obstacle
 static void Monsters__GoNear(Monsters *monsters, Monster *monster, const PathGrid *grid, double x, double y,
                              int radius) {
@@ -826,9 +880,13 @@ static void Monsters__CallDead(Monsters *monsters, const Monster *caller) {
         Monsters__Add(monsters, &monsters->kinds[monsters->called_kind], cell);
         Monster *monster = &monsters->monsters[monsters->count - 1];
         monster->called  = true;
-        monster->raised  = true;
-        monster->state   = MONSTER_STATE_APPEARING;
-        Character_Play(monster->character, CHARACTER_MODE_SPAWN);
+        if (caller->kind->nest) {
+            monster->state = MONSTER_STATE_CHASE;
+        } else {
+            monster->raised = true;
+            monster->state  = MONSTER_STATE_APPEARING;
+            Character_Play(monster->character, CHARACTER_MODE_SPAWN);
+        }
         monsters->called_count++;
         GameSound_Play(&monsters->call_sound);
         return;
@@ -902,7 +960,7 @@ static bool Monsters__StartShot(Monsters *monsters, Monster *monster, double tar
 static bool Monsters__IsAttacker(const Monster *monster) {
     return (monster->state == MONSTER_STATE_CHASE || monster->state == MONSTER_STATE_ATTACK ||
             monster->state == MONSTER_STATE_HIT) &&
-           !monster->kind->raven && !monster->kind->shaman && monster->kind->missile == 0;
+           !monster->kind->raven && !monster->kind->nest && !monster->kind->shaman && monster->kind->missile == 0;
 }
 
 // Attacks from a side where there is still room. Returns false if the way around is blocked.
@@ -986,7 +1044,8 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
         monster->think_time = THINK_TIME;
         return;
     }
-    if (has_hero && distance < (monster->state == MONSTER_STATE_CHASE ? LOSE_DISTANCE : SIGHT_DISTANCE)) {
+    if (has_hero && (monster->state == MONSTER_STATE_CHASE ? distance < LOSE_DISTANCE
+                                                           : Monsters__CanSee(monsters, monster, hero_x, hero_y))) {
         monster->state       = MONSTER_STATE_CHASE;
         const PathGrid cover = LevelMap_GetCover(monsters->map);
         Monsters__Alarm(monsters, monster);
@@ -1099,6 +1158,20 @@ static void Monsters__KillLater(Monsters *monsters, Monster *monster) {
     }
 }
 
+static void Monsters__TendNest(Monsters *monsters, Monster *nest, bool has_target, double distance) {
+    nest->state = MONSTER_STATE_IDLE; // Whatever it is told
+    if (!has_target || distance > NEST_SIGHT || nest->call_time > 0 || nest->hatched >= NEST_BROOD ||
+        monsters->called_kind == NOBODY) {
+        return;
+    }
+    nest->hatched++;
+    Monsters__SetState(nest, MONSTER_STATE_ATTACK);
+    nest->casting = true;
+    nest->calling = true;
+    nest->raising = NOBODY;
+    Character_Play(nest->character, CHARACTER_MODE_SPAWN);
+}
+
 static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathGrid *grid, uint64_t delta,
                                const Fighter *hero, double hero_x, double hero_y) {
     const uint32_t step    = (uint32_t)delta;
@@ -1176,7 +1249,7 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
                 if (monster->calling) {
                     Monsters__CallDead(monsters, monster);
                     monster->calling   = false;
-                    monster->call_time = CALL_PAUSE;
+                    monster->call_time = monster->kind->nest ? NEST_PAUSE : CALL_PAUSE;
                 }
                 monster->casting     = false;
                 const int pause      = monster->kind->shaman ? SPELL_PAUSE : SHOT_PAUSE;
@@ -1208,6 +1281,10 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         }
         break;
     default:
+        if (monster->kind->nest) {
+            Monsters__TendNest(monsters, monster, hero != NULL, distance);
+            break;
+        }
         if (monster->state == MONSTER_STATE_FLEE && monster->flee_time == 0) {
             Monsters__SetState(monster, MONSTER_STATE_IDLE);
         }
@@ -2402,8 +2479,11 @@ static void Monsters__TakeBlow(Monsters *monsters, Monster *monster, const Monst
     const uint32_t part = monster->kind->unique ? 2 : 1;
     monster->chill_time = SDL_max(monster->chill_time, blow->chill / part);
     monster->stun_time  = SDL_max(monster->stun_time, blow->stun / part);
-    if (blow->push > 0 && !monster->kind->unique) {
+    if (blow->push > 0 && !monster->kind->unique && !monster->kind->nest) {
         Monsters__Push(monsters, monster, blow->push, blow->x, blow->y);
+    }
+    if (monster->kind->nest) {
+        return; // It does not even move
     }
     // The dead know no fear, and the great ones are too proud
     const bool gives_up = !monster->gave_up && monster->life < monster->max_life * HURT_PART &&
