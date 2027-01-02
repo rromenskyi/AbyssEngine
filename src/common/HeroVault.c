@@ -303,14 +303,25 @@ static bool HeroVault__GotFurther(const HeroSave *hero, const HeroSave *other) {
     if (hero->experience != other->experience) {
         return hero->experience > other->experience;
     }
-    return hero->modified > other->modified;
+    if (hero->modified != other->modified) {
+        return hero->modified > other->modified;
+    }
+    char first[FILE_NAME_SIZE]; // All devices have to decide the same
+    char second[FILE_NAME_SIZE];
+    HeroVault__GetCopyName(hero, first);
+    HeroVault__GetCopyName(other, second);
+    return strcmp(first, second) > 0;
 }
 
 // It is deleted here as well, but it may have been played in between. All devices keep the same one to be restored.
 static VaultResult HeroVault__ReplaceDeleted(const HeroSave *hero) {
     char     file_name[FILE_NAME_SIZE];
     HeroSave deleted;
-    if (!HeroVault_LoadDeleted(hero->id, &deleted) || !deleted.shared) {
+    HeroVault__GetFileName(hero->id, file_name);
+    if (!HeroVault_LoadDeleted(hero->id, &deleted)) {
+        return HeroSave_ExistsIn(FOLDER_DELETED, file_name) ? VAULT_RESULT_FAILED : VAULT_RESULT_KNOWN;
+    }
+    if (!deleted.shared) {
         return VAULT_RESULT_KNOWN;
     }
     const HeroStampOrder order = HeroStamp_Compare(&hero->stamp, &deleted.stamp);
@@ -320,7 +331,9 @@ static VaultResult HeroVault__ReplaceDeleted(const HeroSave *hero) {
     const bool own  = order == HERO_STAMP_SPLIT && HeroVault__GotFurther(&deleted, hero);
     HeroSave   kept = own ? deleted : *hero;
     kept.stamp      = HeroStamp_Merge(&hero->stamp, &deleted.stamp);
-    HeroVault__GetFileName(hero->id, file_name);
+    if (HeroStamp_Compare(&kept.stamp, &hero->stamp) == HERO_STAMP_SPLIT) {
+        return VAULT_RESULT_KNOWN; // Too many devices for one stamp, so they would never agree
+    }
     return HeroVault__KeepLost(own ? hero : &deleted) &&
                    HeroSave_StoreIn(FOLDER_DELETED, file_name, &kept) == HERO_SAVE_OK
                ? VAULT_RESULT_STORED

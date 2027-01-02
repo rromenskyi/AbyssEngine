@@ -451,6 +451,10 @@ static void SyncPeer__ReadBegin(SyncPeer *peer, Message *message) {
     peer->incoming_size    = size;
     peer->incoming_deleted = deleted;
     if (peer->incoming == NULL) {
+        RemoteEntry *entry = SyncPeer__FindRemote(peer, id);
+        if (entry != NULL) { // Perhaps the other side could not read it just now
+            entry->failed = FAIL_PAUSE;
+        }
         SyncPeer__ForgetIncoming(peer);
     }
 }
