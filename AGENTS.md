@@ -129,7 +129,7 @@ game. The other things that the object groups of a level ask for, like wells and
 back with every new game and are never champions or random uniques. How many followers shamans have, how often they
 cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density in the
 tables. In the second act the teleporters of the Arcane
-Sanctuary are missing, and Meshif does not sail to the third act. Steps and the pain of the hero are silent. Death costs nothing. How fast stamina is used up and comes back is our own choice. Only fire is ever
+Sanctuary are missing. Behind Mephisto only the town of the fourth act can be entered, nobody lives there yet. Steps and the pain of the hero are silent. Death costs nothing. How fast stamina is used up and comes back is our own choice. Only fire is ever
 used against heroes, so other resistances have no effect. All skills can be learned, but some are simpler than the
 original: Cleansing has nothing to do, Telekinesis does not pick anything up, an Iron Golem is not made of an item,
 Cold Mastery adds damage instead of lowering resistances, the walls of bone only distract monsters, and nobody needs
