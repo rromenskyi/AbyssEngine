@@ -96,7 +96,7 @@ One act at a time, each with its town, areas, monsters, quests and boss.
 
 ## M6: The complete game
 
-- [ ] Nightmare and Hell, with resistances and immunities
+- [x] Nightmare and Hell, with resistances and immunities
 - [ ] Runewords, the recipes of the cube, charms and jewels
 - [ ] Options menu, key bindings, and the videos between the acts
 - [ ] Balance, and long play sessions without crashes

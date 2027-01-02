@@ -31,9 +31,9 @@
 #define BOX_X            21 // The letters begin a little later than their lines
 #define BOX_Y            (TEXT_Y + (2 * LINE_HEIGHT))
 #define BOX_SIZE         16
-#define DIFFICULTY_X     338 // The buttons in the popup
-#define DIFFICULTY_Y     198
-#define DIFFICULTY_PITCH 42
+#define DIFFICULTY_X     318 // The buttons in the popup
+#define DIFFICULTY_Y     179
+#define DIFFICULTY_PITCH 56
 
 enum ListKey { KEY_ENTER, KEY_ESCAPE, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_MAX };
 
@@ -309,7 +309,7 @@ void *HeroList_Create(void) {
     for (int i = 0; i < DIFFICULTY_COUNT; i++) {
         static const char *const names[DIFFICULTY_COUNT] = {"NORMAL", "NIGHTMARE", "HELL"};
         result->difficulty_buttons[i] =
-            Button_Create(BUTTON_STYLE_MEDIUM, names[i], DIFFICULTY_X, DIFFICULTY_Y + (i * DIFFICULTY_PITCH));
+            Button_Create(BUTTON_STYLE_TALL, names[i], DIFFICULTY_X, DIFFICULTY_Y + (i * DIFFICULTY_PITCH));
     }
 
     HeroList__Reload(result);

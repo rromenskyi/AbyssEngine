@@ -37,7 +37,9 @@ Working:
 - The fifth act: Harrogath with its people, the battlefield and the mountain (`src/common/Mountain.c`), the ice caves, the
   halls of Nihlathak, the gates to hell and the Worldstone Keep, with all six quests. The Ancients wake up when somebody
   touches their altar, and Baal sends five waves of servants before he leaves for the Worldstone
-- The Horadric Cube with the recipes of the game files (`src/common/Cube.c`), except for the portal to the cows
+- Three difficulties. Each one has its own quests and waypoints in the hero, and opens after Baal died in the one before.
+  In a network game everybody plays at the difficulty of the host
+- The Horadric Cube with the recipes of the game files (`src/common/Cube.c`), also the portal to the cows
 - Roofs disappear while the hero is below them, and the map names the ways to other levels that were seen
 - Wide windows show more of the world on both sides. Everything else counts from 0 to 800, see `src/drawing/Screen.h`
 - Heroes that are the same on all devices of a player in the local network, see [docs/SYNC.md](docs/SYNC.md)
@@ -134,8 +136,7 @@ well; they may stand on the road, are never locked or trapped, open without a so
 game. The other things that the object groups of a level ask for, like wells and shrines, are missing. Monsters come
 back with every new game and are never champions or random uniques. How many followers shamans have, how often they
 cast and that raised monsters leave nothing is our own choice, as is the number of monsters for the density in the
-tables. In the second act the teleporters of the Arcane
-Sanctuary are missing. The siege machines and towers of the fifth act do nothing, the Ancients do not go back to sleep when heroes leave, and the last video is not shown. Steps and the pain of the hero are silent. Death costs nothing. How fast stamina is used up and comes back is our own choice. Only fire is ever
+tables. Catapults only throw spikes, and the last video is only shown to those who play alone. Steps and the pain of the hero are silent. Death costs nothing. How fast stamina is used up and comes back is our own choice. Only fire is ever
 used against heroes, so other resistances have no effect. All skills can be learned, but some are simpler than the
 original: Cleansing has nothing to do, Telekinesis does not pick anything up, an Iron Golem is not made of an item,
 Cold Mastery adds damage instead of lowering resistances, the walls of bone only distract monsters, and nobody needs
