@@ -128,10 +128,10 @@ static void HeroList__UpdateLabels(SceneHeroList *scene) {
         }
 
         const HeroSave *hero = &scene->heroes[index];
-        snprintf(text, sizeof(text), "Level %d %s%s%s", hero->level, HeroClass_GetName(hero->hero_class),
-                 hero->difficulty == DIFFICULTY_NORMAL ? "" : ", ",
+        snprintf(text, sizeof(text), "%s%s%s", hero->name, hero->difficulty == DIFFICULTY_NORMAL ? "" : ", ",
                  hero->difficulty == DIFFICULTY_NORMAL ? "" : Difficulty_GetName(hero->difficulty));
-        Label_SetText(scene->name_labels[slot], hero->name);
+        Label_SetText(scene->name_labels[slot], text);
+        snprintf(text, sizeof(text), "Level %d %s", hero->level, HeroClass_GetName(hero->hero_class));
         Label_SetText(scene->class_labels[slot], text);
     }
 

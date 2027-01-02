@@ -2595,19 +2595,25 @@ static void Game__CountSleepers(Area *area) {
     }
 }
 
-// Whoever leaves before all three are dead has to begin again
+// Whoever leaves before all three are dead has to begin again. Also for those who were never there, otherwise they
+// would tell the others that the altar was touched.
 static void Game__RestAncients(SceneGame *scene, uint64_t delta) {
-    Area      *area    = &scene->areas[LEVEL_ID_SUMMIT];
-    const bool waiting = area->monsters != NULL && area->awake && !area->boss_dead && !Game__AreBossesDead(area) &&
-                         !Game__IsSomebodyNear(scene, LEVEL_ID_SUMMIT, LevelMap_GetStart(area->map), INFINITY);
-    scene->rest_time = waiting ? scene->rest_time + delta : 0;
+    static const PathPoint anywhere = {0, 0};
+    Area                  *area     = &scene->areas[LEVEL_ID_SUMMIT];
+    const bool             touched  = (scene->passages & (1U << PASSAGE_ALTAR)) != 0;
+    const bool             over     = area->boss_dead || (area->monsters != NULL && Game__AreBossesDead(area));
+    const bool waiting = touched && !over && !Game__IsSomebodyNear(scene, LEVEL_ID_SUMMIT, anywhere, INFINITY);
+    scene->rest_time   = waiting ? scene->rest_time + delta : 0;
     if (scene->rest_time < REST_TIME) {
         return;
     }
     scene->rest_time  = 0;
     scene->passages  &= ~(1U << PASSAGE_ALTAR);
-    area->awake       = false;
-    area->boss_count  = 0;
+    if (area->monsters == NULL) {
+        return;
+    }
+    area->awake      = false;
+    area->boss_count = 0;
     for (int i = 0; i < area->sleeper_count; i++) {
         Monsters_Hide(area->monsters, area->sleepers[i]);
     }
@@ -2898,6 +2904,7 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         Game__EnterArea(scene, other, Game__FindFreeSubtile(map, place));
         // Others would have to wait for the end of it
         if (last && current_network == NULL && FileManager_FileExists(VIDEO_LAST)) {
+            InputManager_ResetMouseButtons(); // A click skips it, but not the one that led here
             VideoManager_PlayVideo(VIDEO_LAST);
         }
         if (other == LEVEL_ID_TRISTRAM) {
@@ -4549,7 +4556,9 @@ static void Game__SendBelongings(SceneGame *scene, Session *session, uint64_t de
         const Portal *portal = &scene->portals[scene->slot];
         scene->portal_time   = 0;
         for (int i = 0; i < PASSAGE_COUNT; i++) {
-            if (Game__IsPassageOpen(scene, (Passage)i)) {
+            // Only those who are there know whether the Ancients are still awake
+            const bool known = i != PASSAGE_ALTAR || scene->area == LEVEL_ID_SUMMIT;
+            if (known && Game__IsPassageOpen(scene, (Passage)i)) {
                 Game__TellProgress(scene, PROGRESS_PASSAGE, i);
             }
         }
