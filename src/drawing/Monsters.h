@@ -46,6 +46,10 @@ bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool 
 
 // Adds a monster with its own name, as listed in the table of unique monsters, and its companions. It waits around
 // its home, or far away from the start if that is NULL.
+// Hides a monster as if it had never been there, until it is called
+void Monsters_Hide(Monsters *monsters, int index);
+void Monsters_Show(Monsters *monsters, int index); // Does nothing if somebody else controls them
+
 int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
 // Adds Blood Raven at her place. She shoots, walks around and calls the dead out of their graves, who die with her.

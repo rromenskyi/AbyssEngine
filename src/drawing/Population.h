@@ -62,7 +62,8 @@ typedef enum ThingUse {
     THING_USE_RELIC, // Of Khalim, the number is that of KhalimQuest
     THING_USE_GIDBINN,
     THING_USE_ORB,
-    THING_USE_HELLGATE // Where the way to the next act opens
+    THING_USE_FORGE,
+    THING_USE_SEAL // Of Diablo, one of five
 } ThingUse;
 
 ThingUse Population_GetUse(const Population *population, int index, int *number);

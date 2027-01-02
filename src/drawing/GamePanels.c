@@ -105,7 +105,8 @@
 #define SLOW_TIME               4000 // Milliseconds
 #define MAGIC_FILE_COUNT        11
 #define RESISTANCE_MAX          75
-#define RESISTANCE_LIMIT        95  // With items that raise the other one
+#define RESISTANCE_LIMIT        95 // With items that raise the other one
+#define IZUAL_POINTS            2
 #define TOME_POINTS             5   // The reward for the book of Lam Esen
 #define ABSORB_MAX              40  // Percent
 #define IMBUE_LEVELS            4   // Above the hero, our own choice
@@ -210,10 +211,11 @@ static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = 
 
 // Rows of the table of traders
 static const char *const trader_rows[TRADER_COUNT] = {
-    [TRADER_AKARA] = "akara", [TRADER_GHEED] = "gheed",       [TRADER_CHARSI] = "charsi",
-    [TRADER_FARA] = "fara",   [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan",
-    [TRADER_ELZIX] = "elzix", [TRADER_HRATLI] = "hratli",     [TRADER_ORMUS] = "ormus",
-    [TRADER_ALKOR] = "alkor", [TRADER_ASHEARA] = "asheara"};
+    [TRADER_AKARA] = "akara",    [TRADER_GHEED] = "gheed",       [TRADER_CHARSI] = "charsi",
+    [TRADER_FARA] = "fara",      [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan",
+    [TRADER_ELZIX] = "elzix",    [TRADER_HRATLI] = "hratli",     [TRADER_ORMUS] = "ormus",
+    [TRADER_ALKOR] = "alkor",    [TRADER_ASHEARA] = "asheara",   [TRADER_HALBU] = "halbu",
+    [TRADER_JAMELLA] = "jamella"};
 
 // Column prefixes in the inventory table
 static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
@@ -1371,6 +1373,10 @@ void GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage) {
     if ((quest == QUEST_DEN || quest == QUEST_RADAMENT) && stage == QUEST_STAGE_REWARDED) {
         hero->skill_points = SDL_min(hero->skill_points + 1, HERO_SKILL_POINT_MAX);
         GamePanels__ShowMessage(panels, "You got a skill point");
+    }
+    if (quest == QUEST_IZUAL && stage == QUEST_STAGE_REWARDED) {
+        hero->skill_points = SDL_min(hero->skill_points + IZUAL_POINTS, HERO_SKILL_POINT_MAX);
+        GamePanels__ShowMessage(panels, "You got two skill points");
     }
     if (quest == QUEST_TOME && stage == QUEST_STAGE_REWARDED) {
         hero->attribute_points = SDL_min(hero->attribute_points + TOME_POINTS, HERO_ATTRIBUTE_MAX);

@@ -82,6 +82,10 @@ static const CharacterKind character_kinds[] = {
     {3, 8,  "M3", "Meshif",       false},
     {3, 15, "OR", "Ormus",        false},
     {3, 25, "1D", "Deckard Cain", false}, // At one of several places
+    {4, 7,  "TY", "Tyrael",       false},
+    {4, 10, "20", "Halbu",        false},
+    {4, 11, "ja", "Jamella",      false},
+    {4, 25, "1D", "Deckard Cain", false},
 };
 
 enum ObjectMode { OBJECT_MODE_NEUTRAL, OBJECT_MODE_OPERATING, OBJECT_MODE_OPENED };
@@ -136,6 +140,17 @@ static const ObjectKind object_kinds[] = {
     {3, 97,  252,               OBJECT_MODE_NEUTRAL, false, "Gidbinn",           THING_USE_GIDBINN, 0                 },
     {3, 111, 404,               OBJECT_MODE_NEUTRAL, false, "Compelling Orb",    THING_USE_ORB,     0                 },
     {3, 101, 366,               OBJECT_MODE_OPENED,  true,  NULL,                THING_USE_NONE,    0                 }, // Stairs in the sewers
+    {4, 2,   398,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 },
+    {4, 1,   145,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // Outside
+    {4, 52,  STASH_TABLE_ID,    OBJECT_MODE_NEUTRAL, false, "Stash",             THING_USE_NONE,    0                 },
+    {4, 42,  376,               OBJECT_MODE_NEUTRAL, false, "Hellforge",         THING_USE_FORGE,   0                 },
+    {4, 50,  392,               OBJECT_MODE_NEUTRAL, true,  "Seal",              THING_USE_SEAL,    0                 }, // In the west
+    {4, 51,  393,               OBJECT_MODE_NEUTRAL, true,  "Seal",              THING_USE_SEAL,    1                 }, //
+    {4, 49,  394,               OBJECT_MODE_NEUTRAL, true,  "Seal",              THING_USE_SEAL,    2                 }, // In the north
+    {4, 48,  395,               OBJECT_MODE_NEUTRAL, true,  "Seal",              THING_USE_SEAL,    3                 }, // In the east
+    {4, 47,  396,               OBJECT_MODE_NEUTRAL, true,  "Seal",              THING_USE_SEAL,    4                 }, //
+    {4, 64,  408,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, // Fires of the fortress
+    {4, 65,  409,               OBJECT_MODE_NEUTRAL, false, NULL,                THING_USE_NONE,    0                 }, //
 };
 
 typedef struct Entity {

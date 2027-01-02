@@ -126,6 +126,9 @@ typedef enum QuestId {
     QUEST_BIRD, // Has its own stages, see BirdQuest
     QUEST_COUNCIL,
     QUEST_GUARDIAN,
+    QUEST_IZUAL,
+    QUEST_DIABLO,
+    QUEST_FORGE,
     QUEST_COUNT
 } QuestId;
 

@@ -84,6 +84,9 @@ static const struct {
       [QUEST_BIRD] = {"bird",     NULL     },
     [QUEST_COUNCIL] = {"council",  "done"   },
       [QUEST_GUARDIAN] = {"guardian", "done"   },
+    [QUEST_IZUAL] = {"izual",    "done"   },
+      [QUEST_DIABLO] = {"diablo",   "done"   },
+    [QUEST_FORGE] = {"forge",    "done"   },
 };
 
 static const char *const quest_stage_names[QUEST_STAGE_COUNT] = {

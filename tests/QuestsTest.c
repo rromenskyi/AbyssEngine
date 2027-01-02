@@ -131,5 +131,16 @@ int main(void) {
         bird = Conversation_AdvanceBird(holders[i], bird);
     }
     assert(bird == BIRD_QUEST_REWARDED && Quests_IsFinished(QUEST_BIRD, bird));
+
+    // The fourth act has fewer texts
+    check(stages, QUEST_IZUAL, PERSON_TYRAEL, "A4Q1InitTyrael", "ESOUND_TYRAEL_ACT4_Q1_INIT");
+    check(stages, QUEST_FORGE, PERSON_CAIN_4, "A4Q3InitHasStoneCain", "ESOUND_CAIN_ACT4_Q3_INIT_HAS_STONE");
+    stages[QUEST_FORGE] = QUEST_STAGE_GIVEN;
+    assert(!Quests_GetLine(QUEST_FORGE, PERSON_CAIN_4, stages, &line));
+    stages[QUEST_DIABLO] = QUEST_STAGE_ENTERED;
+    check(stages, QUEST_DIABLO, PERSON_CAIN_4, "A4Q2AfterInitCain", "ESOUND_CAIN_ACT4_Q2_AFTER");
+    stages[QUEST_DIABLO] = QUEST_STAGE_DONE;
+    check(stages, QUEST_DIABLO, PERSON_TYRAEL, "A4Q2ExpansionSuccessTyrael", "ESOUND_TYRAEL_ACT4_Q2_SUCCESSEXP");
+    assert(!Quests_GetLine(QUEST_IZUAL, PERSON_HALBU, stages, &line) && Conversation_IsSilent(PERSON_JAMELLA));
     return 0;
 }

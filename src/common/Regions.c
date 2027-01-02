@@ -64,10 +64,14 @@ static const Region regions[] = {
      .quest      = QUEST_GUARDIAN + 1},
     {.level = 103, .passes = {104}},
     {.level = 104, .passes = {103, 105}},
-    {.level = 105, .passes = {104, 106}},
+    {.level = 105, .passes = {104, 106}, .inhabitant = 13, .boss = "izual", .quest = QUEST_IZUAL + 1},
     {.level = 106, .passes = {105}},
-    {.level = 107, .passes = {108}},
-    {.level = 108, .passes = {107}},
+    {.level      = 107,
+     .unique     = "The Feature Creep",
+     .has_home   = true,
+     .passes     = {108},
+     .inhabitant = 27}, // Has the hammer
+    {.level = 108, .passes = {107}, .quest = QUEST_DIABLO + 1}, // He only comes when all seals are open
 };
 
 static const struct {

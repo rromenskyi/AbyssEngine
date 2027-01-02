@@ -30,6 +30,10 @@ typedef enum Person {
     PERSON_NATALYA,
     PERSON_MESHIF_3,
     PERSON_CAIN_3,
+    PERSON_TYRAEL, // Those of the fourth act
+    PERSON_CAIN_4,
+    PERSON_HALBU,
+    PERSON_JAMELLA,
     PERSON_COUNT,
     NO_PERSON
 } Person;
@@ -46,7 +50,8 @@ SpokenLine  Conversation_GetGreeting(Person person); // Has no text
 SpokenLine  Conversation_GetIntroduction(Person person, HeroClass hero_class);
 SpokenLine  Conversation_GetGossip(Person person, HeroClass hero_class, unsigned turn); // Starts over at the end
 
-int Conversation_GetAct(Person person); // Where somebody lives
+bool Conversation_IsSilent(Person person); // Only trades
+int  Conversation_GetAct(Person person);   // Where somebody lives
 
 // What somebody says about a quest of the own act, with the names that the game files have for its stage. Returns false
 // if there is no such text.

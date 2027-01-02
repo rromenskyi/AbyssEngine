@@ -14,7 +14,9 @@
 #define PANEL_QUESTS  6
 #define COLUMNS       3
 #define ACT_COUNT     5
-#define SHOWN_ACTS    3 // That have quests already
+#define SHOWN_ACTS    4 // That have quests already
+#define SHORT_ACT     4 // Only has three quests
+#define SHORT_QUESTS  3
 #define TAB_HEIGHT    30
 #define TAB_WIDTH     63
 #define SOCKET_X      15 // Of the first one, relative to the panel
@@ -52,6 +54,8 @@ static Sprite *QuestPanel__CreateSprite(const char *path, const char *palette_na
     return result;
 }
 
+static bool QuestPanel__HasQuest(int act, int quest) { return act != SHORT_ACT || quest < SHORT_QUESTS; }
+
 QuestPanel *QuestPanel_Create(int x, int y, const char *palette_name) {
     QuestPanel *result = calloc(1, sizeof(QuestPanel));
     FAIL_IF_NULL(result);
@@ -62,6 +66,9 @@ QuestPanel *QuestPanel_Create(int x, int y, const char *palette_name) {
     result->tabs       = QuestPanel__CreateSprite(PANEL_QUEST_TABS, palette_name);
     result->act        = 1;
     for (int i = 0; i < SHOWN_ACTS * PANEL_QUESTS; i++) {
+        if (!QuestPanel__HasQuest((i / PANEL_QUESTS) + 1, i % PANEL_QUESTS)) {
+            continue;
+        }
         char path[64];
         snprintf(path, sizeof(path), PANEL_QUEST_IMAGE, (i / PANEL_QUESTS) + 1, (i % PANEL_QUESTS) + 1);
         result->images[i] = QuestPanel__CreateSprite(path, palette_name);
@@ -83,7 +90,9 @@ void QuestPanel_Destroy(QuestPanel **panel) {
     Sprite_Destroy(&(*panel)->socket);
     Sprite_Destroy(&(*panel)->tabs);
     for (int i = 0; i < SHOWN_ACTS * PANEL_QUESTS; i++) {
-        Sprite_Destroy(&(*panel)->images[i]);
+        if ((*panel)->images[i] != NULL) {
+            Sprite_Destroy(&(*panel)->images[i]);
+        }
     }
     Label_Destroy(&(*panel)->title);
     for (int i = 0; i < TEXT_ROWS; i++) {
@@ -98,17 +107,21 @@ static SDL_Rect QuestPanel__GetSocket(const QuestPanel *panel, int quest) {
                       panel->y + SOCKET_Y + (quest / COLUMNS * SOCKET_HEIGHT), SOCKET_WIDTH, SOCKET_HEIGHT};
 }
 
-void QuestPanel_ShowAct(QuestPanel *panel, int act) { panel->act = SDL_clamp(act, 1, SHOWN_ACTS); }
+void QuestPanel_ShowAct(QuestPanel *panel, int act) {
+    panel->act      = SDL_clamp(act, 1, SHOWN_ACTS);
+    panel->selected = QuestPanel__HasQuest(panel->act, panel->selected) ? panel->selected : 0;
+}
 
 void QuestPanel_Click(QuestPanel *panel, int x, int y) {
     const SDL_Point point = {x, y};
     const int       tab   = (x - panel->x - 2) / TAB_WIDTH;
     if (x >= panel->x + 2 && tab < SHOWN_ACTS && y >= panel->y && y < panel->y + TAB_HEIGHT) {
-        panel->act = tab + 1;
+        panel->act      = tab + 1;
+        panel->selected = QuestPanel__HasQuest(panel->act, panel->selected) ? panel->selected : 0;
     }
     for (int i = 0; i < PANEL_QUESTS; i++) {
         const SDL_Rect socket = QuestPanel__GetSocket(panel, i);
-        if (SDL_PointInRect(&point, &socket)) {
+        if (SDL_PointInRect(&point, &socket) && QuestPanel__HasQuest(panel->act, i)) {
             panel->selected = i;
         }
     }
@@ -189,7 +202,7 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
         Sprite_DrawMulti(panel->tabs, (uint8_t)((i * 2) + (i + 1 == panel->act ? 0 : 1)),
                          panel->x + 2 + (i * TAB_WIDTH), panel->y, 1, 1);
     }
-    for (int i = 0; i < PANEL_QUESTS; i++) {
+    for (int i = 0; i < PANEL_QUESTS && QuestPanel__HasQuest(panel->act, i); i++) {
         const SDL_Rect socket   = QuestPanel__GetSocket(panel, i);
         const int      quest    = Quests_Find(panel->act, i + 1);
         const int      stage    = quest == NO_QUEST ? 0 : hero->quests[quest];

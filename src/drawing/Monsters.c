@@ -2255,6 +2255,26 @@ void Monsters_Update(Monsters *monsters, uint64_t delta, MonsterTarget *targets,
     Monsters__UpdateAllies(monsters, &grid, delta);
 }
 
+// Like a corpse of which nothing is left
+void Monsters_Hide(Monsters *monsters, int index) {
+    Monster *monster = &monsters->monsters[index];
+    monster->state   = MONSTER_STATE_DEAD;
+    monster->life    = 0;
+    monster->used    = true;
+}
+
+void Monsters_Show(Monsters *monsters, int index) {
+    Monster *monster = &monsters->monsters[index];
+    if (monsters->remote) {
+        return;
+    }
+    monster->life  = monster->max_life;
+    monster->used  = false;
+    monster->fresh = true;
+    Monsters__SetState(monster, MONSTER_STATE_CHASE);
+    Character_SetMode(monster->character, CHARACTER_MODE_NEUTRAL);
+}
+
 bool Monsters_IsRemote(const Monsters *monsters) { return monsters->remote; }
 
 void Monsters_SetRemote(Monsters *monsters, bool remote) {

@@ -133,10 +133,13 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 // Everybody can use all portals. An end is named by a single number: twice that of the player plus the end.
 #define NO_PORTAL         (-1)
 #define PORTAL_ENDS       (SESSION_MAX_PLAYERS * PORTAL_END_COUNT)
-#define PORTAL_SPACE      5    // Subtiles between the portals of two players in the town
-#define NEIGHBOR_SIGHT    26   // Tiles to the edge from where one can look behind it
-#define NEIGHBOR_INTERVAL 300  // Milliseconds
-#define RACK_LEVEL        84   // There are no groups of better weapons
+#define PORTAL_SPACE      5   // Subtiles between the portals of two players in the town
+#define NEIGHBOR_SIGHT    26  // Tiles to the edge from where one can look behind it
+#define NEIGHBOR_INTERVAL 300 // Milliseconds
+#define RACK_LEVEL        84  // There are no groups of better weapons
+#define FORGE_GIFTS       4
+#define FORGE_RUNES       11
+#define SEAL_LORDS        3
 #define MAP_WAYS          16   // To other levels that the map shows at most
 #define TITLE_TIME        3200 // Milliseconds that the name of a new level stays in the middle
 #define TITLE_RISE        400
@@ -158,6 +161,9 @@ typedef struct Area {
     int         bosses[REGION_GUARDS + 2]; // Their death ends a quest
     int         boss_count;
     bool        boss_dead;
+    int         lords[SEAL_LORDS]; // Guard the seals of Diablo
+    int         sleeper;           // Diablo himself, or NOBODY
+    bool        awake;
 } Area;
 
 // The name of something on the ground
@@ -438,16 +444,22 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 }
 
 // Portals that quests open. They are there for everybody in the company, also for those who have not got that far.
+#define SEAL_COUNT 5 // Of Diablo. Each one counts as a passage that is open from then on
+
 typedef enum Passage {
     PASSAGE_TRISTRAM,
     PASSAGE_CANYON,
     PASSAGE_DURIEL,
     PASSAGE_HELL,
     PASSAGE_DURANCE,
-    PASSAGE_COUNT
+    PASSAGE_SEAL,
+    PASSAGE_COUNT = PASSAGE_SEAL + SEAL_COUNT
 } Passage;
 
 static int Game__GetPassageArea(Passage passage) {
+    if (passage >= PASSAGE_SEAL) {
+        return LEVEL_ID_SANCTUARY;
+    }
     switch (passage) {
     case PASSAGE_TRISTRAM:
         return LEVEL_ID_STONY_FIELD;
@@ -477,8 +489,10 @@ static bool Game__IsPassageOpen(const SceneGame *scene, Passage passage) {
     case PASSAGE_DURANCE:
         own |= (GamePanels_GetQuest(scene->panels, QUEST_KHALIM) & KHALIM_QUEST_SMASHED) != 0;
         break;
-    default:
+    case PASSAGE_DURIEL:
         own |= (GamePanels_GetQuest(scene->panels, QUEST_STAFF) & STAFF_QUEST_PLACED) != 0;
+        break;
+    default: // Seals are closed again in the next game
         break;
     }
     return own;
@@ -495,6 +509,27 @@ static void Game__AddPortal(const Area *area, PathPoint cell, int level, const c
     Population_AddPortal(area->population, cell, level, palette);
 }
 
+// Lets a seal look open. Behind the last one Diablo waits.
+static void Game__OpenSeal(SceneGame *scene, int seal) {
+    Area *area  = &scene->areas[LEVEL_ID_SANCTUARY];
+    bool  awake = true;
+    for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
+        int number;
+        if (Population_GetUse(area->population, i, &number) == THING_USE_SEAL && number == seal) {
+            Population_Activate(area->population, i);
+        }
+    }
+    for (int i = 0; i < SEAL_COUNT; i++) {
+        awake = awake && (scene->passages & (1U << (PASSAGE_SEAL + i))) != 0;
+    }
+    if (awake && !area->awake && area->sleeper != NOBODY) {
+        area->awake = true;
+        Monsters_Show(area->monsters, area->sleeper);
+        GamePanels_ShowMessage(scene->panels, "Diablo is here");
+        Dialog_PlayVoice(scene->dialog, "ESOUND_MONSTER_DIABLO_TAUNT_1");
+    }
+}
+
 static void Game__PlacePassage(SceneGame *scene, Passage passage) {
     const Area *area = &scene->areas[Game__GetPassageArea(passage)];
     if (area->map == NULL || !Game__IsPassageOpen(scene, passage)) {
@@ -503,6 +538,10 @@ static void Game__PlacePassage(SceneGame *scene, Passage passage) {
     if (passage == PASSAGE_TRISTRAM) {
         const PathPoint goal = LevelMap_GetGoal(area->map);
         Game__AddPortal(area, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
+        return;
+    }
+    if (passage >= PASSAGE_SEAL) {
+        Game__OpenSeal(scene, (int)passage - PASSAGE_SEAL);
         return;
     }
     if (passage == PASSAGE_DURANCE) { // It is there all the time, only the orb has to be gone
@@ -535,6 +574,7 @@ static void Game__UpdateQuestThings(const SceneGame *scene, const Area *area) {
         const ThingUse use = Population_GetUse(area->population, i, &number);
         const bool     done =
             (use == THING_USE_PART && (staff & number) != 0) || (use == THING_USE_RELIC && (khalim & number) != 0) ||
+            (use == THING_USE_FORGE && GamePanels_GetQuest(scene->panels, QUEST_FORGE) >= QUEST_STAGE_DONE) ||
             (use == THING_USE_ORB && (khalim & KHALIM_QUEST_SMASHED) != 0) ||
             (use == THING_USE_TOME && GamePanels_GetQuest(scene->panels, QUEST_TOME) >= QUEST_STAGE_DONE) ||
             (use == THING_USE_GIDBINN && GamePanels_GetQuest(scene->panels, QUEST_GIDBINN) >= QUEST_STAGE_DONE) ||
@@ -658,6 +698,32 @@ static bool Game__AreBossesDead(const Area *area) {
     return result;
 }
 
+// Three lords of hell stand at the seals, Diablo sleeps in the middle
+static void Game__AddLords(Area *area, PathPoint start, PathPoint home) {
+    static const struct {
+        const char *name;
+        int         seal;
+    } lords[SEAL_LORDS] = {
+        {"Grand Vizier of Chaos", 0},
+        {"Lord De Seis",          2},
+        {"Infector of Souls",     3}
+    };
+    for (int i = 0; i < SEAL_LORDS; i++) {
+        area->lords[i] = NOBODY;
+        for (int k = 0; k < (int)Population_GetCount(area->population); k++) {
+            int number;
+            if (Population_GetUse(area->population, k, &number) == THING_USE_SEAL && number == lords[i].seal) {
+                const PathPoint place = Population_GetSubtile(area->population, k);
+                area->lords[i]        = Monsters_AddUnique(area->monsters, lords[i].name, start, &place);
+            }
+        }
+    }
+    area->sleeper = Monsters_AddBoss(area->monsters, "Diablo", home);
+    if (area->sleeper != NOBODY) {
+        Monsters_Hide(area->monsters, area->sleeper);
+    }
+}
+
 static bool Game__LoadArea(SceneGame *scene, int id) {
     Area          *area    = &scene->areas[id];
     const Region  *region  = Regions_Find(id);
@@ -687,8 +753,11 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
         area->boss_count = 0; // Nobody else matters
         Game__AddBoss(area, Monsters_AddBoss(area->monsters, region->boss, home));
     }
-    area->boss_count = region->quest != 0 ? area->boss_count : 0;
-    area->loot       = Loot_Create(area->map, palette);
+    area->sleeper = NOBODY;
+    if (id == LEVEL_ID_SANCTUARY) {
+        Game__AddLords(area, start, home);
+    }
+    area->loot = Loot_Create(area->map, palette);
     Game__JoinAreas(scene, id); // After the monsters have their places, which are the same for all players
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
@@ -1573,9 +1642,10 @@ static int Game__GetJourney(const SceneGame *scene, Person person) {
 }
 
 static void Game__OpenDialog(SceneGame *scene, int index) {
-    const Person person = Game__GetPerson(scene, index);
-    unsigned choices  = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP) | (1U << DIALOG_CHOICE_LEAVE);
-    choices          |= Game__OfferQuests(scene, person);
+    const Person   person   = Game__GetPerson(scene, index);
+    const unsigned talk     = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP);
+    unsigned       choices  = (1U << DIALOG_CHOICE_LEAVE) | (Conversation_IsSilent(person) ? 0 : talk);
+    choices                |= Game__OfferQuests(scene, person);
     if (person == PERSON_KASHYA || person == PERSON_WARRIV || person == PERSON_ASHEARA) {
         const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
         const bool          known    = GamePanels_GetQuest(scene->panels, QUEST_RAVEN) == QUEST_STAGE_REWARDED ||
@@ -1601,7 +1671,7 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_NAME, text);
         choices |= 1U << DIALOG_CHOICE_NAME;
     }
-    if (person == PERSON_CAIN || person == PERSON_CAIN_2 || person == PERSON_CAIN_3) {
+    if (person == PERSON_CAIN || person == PERSON_CAIN_2 || person == PERSON_CAIN_3 || person == PERSON_CAIN_4) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
     }
     const int journey = Game__GetJourney(scene, person);
@@ -1921,6 +1991,9 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         [QUEST_GIDBINN]  = {"You have the Gidbinn. Return to Ormus",                "COMPLETE_BLADE"    },
         [QUEST_COUNCIL]  = {"The High Council is dead. Ask Cain what to do",        "COMPLETE_BLACKENED"},
         [QUEST_GUARDIAN] = {"Mephisto is dead. A portal leads into hell",           "COMPLETE_GUARDIAN" },
+        [QUEST_IZUAL]    = {"Izual is free. Return to Tyrael for a reward",         "FREE_IZUAL"        },
+        [QUEST_DIABLO]   = {"Diablo is dead. Hell is silent",                       "KILL_DIABLO"       },
+        [QUEST_FORGE]    = {"The Soulstone of Mephisto is destroyed",               NULL                },
     };
     if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
         return;
@@ -2097,7 +2170,11 @@ static void Game__UpdateQuest(SceneGame *scene) {
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
     for (int i = 0; i < AREA_COUNT; i++) {
         Area *area = &scene->areas[i];
-        if (area->monsters == NULL || area->boss_dead || !Game__AreBossesDead(area)) {
+        if (area->monsters != NULL && area->awake && area->boss_count == 0 &&
+            Monsters_IsAlive(area->monsters, area->sleeper)) {
+            Game__AddBoss(area, area->sleeper); // Counts from now on
+        }
+        if (area->monsters == NULL || area->boss_dead || Regions_Find(i)->quest == 0 || !Game__AreBossesDead(area)) {
             continue;
         }
         const int quest = Regions_Find(i)->quest - 1;
@@ -2391,6 +2468,52 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         Game__AddRelics(scene, number);
         Game__TellProgress(scene, PROGRESS_KHALIM, number);
         return false;
+    case THING_USE_FORGE: {
+        static const char *const gifts[] = {"gpv", "gpr", "gpb", "gpy", "gpg", "gpw", "skz"};
+        if (GamePanels_GetQuest(scene->panels, QUEST_FORGE) >= QUEST_STAGE_DONE) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+            return false;
+        }
+        if (GamePanels_GetQuest(scene->panels, QUEST_GUARDIAN) < QUEST_STAGE_DONE) {
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "You have nothing to destroy here");
+            return false;
+        }
+        if (!Game__AreBossesDead(&scene->areas[scene->area])) {
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The smith of hell still has the hammer");
+            return false;
+        }
+        for (int i = 0; i < FORGE_GIFTS; i++) { // Perfect gems and some runes, our own choice
+            char rune[8];
+            snprintf(rune, sizeof(rune), "r%02d", 1 + (int)Combat_Random(&scene->random, FORGE_RUNES));
+            const char     *code = i % 2 == 0 ? gifts[Combat_Random(&scene->random, SDL_arraysize(gifts))] : rune;
+            const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), code);
+            if (kind != NULL) {
+                const HeroItem item = {.quantity = kind->stack_size};
+                Game__Drop(scene, kind, &item, scene->walker.x, scene->walker.y);
+            }
+        }
+        Dialog_PlayVoice(scene->dialog, "ESOUND_QUEST_HELLFORGE_SMASH");
+        Game__FinishQuest(scene, QUEST_FORGE); // Only for this hero, everybody has a stone
+        return false;
+    }
+    case THING_USE_SEAL: {
+        static const int guards[SEAL_COUNT] = {0, 0, 1, 2, 2};
+        const Area      *area               = &scene->areas[scene->area];
+        const int        lord               = area->lords[guards[number]];
+        const int        passage            = PASSAGE_SEAL + number;
+        if ((scene->passages & (1U << passage)) != 0) {
+            return false;
+        }
+        if (lord != NOBODY && Monsters_IsAlive(area->monsters, lord)) {
+            GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The seal does not open while its guard is alive");
+            return false;
+        }
+        Dialog_PlayVoice(scene->dialog, "ESOUND_OBJECT_DIABLOSEAL");
+        scene->passages |= 1U << passage;
+        Game__PlacePassage(scene, (Passage)passage);
+        Game__TellProgress(scene, PROGRESS_PASSAGE, passage);
+        return false;
+    }
     case THING_USE_ORB: {
         const int parts = GamePanels_GetQuest(scene->panels, QUEST_KHALIM);
         if ((parts & KHALIM_QUEST_SMASHED) != 0) {

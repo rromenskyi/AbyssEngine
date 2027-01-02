@@ -39,7 +39,7 @@
 #define JUNGLE_TYPE      21
 #define KURAST_TYPE      22
 #define ACT_3_WAYPOINT   1
-#define ACT_4_WAYPOINT   2
+#define ACT_4_WAYPOINT   1
 #define RIVER_TYPE       28
 #define MESA_TYPE        27
 #define BRIDGE_PRESET    855 // From the river to Diablo
@@ -58,7 +58,9 @@
 #define COURTYARD_FILE   2 // The one with the barracks in the north
 #define MAX_LAYOUT_FILES 6 // In the table of layouts
 #define MAX_WARPS        (WORLD_WAYS * 2)
-#define BLANK_MAIN_INDEX 30 // Floors with this index stand for solid rock and have no tile
+#define MARKER_DARK      117 // Colors of the palettes
+#define MARKER_LIGHT     129
+#define BLANK_MAIN_INDEX 30 // Floors with this index may stand for solid rock and have no tile
 #define TREE_KINDS       13
 #define FLAG_BLOCK_WALK  0x01
 #define FLAG_BLOCK_SHOTS 0x04 // Set for walls, fences and trees, but not for water
@@ -101,7 +103,6 @@ typedef struct MapCell {
     MapTile *shadow;
     MapTile *walls[MAX_LAYERS];
     MapTile *roofs[DS1_MAX_WALLS];
-    bool     blank; // Stands for a floor without an image
     int      house; // Number of the roof it is under, or zero
 } MapCell;
 
@@ -124,6 +125,7 @@ typedef struct Neighbor {
 } Neighbor;
 
 struct LevelMap {
+    bool           framed;     // Has room around it for the levels behind its edges
     int            open_house; // The hero is in there, or zero
     const Palette *palette;
     int            level_id; // Zero for the town and the Blood Moor
@@ -289,10 +291,28 @@ static void LevelMap__UseTile(LevelMap *map, const MapTile *map_tile) {
     map->margin_bottom = SDL_max(map->margin_bottom, bottom);
 }
 
+// Some tiles are only filled with one of two shades of green. They mark a place and are not meant to be seen.
+static bool LevelMap__IsMarker(const DT1Tile *tile) {
+    const size_t count = (size_t)tile->width * tile->height;
+    uint8_t      color = 0;
+    for (size_t i = 0; i < count; i++) {
+        const uint8_t pixel = tile->pixels[i];
+        if (pixel != 0 && ((pixel != MARKER_DARK && pixel != MARKER_LIGHT) || (color != 0 && pixel != color))) {
+            return false;
+        }
+        color = pixel != 0 ? pixel : color;
+    }
+    return color != 0;
+}
+
 static void LevelMap__CreateTexture(MapTile *map_tile, const Palette *palette) {
     const DT1Tile *tile  = map_tile->tile;
     const size_t   count = (size_t)tile->width * tile->height;
     if (count == 0 || map_tile->failed) {
+        return;
+    }
+    if (LevelMap__IsMarker(tile)) {
+        map_tile->failed = true;
         return;
     }
     uint32_t *pixels = malloc(count * sizeof(uint32_t));
@@ -490,11 +510,10 @@ static void LevelMap__PlaceLayout(LevelMap *map, const TileSource *source, DS1 *
             LevelMap__ClearCell(map, index);
 
             for (uint32_t layer = 0; layer < layout->floor_count; layer++) {
-                const DS1Cell *floor  = &layout->floors[layer][from];
-                cell->blank          |= floor->present && floor->main_index == BLANK_MAIN_INDEX;
-                if (floor->present && !floor->hidden && floor->main_index != BLANK_MAIN_INDEX) {
+                const DS1Cell *floor = &layout->floors[layer][from];
+                if (floor->present && !floor->hidden) {
                     cell->floors[layer]  = LevelMap__FindTile(map, source, ORIENTATION_FLOOR, floor, random);
-                    map->missing        += cell->floors[layer] == NULL;
+                    map->missing        += cell->floors[layer] == NULL && floor->main_index != BLANK_MAIN_INDEX;
                     LevelMap__AddCollision(map, index, cell->floors[layer]);
                 }
             }
@@ -689,6 +708,7 @@ static void LevelMap__UseWilderness(LevelMap *map, const Wilderness *wilderness)
     map->width      = wilderness->right - wilderness->left;
     map->height     = wilderness->bottom - wilderness->top;
     map->pass_count = wilderness->pass_count;
+    map->framed     = true;
     for (int i = 0; i < map->pass_count; i++) {
         map->passes[i]            = wilderness->passes[i];
         map->passes[i].x         -= wilderness->left;
@@ -852,10 +872,9 @@ static bool LevelMap__LoadWilderness(LevelMap *map, const LevelInfo *info, const
 static void LevelMap__FillRock(LevelMap *map) {
     // There is solid rock around the rooms
     for (int i = 0; i < map->width * map->height; i++) {
-        const int x = (i % map->width) * SUBTILES_PER_TILE;
-        const int y = (i / map->width) * SUBTILES_PER_TILE;
-        // In the houses of Kurast one can walk there
-        bool open = map->cells[i].blank && map->type == KURAST_TYPE;
+        const int x    = (i % map->width) * SUBTILES_PER_TILE;
+        const int y    = (i / map->width) * SUBTILES_PER_TILE;
+        bool      open = false;
         for (int layer = 0; layer < DS1_MAX_FLOORS; layer++) { // Bridges only have the upper one
             open = open || map->cells[i].floors[layer] != NULL;
         }
@@ -1368,7 +1387,7 @@ int LevelMap_GetPassAt(const LevelMap *map, double x, double y) {
 }
 
 static bool LevelMap__CanJoin(const LevelMap *map, int pass) {
-    return !map->single && !map->cave && !map->town && pass >= 0 && pass < map->pass_count &&
+    return map->framed && !map->town && pass >= 0 && pass < map->pass_count &&
            map->passes[pass].width >= WILDERNESS_CHUNK_SIZE;
 }
 

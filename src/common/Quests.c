@@ -47,6 +47,15 @@ static const QuestInfo quests[QUEST_COUNT] = {
         {3, 5, PERSON_ORMUS,   NO_PERSON, PERSON_CAIN_3,  0,  83,  NO_QUEST,      {NULL, "qstsa3q51", "qstsa3q52", "qstsa3q53"} },
     [QUEST_GUARDIAN] =
         {3, 6, PERSON_ORMUS,   NO_PERSON, NO_PERSON,      0,  102, QUEST_COUNCIL, {NULL, "qstsa3q62", "qstsa3q63", NULL}        },
+    [QUEST_IZUAL] = {4,
+                     1,    PERSON_TYRAEL,
+                     NO_PERSON,                       PERSON_TYRAEL,
+                     0,                                                   105,
+                     NO_QUEST,                                                                {NULL, "qstsa4q11", "qstsa4q12", "qstsa4q13"} },
+    [QUEST_DIABLO] =
+        {4, 2, PERSON_TYRAEL,  NO_PERSON, PERSON_TYRAEL,  0,  108, NO_QUEST,      {NULL, "qstsa4q21", "qstsa4q22", NULL}        },
+    [QUEST_FORGE] =
+        {4, 3, PERSON_CAIN_4,  NO_PERSON, NO_PERSON,      0,  107, NO_QUEST,      {NULL, "qstsa4q31", "qstsa4q32", NULL}        },
 };
 
 const QuestInfo *Quests_GetInfo(QuestId quest) { return &quests[quest]; }
@@ -75,6 +84,29 @@ bool Quests_IsOffered(QuestId quest, const int stages[QUEST_COUNT]) {
     return stages[quest] == QUEST_STAGE_UNKNOWN && Quests__IsRewarded(quests[quest].required, stages);
 }
 
+// In the fourth act there are fewer texts, and some have other names
+static bool Quests__GetLastLine(QuestId quest, Person person, int stage, const char *text, const char *sound,
+                                SpokenLine *line) {
+    if (Conversation_IsSilent(person)) {
+        return false;
+    }
+    if (quest == QUEST_DIABLO && stage == QUEST_STAGE_ENTERED) {
+        text  = "AfterInit";
+        sound = "AFTER";
+    } else if (quest == QUEST_DIABLO && stage == QUEST_STAGE_DONE) {
+        text  = "ExpansionSuccess";
+        sound = "SUCCESSEXP";
+    } else if (quest == QUEST_FORGE) {
+        const bool done = stage == QUEST_STAGE_DONE;
+        if (person != PERSON_CAIN_4 || (stage != QUEST_STAGE_UNKNOWN && !done)) {
+            return false;
+        }
+        text  = done ? "Successful" : "InitHasStone";
+        sound = done ? "SUCCESS" : "INIT_HAS_STONE";
+    }
+    return Conversation_MakeQuestLine(person, quests[quest].number, text, sound, line);
+}
+
 bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT], SpokenLine *line) {
     static const char *const texts[QUEST_STAGE_COUNT]  = {"Init", "AfterInit", "EarlyReturn", "Successful", NULL};
     static const char *const sounds[QUEST_STAGE_COUNT] = {"INIT", "AFTER", "EARLY", "SUCCESS", NULL};
@@ -84,6 +116,9 @@ bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT],
         stage >= QUEST_STAGE_COUNT || texts[stage] == NULL ||
         (stage == QUEST_STAGE_UNKNOWN && (person != info->giver || !Quests_IsOffered(quest, stages)))) {
         return false;
+    }
+    if (info->act == 4) {
+        return Quests__GetLastLine(quest, person, stage, texts[stage], sounds[stage], line);
     }
     return Conversation_MakeQuestLine(person, info->number, texts[stage], sounds[stage], line);
 }
