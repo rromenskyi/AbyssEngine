@@ -72,6 +72,10 @@ static const Region regions[] = {
      .passes     = {108},
      .inhabitant = 27}, // Has the hammer
     {.level = 108, .passes = {107}, .quest = QUEST_DIABLO + 1}, // He only comes when all seals are open
+    {.level = 109, .passes = {110}},
+    {.level = 110, .passes = {109, 111}},
+    {.level = 111, .passes = {110, 112}},
+    {.level = 112, .passes = {111}},
 };
 
 static const struct {
@@ -84,6 +88,7 @@ static const struct {
     {33,  {{WILDERNESS_SOUTH, 6, 27, 16, {14, 29}}}                                        },
     {75,  {{WILDERNESS_NORTH, 24, 0, 8, {28, 5}}}                                          },
     {103, {{WILDERNESS_EAST, 24, 16, 8, {28, 17}}}                                         },
+    {109, {{WILDERNESS_WEST, 0, 16, 5, {3, 18}}}                                           },
     {40,  {{WILDERNESS_WEST, 0, 8, 12, {3, 13}}}                                           },
 };
 

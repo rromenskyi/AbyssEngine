@@ -2170,6 +2170,9 @@ static void Game__UpdateQuest(SceneGame *scene) {
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
     for (int i = 0; i < AREA_COUNT; i++) {
         Area *area = &scene->areas[i];
+        if (area->monsters != NULL && area->awake && Monsters_IsAsleep(area->monsters, area->sleeper)) {
+            Monsters_Show(area->monsters, area->sleeper); // Whoever controlled them may have left before
+        }
         if (area->monsters != NULL && area->awake && area->boss_count == 0 &&
             Monsters_IsAlive(area->monsters, area->sleeper)) {
             Game__AddBoss(area, area->sleeper); // Counts from now on
@@ -2474,7 +2477,8 @@ static bool Game__UseThing(SceneGame *scene, int index) {
             GamePanels_ShowMessage(scene->panels, "There is nothing left");
             return false;
         }
-        if (GamePanels_GetQuest(scene->panels, QUEST_GUARDIAN) < QUEST_STAGE_DONE) {
+        if (GamePanels_GetQuest(scene->panels, QUEST_GUARDIAN) < QUEST_STAGE_DONE &&
+            GamePanels_GetQuest(scene->panels, QUEST_FORGE) < QUEST_STAGE_GIVEN) { // Cain gives one to those without
             GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "You have nothing to destroy here");
             return false;
         }

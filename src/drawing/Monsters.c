@@ -34,6 +34,7 @@
 #define JUMP_DISTANCE   10    // Those further away did not walk there
 #define RECORD_UNIT     256.0
 #define RECORD_LIFE     65535.0
+#define RECORD_ASLEEP   1       // The life of a dead monster that was never there yet
 #define UNKNOWN_TIME    3000    // How long effects still last after taking control
 #define DENSITY_UNIT    1000000 // Open subtiles for as many groups as the density in the table says, our own choice
 #define CRYPT_DENSITY   1400
@@ -216,6 +217,7 @@ typedef struct Monster {
     double             poison; // Damage per millisecond
     int                aura_percent;
     bool               used;         // There is nothing left of the corpse
+    bool               asleep;       // Was never there yet, see Monsters_Hide
     bool               raised;       // By a shaman
     int                raising;      // The dead monster a shaman is raising, or NOBODY
     bool               casting;      // The attack is a spell
@@ -2261,16 +2263,20 @@ void Monsters_Hide(Monsters *monsters, int index) {
     monster->state   = MONSTER_STATE_DEAD;
     monster->life    = 0;
     monster->used    = true;
+    monster->asleep  = true;
 }
+
+bool Monsters_IsAsleep(const Monsters *monsters, int index) { return monsters->monsters[index].asleep; }
 
 void Monsters_Show(Monsters *monsters, int index) {
     Monster *monster = &monsters->monsters[index];
-    if (monsters->remote) {
+    if (monsters->remote || !monster->asleep) {
         return;
     }
-    monster->life  = monster->max_life;
-    monster->used  = false;
-    monster->fresh = true;
+    monster->asleep = false;
+    monster->life   = monster->max_life;
+    monster->used   = false;
+    monster->fresh  = true;
     Monsters__SetState(monster, MONSTER_STATE_CHASE);
     Character_SetMode(monster->character, CHARACTER_MODE_NEUTRAL);
 }
@@ -2338,7 +2344,7 @@ static MonsterRecord Monsters__CreateRecord(const Monster *monster, int index) {
                            .once          = motion.once,
                            .plays         = motion.plays,
                            .facing        = motion.facing,
-                           .life          = (uint16_t)SDL_min(life, RECORD_LIFE),
+                           .life          = monster->asleep ? RECORD_ASLEEP : (uint16_t)SDL_min(life, RECORD_LIFE),
                            .curse         = (uint8_t)monster->curse,
                            .curse_percent = (uint16_t)SDL_clamp(monster->curse_percent, 0, UINT16_MAX),
                            .aura          = (uint8_t)monster->aura,
@@ -2393,7 +2399,8 @@ bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool 
     const bool            alive   = monster->state < MONSTER_STATE_DYING;
     const bool            dies    = alive && record->state >= MONSTER_STATE_DYING;
     monster->state                = (MonsterState)record->state;
-    monster->life                 = monster->max_life * (record->life / RECORD_LIFE);
+    monster->asleep               = record->state == MONSTER_STATE_DEAD && record->life == RECORD_ASLEEP;
+    monster->life                 = monster->asleep ? 0 : monster->max_life * (record->life / RECORD_LIFE);
     monster->curse                = (Curse)record->curse;
     monster->curse_percent        = record->curse_percent;
     monster->aura                 = (Curse)record->aura;

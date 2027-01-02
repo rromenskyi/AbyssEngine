@@ -85,8 +85,10 @@ bool Quests_IsOffered(QuestId quest, const int stages[QUEST_COUNT]) {
 }
 
 // In the fourth act there are fewer texts, and some have other names
-static bool Quests__GetLastLine(QuestId quest, Person person, int stage, const char *text, const char *sound,
-                                SpokenLine *line) {
+static bool Quests__GetLastLine(QuestId quest, Person person, const int stages[QUEST_COUNT], const char *text,
+                                const char *sound, SpokenLine *line) {
+    const int  stage     = stages[quest];
+    const bool has_stone = stages[QUEST_GUARDIAN] >= QUEST_STAGE_DONE;
     if (Conversation_IsSilent(person)) {
         return false;
     }
@@ -101,8 +103,8 @@ static bool Quests__GetLastLine(QuestId quest, Person person, int stage, const c
         if (person != PERSON_CAIN_4 || (stage != QUEST_STAGE_UNKNOWN && !done)) {
             return false;
         }
-        text  = done ? "Successful" : "InitHasStone";
-        sound = done ? "SUCCESS" : "INIT_HAS_STONE";
+        text  = done ? "Successful" : (has_stone ? "InitHasStone" : "InitNoStone");
+        sound = done ? "SUCCESS" : (has_stone ? "INIT_HAS_STONE" : "INIT_NO_STONE");
     }
     return Conversation_MakeQuestLine(person, quests[quest].number, text, sound, line);
 }
@@ -118,7 +120,7 @@ bool Quests_GetLine(QuestId quest, Person person, const int stages[QUEST_COUNT],
         return false;
     }
     if (info->act == 4) {
-        return Quests__GetLastLine(quest, person, stage, texts[stage], sounds[stage], line);
+        return Quests__GetLastLine(quest, person, stages, texts[stage], sounds[stage], line);
     }
     return Conversation_MakeQuestLine(person, info->number, texts[stage], sounds[stage], line);
 }

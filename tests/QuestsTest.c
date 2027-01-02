@@ -134,6 +134,9 @@ int main(void) {
 
     // The fourth act has fewer texts
     check(stages, QUEST_IZUAL, PERSON_TYRAEL, "A4Q1InitTyrael", "ESOUND_TYRAEL_ACT4_Q1_INIT");
+    stages[QUEST_GUARDIAN] = QUEST_STAGE_ENTERED;
+    check(stages, QUEST_FORGE, PERSON_CAIN_4, "A4Q3InitNoStoneCain", "ESOUND_CAIN_ACT4_Q3_INIT_NO_STONE");
+    stages[QUEST_GUARDIAN] = QUEST_STAGE_DONE;
     check(stages, QUEST_FORGE, PERSON_CAIN_4, "A4Q3InitHasStoneCain", "ESOUND_CAIN_ACT4_Q3_INIT_HAS_STONE");
     stages[QUEST_FORGE] = QUEST_STAGE_GIVEN;
     assert(!Quests_GetLine(QUEST_FORGE, PERSON_CAIN_4, stages, &line));

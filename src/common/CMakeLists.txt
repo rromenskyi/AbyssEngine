@@ -32,6 +32,7 @@ target_sources(${PROJECT_NAME}
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
         Mesa.c Mesa.h
+        Mountain.c Mountain.h
         Message.c Message.h
         MonsterRecord.c MonsterRecord.h
         MpqStream.c MpqStream.h

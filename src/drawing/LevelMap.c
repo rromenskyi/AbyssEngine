@@ -7,6 +7,7 @@
 #include "../common/Logging.h"
 #include "../common/Maze.h"
 #include "../common/Mesa.h"
+#include "../common/Mountain.h"
 #include "../common/Quests.h"
 #include "../common/Regions.h"
 #include "../common/Wilderness.h"
@@ -41,6 +42,7 @@
 #define ACT_3_WAYPOINT   1
 #define ACT_4_WAYPOINT   1
 #define RIVER_TYPE       28
+#define MOUNTAIN_TYPE    31
 #define MESA_TYPE        27
 #define BRIDGE_PRESET    855 // From the river to Diablo
 #define CROSSING_DEPTH   1   // Tiles behind the edge where the other map takes over
@@ -407,7 +409,7 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
     bool possible = map->single || number == TOWER_WAY || (number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY);
     if (map->cave || map->type == DESERT_TYPE || map->type == JUNGLE_TYPE || map->type == KURAST_TYPE ||
-        map->type == MESA_TYPE || map->type == RIVER_TYPE) {
+        map->type == MESA_TYPE || map->type == RIVER_TYPE || map->type == MOUNTAIN_TYPE) {
         possible = number < WORLD_WAYS;
     } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
         possible = number < GRAVEYARD_WAYS;
@@ -1069,6 +1071,30 @@ static void LevelMap__ChooseSpecials(const LevelInfo *info, MazePlan *plan, uint
     }
 }
 
+static bool LevelMap__LoadMountain(LevelMap *map, const LevelInfo *info, const DataTable *types,
+                                   const DataTable *presets, const Palette *palette, uint32_t seed) {
+    Wilderness         mountain;
+    const MountainKind kind =
+        info->id == LEVEL_ID_TUNDRA ? MOUNTAIN_TUNDRA : (MountainKind)(info->id - LEVEL_ID_FOOTHILLS);
+    if (!LevelMap__LoadTileSets(&map->wilderness_tiles, types, info->type, ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the mountain cannot be loaded");
+        return false;
+    }
+    Mountain_Generate(&mountain, kind, seed);
+    LevelMap__Describe(map, info);
+    LevelMap__LoadWays(map, info);
+    LevelMap__UseWilderness(map, &mountain);
+    if (!LevelMap__PlacePieces(map, presets, &mountain, palette, seed)) {
+        return false;
+    }
+    LevelMap__FillRock(map);
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
+    if (map->start.x == 0) {
+        map->start = mountain.pass_count > 0 ? LevelMap_GetArrival(map, 0) : map->warps[0].cell;
+    }
+    return true;
+}
+
 static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataTable *types, const DataTable *presets,
                                const Palette *palette, uint32_t seed) {
     size_t style = 0;
@@ -1276,6 +1302,9 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
     } else if (info->build == LEVEL_BUILD_OUTDOOR &&
                ((level_id >= LEVEL_ID_STEPPES && level_id <= LEVEL_ID_DAMNED) || level_id == LEVEL_ID_SANCTUARY)) {
         loaded = LevelMap__LoadMesa(result, info, types, presets, palette, seed);
+    } else if (info->build == LEVEL_BUILD_OUTDOOR &&
+               ((level_id >= LEVEL_ID_FOOTHILLS && level_id <= LEVEL_ID_PLATEAU) || level_id == LEVEL_ID_TUNDRA)) {
+        loaded = LevelMap__LoadMountain(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR) {
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
     }

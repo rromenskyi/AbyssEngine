@@ -48,7 +48,8 @@ bool Monsters_ApplyRecord(Monsters *monsters, const MonsterRecord *record, bool 
 // its home, or far away from the start if that is NULL.
 // Hides a monster as if it had never been there, until it is called
 void Monsters_Hide(Monsters *monsters, int index);
-void Monsters_Show(Monsters *monsters, int index); // Does nothing if somebody else controls them
+void Monsters_Show(Monsters *monsters, int index);           // Only if it is hidden and nobody else controls them
+bool Monsters_IsAsleep(const Monsters *monsters, int index); // Hidden and never called
 
 int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home);
 
