@@ -41,3 +41,20 @@ void Draw_Outline(const SDL_Rect *area) {
     const SDL_FRect to = Draw__GetArea(area);
     SDL_RenderRect(sdl_renderer, &to);
 }
+
+void Draw_Panel(const SDL_Rect *area) {
+    const SDL_Rect edges[] = {
+        {area->x,               area->y,               area->w, 1      },
+        {area->x,               area->y + area->h - 1, area->w, 1      },
+        {area->x,               area->y,               1,       area->h},
+        {area->x + area->w - 1, area->y,               1,       area->h}
+    };
+    SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xB0);
+    Draw_Fill(area);
+    SDL_SetRenderDrawColor(sdl_renderer, 0x90, 0x7C, 0x48, 0xFF);
+    for (int i = 0; i < 4; i++) {
+        Draw_Fill(&edges[i]);
+    }
+    SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF); // Used to clear the screen
+}

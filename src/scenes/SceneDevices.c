@@ -4,6 +4,7 @@
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
 #include "../drawing/Button.h"
+#include "../drawing/Draw.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
 #include "../drawing/TextBox.h"
@@ -13,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CENTER_X      317 // Of the frame in the background
+#define CENTER_X      400
 #define CODE_Y        93
 #define ENTER_Y       172
 #define DEVICES_Y     265
@@ -94,7 +95,7 @@ static void Devices__ListDeleted(SceneDevices *scene) {
         snprintf(text, sizeof(text), "%s, LEVEL %d", list[i].name, list[i].level);
         scene->deleted_ids[scene->deleted_count] = list[i].id;
         scene->restore_buttons[scene->deleted_count] =
-            Button_Create(BUTTON_STYLE_WIDE, text, 181, DELETED_Y + 18 + (scene->deleted_count * BUTTON_HEIGHT));
+            Button_Create(BUTTON_STYLE_WIDE, text, 264, DELETED_Y + 18 + (scene->deleted_count * BUTTON_HEIGHT));
         scene->deleted_count++;
     }
     free(list);
@@ -108,7 +109,7 @@ void *Devices_Create(void) {
     HeroSync_StartPairing();
     result->escape_was_down = true;
     result->enter_was_down  = true;
-    result->background      = Sprite_Create(CHARACTER_SELECT_SCREEN, PALETTE_SKY);
+    result->background      = Sprite_Create(NETWORK_SCREEN, PALETTE_SKY);
     result->title           = Devices__CreateLabel(FONTS_FONT42, "MY DEVICES");
     result->code_title  = Devices__CreateLabel(FONTS_FONT16, "Open this page on both devices. The code of this one is");
     result->code        = Devices__CreateLabel(FONTS_FONT42, "");
@@ -121,11 +122,11 @@ void *Devices_Create(void) {
         Label_SetColor(result->devices[i], 0xD8, 0xC4, 0x80, 0xFF);
     }
     Label_SetColor(result->news, 0xFF, 0xC0, 0x60, 0xFF);
-    result->connect_button = Button_Create(BUTTON_STYLE_MEDIUM, "CONNECT", 347, ENTER_Y + 20);
+    result->connect_button = Button_Create(BUTTON_STYLE_MEDIUM, "CONNECT", 430, ENTER_Y + 20);
     result->back_button    = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->more_button    = Button_Create(BUTTON_STYLE_SMALL, "MORE", 470, DELETED_Y + 18);
+    result->more_button    = Button_Create(BUTTON_STYLE_SMALL, "MORE", 553, DELETED_Y + 18);
     result->forget_button  = Button_Create(BUTTON_STYLE_MEDIUM, "LEAVE", 630, 537);
-    result->text_box       = TextBox_Create(167, ENTER_Y + 25, SYNC_CODE_LENGTH, Devices__FilterCode);
+    result->text_box       = TextBox_Create(250, ENTER_Y + 25, SYNC_CODE_LENGTH, Devices__FilterCode);
     Devices__ListDeleted(result);
     return result;
 }
@@ -133,6 +134,7 @@ void *Devices_Create(void) {
 void Devices_Render(void *scene_ref) {
     const SceneDevices *scene = (SceneDevices *)scene_ref;
     Sprite_DrawMulti(scene->background, 0, 0, 0, 4, 3);
+    Draw_Panel(&(SDL_Rect){120, 82, 560, 400});
     Label_Draw(scene->title, CENTER_X, 30);
     Label_Draw(scene->code_title, CENTER_X, CODE_Y);
     Label_Draw(scene->code, CENTER_X, CODE_Y + 22);

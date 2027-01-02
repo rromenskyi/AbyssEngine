@@ -9,6 +9,7 @@
 
 // -- Main Menu
 #define TRADEMARK_SCREEN   "/data/global/ui/FrontEnd/trademarkscreenEXP.DC6"
+#define NETWORK_SCREEN     "/data/global/ui/FrontEnd/TCPIPscreen.dc6"
 #define GAME_SELECT_SCREEN "/data/global/ui/FrontEnd/gameselectscreenEXP.DC6"
 #define D2LOGO_BLACK_LEFT  "/data/global/ui/FrontEnd/D2logoBlackLeft.DC6"
 #define D2LOGO_BLACK_RIGHT "/data/global/ui/FrontEnd/D2logoBlackRight.DC6"
