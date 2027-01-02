@@ -43,6 +43,7 @@ target_sources(${PROJECT_NAME}
         SkillText.c SkillText.h
         Skills.c Skills.h
         Stamina.c Stamina.h
+        Tactics.c Tactics.h
         SyncHome.c SyncHome.h
         SyncPeer.c SyncPeer.h
         TextLines.c TextLines.h

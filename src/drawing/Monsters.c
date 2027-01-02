@@ -5,6 +5,7 @@
 #include "../common/GameText.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
+#include "../common/Tactics.h"
 #include "../common/Walker.h"
 #include "../types/DataTable.h"
 #include "Character.h"
@@ -75,6 +76,17 @@
 #define RAISE_DISTANCE 12
 #define SHOT_PAUSE     700 // Between two arrows
 #define NO_MISSILE_ROW 65535
+#define SURROUND_SIGHT 8   // How far around the target the others count
+#define SURROUND_CLOSE 1.4 // In the end they stand here
+#define SURROUND_ROOM  2   // More than they can reach, while they go around
+#define ALARM_DISTANCE 10  // How far away friends hear that somebody has found an enemy
+#define RETREAT_NEAR   4   // Those who shoot do not like anybody closer
+#define RETREAT_TIME   900
+#define RETREAT_PAUSE  5000 // Long enough to catch them
+#define HURT_PART      0.25 // Of the life, the wounded may give up for a moment
+#define HURT_CHANCE    50   // Percent
+#define HURT_TIME      1800
+#define FRIEND_SIGHT   25
 #define SPELL_PAUSE    1800 // Milliseconds
 #define SPELL_DAMAGE   2    // As often as with the staff
 
@@ -191,19 +203,24 @@ typedef struct Monster {
     uint32_t           poison_time;
     double             poison; // Damage per millisecond
     int                aura_percent;
-    bool               used;       // There is nothing left of the corpse
-    bool               raised;     // By a shaman
-    int                raising;    // The dead monster a shaman is raising, or NOBODY
-    bool               casting;    // The attack is a spell
-    bool               calling;    // The spell calls the dead
-    bool               called;     // Out of its grave
-    uint32_t           call_time;  // Until the next spell of that kind
-    MonsterKind       *own_kind;   // Of an ally, NULL for others
-    int                skill;      // That called the ally
-    int                blows;      // An ally still has, or zero if there is no limit
-    int                target;     // The monster an ally attacks
-    uint32_t           life_time;  // Milliseconds until an ally leaves, or zero
-    uint32_t           pulse_time; // Until its aura works again
+    bool               used;         // There is nothing left of the corpse
+    bool               raised;       // By a shaman
+    int                raising;      // The dead monster a shaman is raising, or NOBODY
+    bool               casting;      // The attack is a spell
+    bool               calling;      // The spell calls the dead
+    bool               called;       // Out of its grave
+    uint32_t           call_time;    // Until the next spell of that kind
+    int                side;         // Of the target, where it attacks, or NOBODY
+    bool               circling;     // On the way to that side
+    bool               warned;       // Has told the friends about the enemy
+    bool               gave_up;      // Once, because of its wounds
+    uint32_t           retreat_time; // Until it may step back again
+    MonsterKind       *own_kind;     // Of an ally, NULL for others
+    int                skill;        // That called the ally
+    int                blows;        // An ally still has, or zero if there is no limit
+    int                target;       // The monster an ally attacks
+    uint32_t           life_time;    // Milliseconds until an ally leaves, or zero
+    uint32_t           pulse_time;   // Until its aura works again
     SummonShot         shot;
     double             seen_x; // Where it is according to the player who controls it
     double             seen_y;
@@ -430,7 +447,7 @@ static bool Monsters__IsFarFromTown(const LevelMap *map, int x, int y) {
 
 static void Monsters__Add(Monsters *monsters, const MonsterKind *kind, PathPoint cell) {
     Monster *monster = &monsters->monsters[monsters->count++];
-    *monster         = (Monster){.kind = kind, .home = cell, .raising = NOBODY};
+    *monster         = (Monster){.kind = kind, .home = cell, .raising = NOBODY, .side = NOBODY};
     Walker_Place(&monster->walker, cell);
     monster->max_life   = Monsters__Random(monsters, kind->min_life, kind->max_life);
     monster->life       = monster->max_life;
@@ -718,6 +735,7 @@ static bool Monsters__IsTraitor(const Monster *monster) {
 static void Monsters__SetState(Monster *monster, MonsterState state) {
     monster->state      = state;
     monster->think_time = 0;
+    monster->circling   = false;
     if (state != MONSTER_STATE_CHASE) {
         Walker_Stop(&monster->walker);
     }
@@ -880,11 +898,87 @@ static bool Monsters__StartShot(Monsters *monsters, Monster *monster, double tar
     return true;
 }
 
+// Whether somebody fights at close range for a place next to the target
+static bool Monsters__IsAttacker(const Monster *monster) {
+    return (monster->state == MONSTER_STATE_CHASE || monster->state == MONSTER_STATE_ATTACK ||
+            monster->state == MONSTER_STATE_HIT) &&
+           !monster->kind->raven && !monster->kind->shaman && monster->kind->missile == 0;
+}
+
+// Attacks from a side where there is still room. Returns false if the way around is blocked.
+static bool Monsters__Surround(Monsters *monsters, Monster *monster, const PathGrid *grid, double x, double y) {
+    int taken[TACTICS_SIDES] = {0};
+    for (size_t i = 0; i < monsters->count; i++) {
+        const Monster *other = &monsters->monsters[i];
+        if (other != monster && other->side != NOBODY && Monsters__IsAttacker(other) &&
+            Monsters__GetDistance(other, x, y) < SURROUND_SIGHT) {
+            taken[other->side]++;
+        }
+    }
+    const int          own    = Tactics_GetSide(monster->walker.x - x, monster->walker.y - y);
+    const int          side   = Tactics_ChooseSide(own, taken);
+    const TacticsPoint target = {x, y};
+    const TacticsPoint step  = Tactics_GetStep(target, own, side, SURROUND_CLOSE, monster->kind->reach + SURROUND_ROOM);
+    const PathPoint    cell  = {(int)floor(step.x), (int)floor(step.y)};
+    const Walker       there = {.x = cell.x + 0.5, .y = cell.y + 0.5};
+    monster->side            = side;
+    monster->circling        = false;
+    if (PathFinder_IsBlocked(grid, cell.x, cell.y) ||
+        !Walker_IsWayFree(&there, grid, (PathPoint){(int)floor(x), (int)floor(y)})) {
+        monster->side = own;
+        return false;
+    }
+    monster->circling = side != own;
+    Walker_GoTo(&monster->walker, grid, cell);
+    return true;
+}
+
+// Friends nearby that do not know of the enemy yet come, too, but not all at once
+static void Monsters__Alarm(Monsters *monsters, Monster *monster) {
+    const PathGrid cover = LevelMap_GetCover(monsters->map);
+    if (monster->warned) {
+        return;
+    }
+    monster->warned = true;
+    for (size_t i = 0; i < monsters->count; i++) {
+        Monster *friend      = &monsters->monsters[i];
+        const PathPoint cell = {(int)floor(friend->walker.x), (int)floor(friend->walker.y)};
+        if (friend->state == MONSTER_STATE_IDLE && !Monsters__IsTraitor(friend) &&
+            Monsters__GetDistance(monster, friend->walker.x, friend->walker.y) < ALARM_DISTANCE &&
+            Walker_IsWayFree(&monster->walker, &cover, cell)) {
+            Monsters__SetState(friend, MONSTER_STATE_CHASE);
+            friend->warned     = true; // Or all of the level would come
+            friend->think_time = (uint32_t)Monsters__Random(monsters, THINK_TIME / 2, THINK_TIME * 2);
+        }
+    }
+}
+
+// The nearest friend that is further away from the enemy, or NULL
+static const Monster *Monsters__FindFriend(const Monsters *monsters, const Monster *monster, double x, double y) {
+    const Monster *result   = NULL;
+    double         shortest = FRIEND_SIGHT;
+    const double   danger   = Monsters__GetDistance(monster, x, y);
+    for (size_t i = 0; i < monsters->count; i++) {
+        const Monster *friend = &monsters->monsters[i];
+        const double distance = Monsters__GetDistance(monster, friend->walker.x, friend->walker.y);
+        if (friend != monster && friend->state < MONSTER_STATE_DYING && friend->state != MONSTER_STATE_FLEE &&
+            distance < shortest && distance > ALARM_DISTANCE / 2.0 &&
+            Monsters__GetDistance(friend, x, y) > danger + (distance / 2)) {
+            result   = friend;
+            shortest = distance;
+        }
+    }
+    return result;
+}
+
 static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid *grid, bool has_hero, double hero_x,
                             double hero_y) {
     const double distance = Monsters__GetDistance(monster, hero_x, hero_y);
     if (monster->state == MONSTER_STATE_FLEE) {
-        if (monster->walker.path == NULL && distance > 0) {
+        const Monster *friend = monster->gave_up ? Monsters__FindFriend(monsters, monster, hero_x, hero_y) : NULL;
+        if (friend != NULL && monster->walker.path == NULL) {
+            Monsters__GoNear(monsters, monster, grid, friend->walker.x, friend->walker.y, 1);
+        } else if (monster->walker.path == NULL && distance > 0) {
             const double x = monster->walker.x + ((monster->walker.x - hero_x) * FLEE_DISTANCE / distance);
             const double y = monster->walker.y + ((monster->walker.y - hero_y) * FLEE_DISTANCE / distance);
             Monsters__GoNear(monsters, monster, grid, x, y, WANDER_RADIUS);
@@ -895,6 +989,7 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
     if (has_hero && distance < (monster->state == MONSTER_STATE_CHASE ? LOSE_DISTANCE : SIGHT_DISTANCE)) {
         monster->state       = MONSTER_STATE_CHASE;
         const PathGrid cover = LevelMap_GetCover(monsters->map);
+        Monsters__Alarm(monsters, monster);
         if (monster->kind->raven) {
             GameSound_Play(&monsters->taunt_sound);
             monsters->taunt_sound = (GameSound){0};
@@ -906,15 +1001,26 @@ static void Monsters__Think(Monsters *monsters, Monster *monster, const PathGrid
             return;
         }
         const bool shooter = monster->kind->shaman || monster->kind->missile > 0;
+        if (shooter && distance < RETREAT_NEAR && monster->retreat_time == 0) {
+            monster->retreat_time = RETREAT_PAUSE;
+            monster->flee_time    = RETREAT_TIME;
+            Monsters__SetState(monster, MONSTER_STATE_FLEE);
+            return;
+        }
         if (shooter && distance < KEEP_DISTANCE &&
             Walker_IsWayFree(&monster->walker, &cover, (PathPoint){(int)floor(hero_x), (int)floor(hero_y)})) {
             Walker_Stop(&monster->walker);
             monster->think_time = THINK_TIME;
             return;
         }
+        monster->think_time = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
+        if (!shooter && distance < SURROUND_SIGHT && Monsters__Surround(monsters, monster, grid, hero_x, hero_y)) {
+            return;
+        }
+        monster->side     = NOBODY;
+        monster->circling = false;
         // Do not all go to the same place
         Monsters__GoNear(monsters, monster, grid, hero_x, hero_y, distance > monster->kind->reach ? 1 : 0);
-        monster->think_time = THINK_TIME + (uint32_t)Monsters__Random(monsters, 0, THINK_TIME);
         return;
     }
     if (monster->state == MONSTER_STATE_CHASE) {
@@ -933,7 +1039,8 @@ static void Monsters__Walk(Monsters *monsters, Monster *monster, uint64_t delta,
     double       move_x  = 0;
     double       move_y  = 0;
     bool         walking = false;
-    if (monster->state != MONSTER_STATE_CHASE || !Monsters__IsCrowded(monsters, monster, hero_x, hero_y)) {
+    if (monster->state != MONSTER_STATE_CHASE || monster->circling ||
+        !Monsters__IsCrowded(monsters, monster, hero_x, hero_y)) {
         walking = Walker_Move(&monster->walker, speed * (double)delta / 1000.0, &move_x, &move_y);
     }
     if (LevelMap_IsTownAt(monsters->map, monster->walker.x, monster->walker.y)) {
@@ -1030,10 +1137,11 @@ static int Monsters__UpdateOne(Monsters *monsters, Monster *monster, const PathG
         hero = NULL;
     }
     Character_Update(monster->character, delta);
-    monster->think_time  -= SDL_min(monster->think_time, step);
-    monster->attack_time -= SDL_min(monster->attack_time, step);
-    monster->flee_time   -= SDL_min(monster->flee_time, step);
-    monster->call_time   -= SDL_min(monster->call_time, step);
+    monster->think_time   -= SDL_min(monster->think_time, step);
+    monster->attack_time  -= SDL_min(monster->attack_time, step);
+    monster->flee_time    -= SDL_min(monster->flee_time, step);
+    monster->call_time    -= SDL_min(monster->call_time, step);
+    monster->retreat_time -= SDL_min(monster->retreat_time, step);
 
     const double distance = Monsters__GetDistance(monster, hero_x, hero_y);
     switch (monster->state) {
@@ -2076,6 +2184,7 @@ void Monsters_SetRemote(Monsters *monsters, bool remote) {
         Monster *monster = &monsters->monsters[i];
         monster->fresh   = true;
         monster->raising = NOBODY;
+        monster->side    = NOBODY;
         monster->casting = false;
         monster->calling = false;
         Walker_Stop(&monster->walker);
@@ -2296,11 +2405,23 @@ static void Monsters__TakeBlow(Monsters *monsters, Monster *monster, const Monst
     if (blow->push > 0 && !monster->kind->unique) {
         Monsters__Push(monsters, monster, blow->push, blow->x, blow->y);
     }
+    // The dead know no fear, and the great ones are too proud
+    const bool gives_up = !monster->gave_up && monster->life < monster->max_life * HURT_PART &&
+                          !monster->kind->undead && !monster->kind->unique && !monster->kind->raven &&
+                          Monsters__GetCurse(monster, CURSE_TAUNT) == 0 && !Monsters__IsTraitor(monster);
+    if (gives_up) {
+        monster->gave_up   = true; // Or not, but only once
+        monster->flee_time = Monsters__IsLucky(monsters, HURT_CHANCE) ? HURT_TIME : monster->flee_time;
+    }
     if (Combat_IsStaggering((int)blow->damage, monster->max_life)) {
         monster->casting = false;
         Monsters__SetState(monster, MONSTER_STATE_HIT);
         Character_Play(monster->character, CHARACTER_MODE_GET_HIT);
         Monsters__MakeNoise(monsters, monster, NOISE_HIT);
+    } else if (gives_up && monster->flee_time > 0) {
+        monster->warned  = false; // Brings those it finds
+        monster->casting = false;
+        Monsters__SetState(monster, MONSTER_STATE_FLEE);
     } else if (monster->state == MONSTER_STATE_IDLE) {
         Monsters__SetState(monster, MONSTER_STATE_CHASE); // Shots come from further away than it can see
     }

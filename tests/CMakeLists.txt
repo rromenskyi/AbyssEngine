@@ -170,6 +170,10 @@ add_executable(stamina_test ./StaminaTest.c ../src/common/Stamina.c)
 
 add_test(NAME stamina_test COMMAND $<TARGET_FILE:stamina_test>)
 
+add_executable(tactics_test ./TacticsTest.c ../src/common/Tactics.c)
+
+add_test(NAME tactics_test COMMAND $<TARGET_FILE:tactics_test>)
+
 add_executable(regions_test ./RegionsTest.c ../src/common/Regions.c)
 
 add_test(NAME regions_test COMMAND $<TARGET_FILE:regions_test>)
