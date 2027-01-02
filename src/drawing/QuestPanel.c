@@ -14,7 +14,7 @@
 #define PANEL_QUESTS  6
 #define COLUMNS       3
 #define ACT_COUNT     5
-#define SHOWN_ACTS    4 // That have quests already
+#define SHOWN_ACTS    5 // That have quests already
 #define SHORT_ACT     4 // Only has three quests
 #define SHORT_QUESTS  3
 #define TAB_HEIGHT    30
@@ -159,7 +159,7 @@ static void QuestPanel__Describe(const HeroSave *hero, QuestId quest, int monste
     } else if (stage == QUEST_STAGE_REWARDED || info->texts[stage] == NULL) {
         snprintf(text, size, "%s", GameText_Get("qstsComplete", "Quest completed."));
     } else {
-        snprintf(text, size, "%s", GameText_Get(info->texts[stage], ""));
+        snprintf(text, size, "%s", GameText_Get(info->texts[stage], info->texts[stage]));
     }
     const size_t length = strlen(text);
     if (quest == QUEST_DEN && stage == QUEST_STAGE_ENTERED && monsters_left != UNKNOWN_MONSTER_COUNT) {
@@ -226,6 +226,7 @@ void QuestPanel_Draw(QuestPanel *panel, const HeroSave *hero, int monsters_left,
         const int   stage = hero->quests[quest];
         const char *staff = quest == QUEST_STAFF    ? Quests_GetStaffText(stage)
                             : quest == QUEST_KHALIM ? Quests_GetKhalimText(stage)
+                            : quest == QUEST_ICE    ? Quests_GetIceText((IceQuest)stage)
                                                     : Quests_GetBirdText((BirdQuest)stage);
         snprintf(text, sizeof(text), "%s",
                  staff == NULL ? GameText_Get("noactivequest", "Nobody knows about it yet.") : GameText_Get(staff, ""));

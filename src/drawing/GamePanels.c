@@ -211,11 +211,12 @@ static const char *const tab_names[SHOP_TAB_COUNT] = {[SHOP_TAB_ARMOR]        = 
 
 // Rows of the table of traders
 static const char *const trader_rows[TRADER_COUNT] = {
-    [TRADER_AKARA] = "akara",    [TRADER_GHEED] = "gheed",       [TRADER_CHARSI] = "charsi",
-    [TRADER_FARA] = "fara",      [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan",
-    [TRADER_ELZIX] = "elzix",    [TRADER_HRATLI] = "hratli",     [TRADER_ORMUS] = "ormus",
-    [TRADER_ALKOR] = "alkor",    [TRADER_ASHEARA] = "asheara",   [TRADER_HALBU] = "halbu",
-    [TRADER_JAMELLA] = "jamella"};
+    [TRADER_AKARA] = "akara",     [TRADER_GHEED] = "gheed",       [TRADER_CHARSI] = "charsi",
+    [TRADER_FARA] = "fara",       [TRADER_LYSANDER] = "lysander", [TRADER_DROGNAN] = "drognan",
+    [TRADER_ELZIX] = "elzix",     [TRADER_HRATLI] = "hratli",     [TRADER_ORMUS] = "ormus",
+    [TRADER_ALKOR] = "alkor",     [TRADER_ASHEARA] = "asheara",   [TRADER_HALBU] = "halbu",
+    [TRADER_JAMELLA] = "jamella", [TRADER_LARZUK] = "larzuk",     [TRADER_MALAH] = "malah",
+    [TRADER_ANYA] = "drehya"};
 
 // Column prefixes in the inventory table
 static const char *const slot_columns[EQUIPMENT_SLOT_COUNT] = {
@@ -364,8 +365,10 @@ struct GamePanels {
     uint32_t         hireling_state;                       // Changes with everything that is worn
     bool             hireling_changed;
     uint32_t         repair_time;
-    bool             naming;  // The next item that is clicked gets the name of the hero
-    bool             imbuing; // Or it becomes a rare one, naming is set as well
+    bool             naming;    // The next item that is clicked gets the name of the hero
+    bool             drilling;  // Or it gets sockets
+    bool             engraving; // Or a name without a price
+    bool             imbuing;   // Or it becomes a rare one, naming is set as well
     double           hireling_healing;
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
@@ -1389,6 +1392,9 @@ void GamePanels_SetQuest(GamePanels *panels, QuestId quest, int stage) {
         panels->life += BIRD_QUEST_LIFE;
         GamePanels__ShowMessage(panels, "The Potion of Life makes you stronger for ever");
     }
+    if (quest == QUEST_ICE && stage == ICE_QUEST_THANKED) {
+        GamePanels__ShowMessage(panels, "The scroll of Malah raises all your resistances for ever");
+    }
     GamePanels__Save(panels);
 }
 
@@ -1739,10 +1745,11 @@ static int GamePanels__GetResistance(const GamePanels *panels, ItemStat stat) {
                                  : element == ELEMENT_COLD      ? ITEM_STAT_MAX_COLD_RESISTANCE
                                  : element == ELEMENT_LIGHTNING ? ITEM_STAT_MAX_LIGHTNING_RESISTANCE
                                                                 : ITEM_STAT_MAX_POISON_RESISTANCE;
+    const int          scroll  = panels->hero.quests[QUEST_ICE] >= ICE_QUEST_THANKED ? ICE_QUEST_RESISTANCE : 0;
     const int          max     = RESISTANCE_MAX + GamePanels_GetItemStat(panels, more) +
                     GamePanels_GetItemStat(panels, ITEM_STAT_MAX_ALL_RESISTANCES);
     return SDL_min(GamePanels_GetItemStat(panels, stat) + GamePanels_GetItemStat(panels, ITEM_STAT_ALL_RESISTANCES) +
-                       bonuses.resistances[element],
+                       bonuses.resistances[element] + scroll,
                    SDL_min(max, RESISTANCE_LIMIT));
 }
 
@@ -1853,6 +1860,12 @@ void GamePanels_Revive(GamePanels *panels) {
     panels->mana         = GamePanels__GetMaxMana(panels);
     panels->healing      = 0;
     panels->mana_healing = 0;
+}
+
+void GamePanels_RaiseLevel(GamePanels *panels) {
+    HeroSave *hero   = &panels->hero;
+    hero->experience = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level);
+    GamePanels_AddExperience(panels, 0, hero->level);
 }
 
 void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level) {
@@ -2415,26 +2428,57 @@ static void GamePanels__HealHireling(GamePanels *panels) {
 
 int GamePanels_GetNamePrice(const GamePanels *panels) { return NAME_PRICE + (panels->hero.level * NAME_PRICE_GAIN); }
 
+// Somebody waits for the hero to choose an item
+static void GamePanels__StartService(GamePanels *panels) {
+    panels->naming     = true;
+    panels->imbuing    = false;
+    panels->drilling   = false;
+    panels->engraving  = false;
+    panels->identifier = NO_ITEM;
+    panels->right      = RIGHT_INVENTORY;
+}
+
 void GamePanels_StartNaming(GamePanels *panels) {
     if (panels->hero.gold < GamePanels_GetNamePrice(panels)) {
         GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
-    panels->naming     = true;
-    panels->imbuing    = false;
-    panels->identifier = NO_ITEM;
-    panels->right      = RIGHT_INVENTORY;
+    GamePanels__StartService(panels);
     GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch the item that gets your name"
                                                             : "Click the item that gets your name");
 }
 
 void GamePanels_StartImbuing(GamePanels *panels) {
-    panels->naming     = true;
-    panels->imbuing    = true;
-    panels->identifier = NO_ITEM;
-    panels->right      = RIGHT_INVENTORY;
+    GamePanels__StartService(panels);
+    panels->imbuing = true;
     GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch a plain item without sockets"
                                                             : "Click a plain item without sockets");
+}
+
+void GamePanels_StartDrilling(GamePanels *panels) {
+    GamePanels__StartService(panels);
+    panels->drilling = true;
+    GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch an item without sockets"
+                                                            : "Click an item without sockets");
+}
+
+void GamePanels_StartEngraving(GamePanels *panels) {
+    GamePanels__StartService(panels);
+    panels->engraving = true;
+    GamePanels__ShowMessage(panels, TouchManager_IsActive() ? "Touch the item that gets your name"
+                                                            : "Click the item that gets your name");
+}
+
+static void GamePanels__DrillItem(GamePanels *panels, int index) {
+    InventoryItem *item = index == NO_ITEM ? NULL : &panels->inventory.items[index];
+    panels->naming      = false;
+    if (item == NULL || !ItemMagic_DrillSockets(item->kind, &panels->random, &item->saved)) {
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "Larzuk cannot add sockets to this");
+        return;
+    }
+    GameSound_Play(&panels->repair_sound);
+    GamePanels__ShowMessage(panels, "Larzuk has added sockets");
+    GamePanels_SetQuest(panels, QUEST_SIEGE, QUEST_STAGE_REWARDED);
 }
 
 static void GamePanels__ImbueItem(GamePanels *panels, int index) {
@@ -2463,6 +2507,10 @@ static void GamePanels__NameItem(GamePanels *panels, int index) {
         GamePanels__ImbueItem(panels, index);
         return;
     }
+    if (panels->drilling) {
+        GamePanels__DrillItem(panels, index);
+        return;
+    }
     InventoryItem *item = index == NO_ITEM ? NULL : &panels->inventory.items[index];
     panels->naming      = false;
     if (item == NULL || item->saved.unidentified || item->saved.maker[0] != '\0' ||
@@ -2470,17 +2518,21 @@ static void GamePanels__NameItem(GamePanels *panels, int index) {
         GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "This cannot get a name");
         return;
     }
-    if (panels->hero.gold < GamePanels_GetNamePrice(panels)) { // It may be in the stash by now
+    const int price = panels->engraving ? 0 : GamePanels_GetNamePrice(panels);
+    if (panels->hero.gold < price) { // It may be in the stash by now
         GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You do not have enough gold");
         return;
     }
     char text[ITEM_TITLE_MAX_LENGTH + HERO_NAME_MAX_LENGTH + 8];
     snprintf(item->saved.maker, sizeof(item->saved.maker), "%s", panels->hero.name);
     ItemMagic_DescribeName(&panels->magic, item->kind, &item->saved, text, sizeof(text));
-    panels->hero.gold -= GamePanels_GetNamePrice(panels);
+    panels->hero.gold -= price;
     GameSound_Play(&panels->coin_sound);
     panels->changed = true;
     GamePanels__ShowMessage(panels, text);
+    if (panels->engraving) {
+        GamePanels_SetQuest(panels, QUEST_BETRAYAL, QUEST_STAGE_REWARDED);
+    }
 }
 
 static void GamePanels__ClickItem(GamePanels *panels, int x, int y) {

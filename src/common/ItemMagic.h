@@ -41,6 +41,9 @@ bool ItemMagic_Improve(const MagicTables *tables, const ItemKind *kind, int leve
                        uint32_t *random, HeroItem *item);
 
 void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item); // Only to some plain items
+// To one that has none. Plain items get up to as many as they can have, magic ones up to two, others one. Returns false
+// if that is not possible.
+bool ItemMagic_DrillSockets(const ItemKind *kind, uint32_t *random, HeroItem *item);
 
 // Puts a gem, a rune or a jewel into a free socket. Runes in the right order make a runeword. Returns false if it does
 // not fit.

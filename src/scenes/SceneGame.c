@@ -139,6 +139,16 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define RACK_LEVEL        84  // There are no groups of better weapons
 #define FORGE_GIFTS       4
 #define FORGE_RUNES       11
+#define MAX_SLEEPERS      3
+#define WAVE_COUNT        5
+#define THRONE_SIGHT      40 // Subtiles
+#define CAPTIVES          5  // In each cage
+#define CAGE_ID           58 // Numbers in the layouts
+#define LARZUK_ID         126
+#define FIRST_ANCIENT_ID  24
+#define CAGE_TABLE_ID     508
+#define ANYA_TABLE_ID     558
+#define GIFT_LEVEL        35
 #define SEAL_LORDS        3
 #define MAP_WAYS          16   // To other levels that the map shows at most
 #define TITLE_TIME        3200 // Milliseconds that the name of a new level stays in the middle
@@ -153,6 +163,12 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define NO_AREA    0
 
 // A map with everything on it. Areas stay as they are while the hero is in another one.
+// Monsters that come together
+typedef struct Wave {
+    int first;
+    int count;
+} Wave;
+
 typedef struct Area {
     LevelMap   *map; // NULL until the hero gets there
     Population *population;
@@ -161,8 +177,10 @@ typedef struct Area {
     int         bosses[REGION_GUARDS + 2]; // Their death ends a quest
     int         boss_count;
     bool        boss_dead;
-    int         lords[SEAL_LORDS]; // Guard the seals of Diablo
-    int         sleeper;           // Diablo himself, or NOBODY
+    int         lords[SEAL_LORDS];      // Guard the seals of Diablo
+    int         sleepers[MAX_SLEEPERS]; // Diablo himself, or the Ancients
+    int         sleeper_count;
+    Wave        waves[WAVE_COUNT]; // The servants of Baal
     bool        awake;
 } Area;
 
@@ -218,7 +236,7 @@ typedef struct SceneGame {
     int          wanted_portal; // The hero is walking to
     int          found_warp;    // The way to another area below the mouse, or NO_WARP
     int          wanted_warp;   // The hero is walking to, or NO_WARP
-    bool         imbues;        // Charsi waits for an item
+    int          service;       // The quest whose giver waits for an item, or zero
     bool         escorted;      // The hireling is on the map
     bool         promoted;      // The hireling has a new level
     HeroHireling offers[OFFER_COUNT];
@@ -444,6 +462,9 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 }
 
 // Portals that quests open. They are there for everybody in the company, also for those who have not got that far.
+#define CAGE_COUNT 3
+#define ANYA_X     94 // Where she stands in the town, in subtiles
+#define ANYA_Y     40
 #define SEAL_COUNT 5 // Of Diablo. Each one counts as a passage that is open from then on
 
 typedef enum Passage {
@@ -453,14 +474,35 @@ typedef enum Passage {
     PASSAGE_HELL,
     PASSAGE_DURANCE,
     PASSAGE_SEAL,
-    PASSAGE_COUNT = PASSAGE_SEAL + SEAL_COUNT
+    PASSAGE_CAGE      = PASSAGE_SEAL + SEAL_COUNT,
+    PASSAGE_HARROGATH = PASSAGE_CAGE + CAGE_COUNT, // From the fortress
+    PASSAGE_TEMPLE,                                // Of Nihlathak
+    PASSAGE_ALTAR,                                 // The Ancients have come to life
+    PASSAGE_KEEP,                                  // Behind them
+    PASSAGE_WORLDSTONE,                            // Where Baal went
+    PASSAGE_END,                                   // Back to Harrogath
+    PASSAGE_COUNT
 } Passage;
 
 static int Game__GetPassageArea(Passage passage) {
-    if (passage >= PASSAGE_SEAL) {
+    if (passage >= PASSAGE_SEAL && passage < PASSAGE_CAGE) {
         return LEVEL_ID_SANCTUARY;
     }
+    if (passage >= PASSAGE_CAGE && passage < PASSAGE_HARROGATH) {
+        return LEVEL_ID_HIGHLANDS;
+    }
     switch (passage) {
+    case PASSAGE_HARROGATH:
+        return LEVEL_ID_FORTRESS;
+    case PASSAGE_TEMPLE:
+        return LEVEL_ID_ACT_5_TOWN;
+    case PASSAGE_ALTAR:
+    case PASSAGE_KEEP:
+        return LEVEL_ID_SUMMIT;
+    case PASSAGE_WORLDSTONE:
+        return LEVEL_ID_THRONE;
+    case PASSAGE_END:
+        return LEVEL_ID_WORLDSTONE;
     case PASSAGE_TRISTRAM:
         return LEVEL_ID_STONY_FIELD;
     case PASSAGE_CANYON:
@@ -492,7 +534,16 @@ static bool Game__IsPassageOpen(const SceneGame *scene, Passage passage) {
     case PASSAGE_DURIEL:
         own |= (GamePanels_GetQuest(scene->panels, QUEST_STAFF) & STAFF_QUEST_PLACED) != 0;
         break;
-    default: // Seals are closed again in the next game
+    case PASSAGE_HARROGATH:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_DIABLO) >= QUEST_STAGE_DONE;
+        break;
+    case PASSAGE_TEMPLE:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_BETRAYAL) >= QUEST_STAGE_GIVEN;
+        break;
+    case PASSAGE_KEEP:
+        own |= GamePanels_GetQuest(scene->panels, QUEST_ANCIENTS) >= QUEST_STAGE_DONE;
+        break;
+    default: // Seals and cages are closed again in the next game
         break;
     }
     return own;
@@ -509,6 +560,108 @@ static void Game__AddPortal(const Area *area, PathPoint cell, int level, const c
     Population_AddPortal(area->population, cell, level, palette);
 }
 
+static void Game__Wake(Area *area) {
+    area->awake = true;
+    for (int i = 0; i < area->sleeper_count; i++) {
+        Monsters_Show(area->monsters, area->sleepers[i]);
+    }
+}
+
+// Behind the gates in the mountains, NO_AREA elsewhere
+static int Game__GetHell(int area) {
+    if (area == LEVEL_ID_HIGHLANDS || area == LEVEL_ID_PLATEAU) {
+        return LEVEL_ID_HELL_1 + area - LEVEL_ID_HIGHLANDS;
+    }
+    return area == LEVEL_ID_TUNDRA ? LEVEL_ID_HELL_1 + 2 : NO_AREA;
+}
+
+static bool Game__HasPerson(const Area *area, const char *name) {
+    for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
+        const char *other = Population_GetName(area->population, i);
+        if (other != NULL && strcmp(name, other) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void Game__AddPerson(const Area *area, PathPoint cell, const char *token, const char *name) {
+    if (!Game__HasPerson(area, name)) {
+        Population_AddPerson(area->population, Game__FindFreeSubtile(area->map, cell), token, name, PEOPLE_GROUP_NONE,
+                             PALETTE_ACT_5);
+    }
+}
+
+// Larzuk is in no layout, only the place where he stands. Anya comes after she was freed, and then the traitor leaves.
+static void Game__PlaceTownspeople(const SceneGame *scene, const Area *area) {
+    uint32_t         count;
+    const DS1Object *objects = LevelMap_GetObjects(area->map, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        if (objects[i].type == DS1_OBJECT_ITEM && objects[i].id == LARZUK_ID) {
+            Game__AddPerson(area, (PathPoint){objects[i].position.x, objects[i].position.y}, "XR", "Larzuk");
+        }
+    }
+    if (GamePanels_GetQuest(scene->panels, QUEST_ICE) >= ICE_QUEST_FREE) {
+        Population_RemoveGroup(area->population, PEOPLE_GROUP_TRAITOR);
+        Game__AddPerson(area, (PathPoint){ANYA_X, ANYA_Y}, "XS", "Anya");
+    }
+}
+
+// Three cages with soldiers in the highlands
+static void Game__PlaceCages(const Area *area) {
+    uint32_t         count;
+    int              cage    = 0;
+    const DS1Object *objects = LevelMap_GetObjects(area->map, &count);
+    for (uint32_t i = 0; i < count && cage < CAGE_COUNT; i++) {
+        if (objects[i].type != DS1_OBJECT_ITEM || objects[i].id != CAGE_ID) {
+            continue;
+        }
+        const PathPoint cell = {objects[i].position.x, objects[i].position.y};
+        for (int k = 0; k < CAPTIVES; k++) {
+            const PathPoint place = {cell.x - 4 + (k % 3 * 4), cell.y + 4 + (k / 3 * 4)};
+            Population_AddPerson(area->population, place, "0A", NULL, (PeopleGroup)(PEOPLE_GROUP_CAPTIVES + cage),
+                                 PALETTE_ACT_5);
+        }
+        Population_AddThing(area->population, cell, CAGE_TABLE_ID, "Cage", THING_USE_CAGE, cage, PALETTE_ACT_5);
+        cage++;
+    }
+}
+
+// The last ones to come are those who served Baal best
+static void Game__AddWaves(Area *area, PathPoint start, PathPoint home) {
+    for (int i = 0; i < WAVE_COUNT; i++) {
+        char name[32];
+        snprintf(name, sizeof(name), "Baal Subject %d", i + 1);
+        const int first = Monsters_AddUnique(area->monsters, name, start, &home);
+        area->waves[i]  = (Wave){first, first == NOBODY ? 0 : (int)Monsters_GetCount(area->monsters) - first};
+        for (int k = 0; k < area->waves[i].count; k++) {
+            Monsters_Hide(area->monsters, first + k);
+        }
+    }
+}
+
+static bool Game__IsWaveOver(const Area *area, int wave) {
+    for (int i = 0; i < area->waves[wave].count; i++) {
+        const int index = area->waves[wave].first + i;
+        if (Monsters_IsAsleep(area->monsters, index) || Monsters_IsAlive(area->monsters, index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The cage opens for everybody
+static void Game__OpenCage(const SceneGame *scene, int cage) {
+    const Area *area = &scene->areas[LEVEL_ID_HIGHLANDS];
+    for (int i = 0; i < (int)Population_GetCount(area->population); i++) {
+        int number;
+        if (Population_GetUse(area->population, i, &number) == THING_USE_CAGE && number == cage) {
+            Population_Activate(area->population, i);
+        }
+    }
+    Population_RemoveGroup(area->population, (PeopleGroup)(PEOPLE_GROUP_CAPTIVES + cage));
+}
+
 // Lets a seal look open. Behind the last one Diablo waits.
 static void Game__OpenSeal(SceneGame *scene, int seal) {
     Area *area  = &scene->areas[LEVEL_ID_SANCTUARY];
@@ -522,11 +675,36 @@ static void Game__OpenSeal(SceneGame *scene, int seal) {
     for (int i = 0; i < SEAL_COUNT; i++) {
         awake = awake && (scene->passages & (1U << (PASSAGE_SEAL + i))) != 0;
     }
-    if (awake && !area->awake && area->sleeper != NOBODY) {
-        area->awake = true;
-        Monsters_Show(area->monsters, area->sleeper);
+    if (awake && !area->awake && area->sleeper_count > 0) {
+        Game__Wake(area);
         GamePanels_ShowMessage(scene->panels, "Diablo is here");
         Dialog_PlayVoice(scene->dialog, "ESOUND_MONSTER_DIABLO_TAUNT_1");
+    }
+}
+
+// Those that lead into the fifth act and through it
+static void Game__PlaceLastPassage(SceneGame *scene, Passage passage) {
+    Area           *area = &scene->areas[Game__GetPassageArea(passage)];
+    const PathPoint goal = LevelMap_GetGoal(area->map);
+    if (passage == PASSAGE_HARROGATH) {
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), LEVEL_ID_ACT_5_TOWN,
+                        PALETTE_ACT_4);
+    } else if (passage == PASSAGE_TEMPLE) {
+        const PathPoint place = Game__FindFreeSubtile(area->map, (PathPoint){ANYA_X + 8, ANYA_Y + 4});
+        Game__AddPortal(area, place, LEVEL_ID_TEMPLE, PALETTE_ACT_5);
+    } else if (passage == PASSAGE_ALTAR) {
+        Population_RemoveGroup(area->population, PEOPLE_GROUP_STATUES);
+        if (!area->awake && area->sleeper_count > 0) {
+            Game__Wake(area);
+        }
+    } else if (passage == PASSAGE_WORLDSTONE) {
+        Population_RemoveGroup(area->population, PEOPLE_GROUP_THRONE);
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, Game__FindFreeSubtile(area->map, goal)),
+                        LEVEL_ID_WORLDSTONE, PALETTE_ACT_5);
+    } else if (passage == PASSAGE_END) {
+        Game__AddPerson(area, (PathPoint){goal.x + 5, goal.y}, "TY", "Tyrael");
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, Game__FindFreeSubtile(area->map, goal)),
+                        LEVEL_ID_ACT_5_TOWN, PALETTE_ACT_5);
     }
 }
 
@@ -540,8 +718,16 @@ static void Game__PlacePassage(SceneGame *scene, Passage passage) {
         Game__AddPortal(area, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
         return;
     }
-    if (passage >= PASSAGE_SEAL) {
+    if (passage >= PASSAGE_SEAL && passage < PASSAGE_CAGE) {
         Game__OpenSeal(scene, (int)passage - PASSAGE_SEAL);
+        return;
+    }
+    if (passage >= PASSAGE_CAGE && passage < PASSAGE_HARROGATH) {
+        Game__OpenCage(scene, (int)passage - PASSAGE_CAGE);
+        return;
+    }
+    if (passage >= PASSAGE_HARROGATH) {
+        Game__PlaceLastPassage(scene, passage);
         return;
     }
     if (passage == PASSAGE_DURANCE) { // It is there all the time, only the orb has to be gone
@@ -574,6 +760,7 @@ static void Game__UpdateQuestThings(const SceneGame *scene, const Area *area) {
         const ThingUse use = Population_GetUse(area->population, i, &number);
         const bool     done =
             (use == THING_USE_PART && (staff & number) != 0) || (use == THING_USE_RELIC && (khalim & number) != 0) ||
+            (use == THING_USE_ICE && GamePanels_GetQuest(scene->panels, QUEST_ICE) >= ICE_QUEST_FREE) ||
             (use == THING_USE_FORGE && GamePanels_GetQuest(scene->panels, QUEST_FORGE) >= QUEST_STAGE_DONE) ||
             (use == THING_USE_ORB && (khalim & KHALIM_QUEST_SMASHED) != 0) ||
             (use == THING_USE_TOME && GamePanels_GetQuest(scene->panels, QUEST_TOME) >= QUEST_STAGE_DONE) ||
@@ -608,7 +795,18 @@ static void Game__PlaceQuestThings(SceneGame *scene, int id) {
             Game__PlacePassage(scene, (Passage)i);
         }
     }
-    if (id == LEVEL_ID_DURIEL) {
+    if (id == LEVEL_ID_ACT_5_TOWN) {
+        Game__PlaceTownspeople(scene, area);
+    } else if (id == LEVEL_ID_TEMPLE) {
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), LEVEL_ID_ACT_5_TOWN,
+                        PALETTE_ACT_5);
+    } else if (id == LEVEL_ID_WORLDSTONE) {
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), LEVEL_ID_THRONE,
+                        PALETTE_ACT_5);
+    } else if (id >= LEVEL_ID_HELL_1 && id < LEVEL_ID_KEEP) {
+        const int outside = id == LEVEL_ID_HELL_1 + 2 ? LEVEL_ID_TUNDRA : LEVEL_ID_HIGHLANDS + id - LEVEL_ID_HELL_1;
+        Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)), outside, PALETTE_ACT_5);
+    } else if (id == LEVEL_ID_DURIEL) {
         Game__AddPortal(area, Game__FindPortalPlace(area->map, LevelMap_GetStart(area->map)),
                         Game__GetPassageArea(PASSAGE_DURIEL), PALETTE_ACT_2);
     } else if (id == LEVEL_ID_TRISTRAM) {
@@ -698,6 +896,14 @@ static bool Game__AreBossesDead(const Area *area) {
     return result;
 }
 
+static void Game__AddSleeper(Area *area, const char *name, PathPoint home) {
+    const int sleeper = area->sleeper_count < MAX_SLEEPERS ? Monsters_AddBoss(area->monsters, name, home) : NOBODY;
+    if (sleeper != NOBODY) {
+        area->sleepers[area->sleeper_count++] = sleeper;
+        Monsters_Hide(area->monsters, sleeper);
+    }
+}
+
 // Three lords of hell stand at the seals, Diablo sleeps in the middle
 static void Game__AddLords(Area *area, PathPoint start, PathPoint home) {
     static const struct {
@@ -718,10 +924,39 @@ static void Game__AddLords(Area *area, PathPoint start, PathPoint home) {
             }
         }
     }
-    area->sleeper = Monsters_AddBoss(area->monsters, "Diablo", home);
-    if (area->sleeper != NOBODY) {
-        Monsters_Hide(area->monsters, area->sleeper);
+    Game__AddSleeper(area, "Diablo", home);
+}
+
+// They stand on the summit as statues, until somebody touches the altar
+static void Game__AddAncients(Area *area) {
+    uint32_t         count;
+    const DS1Object *objects = LevelMap_GetObjects(area->map, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        if (objects[i].type == DS1_OBJECT_CHARACTER && objects[i].id >= FIRST_ANCIENT_ID &&
+            objects[i].id < FIRST_ANCIENT_ID + MAX_SLEEPERS) {
+            char name[32];
+            snprintf(name, sizeof(name), "Ancient Barbarian %d", (int)objects[i].id - FIRST_ANCIENT_ID + 1);
+            Game__AddSleeper(area, name, (PathPoint){objects[i].position.x, objects[i].position.y});
+        }
     }
+}
+
+// The closest place to another one that heroes can walk to
+static PathPoint Game__FindReachable(const LevelMap *map, PathPoint start, PathPoint wanted) {
+    const PathGrid grid      = LevelMap_GetCollision(map);
+    bool          *reachable = PathFinder_FindReachable(&grid, start);
+    PathPoint      result    = start;
+    FAIL_IF_NULL(reachable);
+    double best = hypot(start.x - wanted.x, start.y - wanted.y);
+    for (int i = 0; i < grid.width * grid.height; i++) {
+        const double distance = hypot((i % grid.width) - wanted.x, (i / grid.width) - wanted.y);
+        if (reachable[i] && distance < best) {
+            best   = distance;
+            result = (PathPoint){i % grid.width, i / grid.width};
+        }
+    }
+    free(reachable);
+    return result;
 }
 
 static bool Game__LoadArea(SceneGame *scene, int id) {
@@ -753,9 +988,17 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
         area->boss_count = 0; // Nobody else matters
         Game__AddBoss(area, Monsters_AddBoss(area->monsters, region->boss, home));
     }
-    area->sleeper = NOBODY;
     if (id == LEVEL_ID_SANCTUARY) {
         Game__AddLords(area, start, home);
+    } else if (id == LEVEL_ID_SUMMIT) {
+        Game__AddAncients(area);
+    } else if (id == LEVEL_ID_THRONE) {
+        Game__AddWaves(area, start, home);
+    } else if (id == LEVEL_ID_HIGHLANDS) {
+        Game__PlaceCages(area);
+    } else if (id == LEVEL_ID_ICE_CELLAR) {
+        Population_AddThing(area->population, Game__FindReachable(area->map, start, home), ANYA_TABLE_ID, "Anya",
+                            THING_USE_ICE, 0, palette);
     }
     area->loot = Loot_Create(area->map, palette);
     Game__JoinAreas(scene, id); // After the monsters have their places, which are the same for all players
@@ -1566,7 +1809,9 @@ static Person Game__GetAgent(const HeroHireling *hireling) {
 static int Game__CountTravellers(const SceneGame *scene, Person agent, HirelingKind *kinds) {
     int result = 0;
     for (int i = HIRELING_KIND_PRAYER; i < HIRELING_KIND_COUNT; i++) {
-        const bool known = agent != PERSON_ASHEARA || Hirelings_GetOrigin((HirelingKind)i) == HIRELING_ORIGIN_WOLVES;
+        const HirelingOrigin origin = Hirelings_GetOrigin((HirelingKind)i);
+        const bool           known  = (agent != PERSON_ASHEARA || origin == HIRELING_ORIGIN_WOLVES) &&
+                           (agent != PERSON_QUAL_KEHK || origin == HIRELING_ORIGIN_BARBARIANS);
         if (known && Hirelings_GetFirstLevel(GamePanels_GetHirelingTable(scene->panels), (HirelingKind)i) <=
                          GamePanels_GetHeroLevel(scene->panels)) {
             if (kinds != NULL) {
@@ -1587,7 +1832,8 @@ enum Progress {
     PROGRESS_STAFF,
     PROGRESS_PASSAGE,
     PROGRESS_KHALIM,
-    PROGRESS_BIRD
+    PROGRESS_BIRD,
+    PROGRESS_ICE
 };
 
 // What somebody says about a quest, or false if there is nothing to say
@@ -1605,9 +1851,14 @@ static bool Game__GetQuestLine(const SceneGame *scene, int quest, Person person,
     if (quest == QUEST_BIRD) {
         return Conversation_GetBirdLine(person, (BirdQuest)stages[QUEST_BIRD], line);
     }
-    return quest == QUEST_CAIN ? Conversation_GetCainLine(person, Quests_IsOffered(QUEST_CAIN, stages),
-                                                          (CainQuest)stages[QUEST_CAIN], line)
-                               : Quests_GetLine((QuestId)quest, person, stages, line);
+    if (quest == QUEST_CAIN) {
+        return Conversation_GetCainLine(person, Quests_IsOffered(QUEST_CAIN, stages), (CainQuest)stages[QUEST_CAIN],
+                                        line);
+    }
+    const bool said = quest == QUEST_ICE ? Conversation_GetIceLine(person, stages[QUEST_SIEGE] >= QUEST_STAGE_DONE,
+                                                                   (IceQuest)stages[QUEST_ICE], line)
+                                         : Quests_GetLine((QuestId)quest, person, stages, line);
+    return said && GameText_Get(line->text, NULL) != NULL; // Not everybody in the last act has something to say
 }
 
 // Returns the choices for all quests that somebody has something to say about
@@ -1646,14 +1897,15 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
     const unsigned talk     = (1U << DIALOG_CHOICE_INTRODUCTION) | (1U << DIALOG_CHOICE_GOSSIP);
     unsigned       choices  = (1U << DIALOG_CHOICE_LEAVE) | (Conversation_IsSilent(person) ? 0 : talk);
     choices                |= Game__OfferQuests(scene, person);
-    if (person == PERSON_KASHYA || person == PERSON_WARRIV || person == PERSON_ASHEARA) {
+    if (person == PERSON_KASHYA || person == PERSON_WARRIV || person == PERSON_ASHEARA || person == PERSON_QUAL_KEHK) {
         const HeroHireling *hireling = GamePanels_GetHireling(scene->panels);
         const bool          known    = GamePanels_GetQuest(scene->panels, QUEST_RAVEN) == QUEST_STAGE_REWARDED ||
                            GamePanels_GetHeroLevel(scene->panels) >= HIRE_LEVEL;
         const bool travels  = Game__CountTravellers(scene, person, NULL) > 0;
         choices            |= (person == PERSON_KASHYA ? known : travels) ? 1U << DIALOG_CHOICE_HIRE : 0;
         if (hireling->name != 0 && hireling->dead &&
-            (Game__GetAgent(hireling) == person || person == PERSON_ASHEARA)) { // She can help everybody
+            (Game__GetAgent(hireling) == person || person == PERSON_ASHEARA ||
+             person == PERSON_QUAL_KEHK)) { // She can help everybody
             char text[64];
             snprintf(text, sizeof(text), "%s %s: %d", GameText_Get("hireresurrect", "resurrect"),
                      GamePanels_GetHirelingName(hireling), Hirelings_GetRevivalPrice(hireling));
@@ -1671,7 +1923,8 @@ static void Game__OpenDialog(SceneGame *scene, int index) {
         Dialog_SetChoiceText(scene->dialog, DIALOG_CHOICE_NAME, text);
         choices |= 1U << DIALOG_CHOICE_NAME;
     }
-    if (person == PERSON_CAIN || person == PERSON_CAIN_2 || person == PERSON_CAIN_3 || person == PERSON_CAIN_4) {
+    if (person == PERSON_CAIN || person == PERSON_CAIN_2 || person == PERSON_CAIN_3 || person == PERSON_CAIN_4 ||
+        person == PERSON_CAIN_5) {
         choices |= 1U << DIALOG_CHOICE_IDENTIFY;
     }
     const int journey = Game__GetJourney(scene, person);
@@ -1818,6 +2071,26 @@ static bool Game__GiveHireling(SceneGame *scene) {
     return Game__Hire(scene, &gift, 0);
 }
 
+// A weapon or a helmet that only heroes of this class can use
+static void Game__GiveAnyasGift(SceneGame *scene) {
+    static const char *const codes[HERO_CLASS_COUNT] = {
+        [HERO_CLASS_AMAZON] = "am1",  [HERO_CLASS_SORCERESS] = "ob2", [HERO_CLASS_NECROMANCER] = "ne2",
+        [HERO_CLASS_PALADIN] = "pa2", [HERO_CLASS_BARBARIAN] = "ba2", [HERO_CLASS_DRUID] = "dr2",
+        [HERO_CLASS_ASSASSIN] = "ktr"};
+    const char     *code = codes[current_hero.hero_class];
+    const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), code);
+    HeroItem        gift = {.quantity = 0};
+    if (kind == NULL) {
+        Game__GiveRing(scene);
+        return;
+    }
+    ItemMagic_Enchant(GamePanels_GetMagic(scene->panels), kind, GIFT_LEVEL, ITEM_QUALITY_RARE, &scene->random, &gift);
+    gift.unidentified = false;
+    if (!GamePanels_PickUp(scene->panels, kind, &gift)) {
+        Game__Drop(scene, kind, &gift, scene->walker.x, scene->walker.y);
+    }
+}
+
 // The stage of the quest after somebody spoke about it, with everything that comes with it
 static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
     const int old = GamePanels_GetQuest(scene->panels, (QuestId)quest);
@@ -1844,7 +2117,26 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
         GamePanels_SetQuest(scene->panels, QUEST_BIRD, (int)Conversation_AdvanceBird(person, (BirdQuest)old));
         return;
     }
+    if (quest == QUEST_ICE) {
+        const bool offered = GamePanels_GetQuest(scene->panels, QUEST_SIEGE) >= QUEST_STAGE_DONE;
+        const int  next    = (int)Conversation_AdvanceIce(person, offered, (IceQuest)old);
+        if (next != old && next == ICE_QUEST_REWARDED) {
+            Game__GiveAnyasGift(scene);
+        }
+        GamePanels_SetQuest(scene->panels, QUEST_ICE, next);
+        return;
+    }
     const int stage = Quests_Advance((QuestId)quest, person, GamePanels_GetQuests(scene->panels));
+    if (quest == QUEST_RESCUE && old != stage && stage == QUEST_STAGE_REWARDED) {
+        static const char *const runes[] = {"r07", "r08", "r09"};
+        for (size_t i = 0; i < SDL_arraysize(runes); i++) {
+            const ItemKind *kind = ItemTable_Find(GamePanels_GetItemTable(scene->panels), runes[i]);
+            const HeroItem  rune = {.quantity = 0};
+            if (kind != NULL && !GamePanels_PickUp(scene->panels, kind, &rune)) {
+                Game__Drop(scene, kind, &rune, scene->walker.x, scene->walker.y);
+            }
+        }
+    }
     if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED && !Game__GiveHireling(scene)) {
         return;
     }
@@ -1852,12 +2144,23 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
         Game__GiveRing(scene);
     }
     GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
+    if (quest == QUEST_BETRAYAL && old != stage && stage == QUEST_STAGE_GIVEN) {
+        scene->passages |= 1U << PASSAGE_TEMPLE;
+        Game__PlacePassage(scene, PASSAGE_TEMPLE);
+        Game__TellProgress(scene, PROGRESS_PASSAGE, PASSAGE_TEMPLE);
+    }
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
-    if (scene->imbues && !Dialog_IsOpen(scene->dialog)) {
-        scene->imbues = false;
-        GamePanels_StartImbuing(scene->panels);
+    if (scene->service != 0 && !Dialog_IsOpen(scene->dialog)) {
+        if (scene->service == QUEST_TOOLS) {
+            GamePanels_StartImbuing(scene->panels);
+        } else if (scene->service == QUEST_SIEGE) {
+            GamePanels_StartDrilling(scene->panels);
+        } else {
+            GamePanels_StartEngraving(scene->panels);
+        }
+        scene->service = 0;
     }
     if (scene->dead || GamePanels_IsOpen(scene->panels)) {
         Dialog_Close(scene->dialog);
@@ -1879,9 +2182,11 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
             Game__AdvanceQuest(scene, quest, person);
             Game__OpenDialog(scene, index); // There may be something else to talk about now
             Dialog_Say(scene->dialog, &line);
-            if (quest == QUEST_TOOLS && person == PERSON_CHARSI &&
-                GamePanels_GetQuest(scene->panels, QUEST_TOOLS) == QUEST_STAGE_DONE) {
-                scene->imbues = true; // After she said it
+            if (((quest == QUEST_TOOLS && person == PERSON_CHARSI) ||
+                 (quest == QUEST_SIEGE && person == PERSON_LARZUK) ||
+                 (quest == QUEST_BETRAYAL && person == PERSON_ANYA)) &&
+                GamePanels_GetQuest(scene->panels, (QuestId)quest) == QUEST_STAGE_DONE) {
+                scene->service = quest; // After it was said
             }
         }
         return;
@@ -1992,8 +2297,13 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         [QUEST_COUNCIL]  = {"The High Council is dead. Ask Cain what to do",        "COMPLETE_BLACKENED"},
         [QUEST_GUARDIAN] = {"Mephisto is dead. A portal leads into hell",           "COMPLETE_GUARDIAN" },
         [QUEST_IZUAL]    = {"Izual is free. Return to Tyrael for a reward",         "FREE_IZUAL"        },
-        [QUEST_DIABLO]   = {"Diablo is dead. Hell is silent",                       "KILL_DIABLO"       },
+        [QUEST_DIABLO]   = {"Diablo is dead. Tyrael opens a portal to Harrogath",   "KILL_DIABLO"       },
         [QUEST_FORGE]    = {"The Soulstone of Mephisto is destroyed",               NULL                },
+        [QUEST_SIEGE]    = {"Shenk is dead. Return to Larzuk for a reward",         "DEFEAT_OVERSEER"   },
+        [QUEST_RESCUE]   = {"All soldiers are free. Return to Qual-Kehk",           "RESCUED_WUSSIES"   },
+        [QUEST_BETRAYAL] = {"Nihlathak is dead. Return to Anya",                    "DEFEAT_NIHLATHAK"  },
+        [QUEST_ANCIENTS] = {"You are worthy. The way to the Worldstone is open",    NULL                },
+        [QUEST_BAAL]     = {"Baal is dead. You have saved the world",               "DEFEAT_BAAL"       },
     };
     if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
         return;
@@ -2004,6 +2314,12 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
     }
     if (ends[quest].comment != NULL) {
         Game__CommentAct(scene, Quests_GetInfo(quest)->act, ends[quest].comment);
+    }
+    if (quest == QUEST_ANCIENTS) {
+        GamePanels_RaiseLevel(scene->panels); // Their reward is what they know
+        Dialog_PlayVoice(scene->dialog, "ESOUND_ANCIENT_ACT5_REWARD_SPIEL");
+    } else if (quest == QUEST_BAAL) {
+        scene->passages |= 1U << PASSAGE_END;
     }
     Game__UpdateAllQuestThings(scene);
 }
@@ -2074,6 +2390,18 @@ static void Game__FindFigurine(SceneGame *scene) {
     }
 }
 
+static void Game__FreeAnya(SceneGame *scene) {
+    if (GamePanels_GetQuest(scene->panels, QUEST_ICE) < ICE_QUEST_FREE) {
+        GamePanels_SetQuest(scene->panels, QUEST_ICE, ICE_QUEST_FREE);
+        GamePanels_ShowMessage(scene->panels, "Anya is free. Return to Malah for a reward");
+        Dialog_PlayVoice(scene->dialog, "ESOUND_ANYA_ACT5_Q3_RESCUE");
+        Game__UpdateAllQuestThings(scene);
+        if (scene->areas[LEVEL_ID_ACT_5_TOWN].map != NULL) {
+            Game__PlaceQuestThings(scene, LEVEL_ID_ACT_5_TOWN);
+        }
+    }
+}
+
 // Lets things of the quest look as if they were used, in an area that is loaded
 static void Game__ActivateThing(const SceneGame *scene, int area, ThingUse use, int wanted) {
     Population *population = scene->areas[area].population;
@@ -2131,6 +2459,8 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
         Game__AddRelics(scene, stage & ~(int)KHALIM_QUEST_TOLD);
     } else if (progress == PROGRESS_BIRD) {
         Game__FindFigurine(scene);
+    } else if (progress == PROGRESS_ICE) {
+        Game__FreeAnya(scene);
     } else if (progress == PROGRESS_QUEST && stage < QUEST_COUNT && Quests_HasStages((QuestId)stage)) {
         Game__FinishQuest(scene, (QuestId)stage);
     } else if (progress == PROGRESS_CAIN && stage >= CAIN_QUEST_SCROLL && stage <= CAIN_QUEST_RESCUED) {
@@ -2145,17 +2475,59 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
     }
 }
 
+// Baal sends one wave after the other, and leaves after the last one
+static void Game__CallServants(SceneGame *scene) {
+    const Area *area = &scene->areas[LEVEL_ID_THRONE];
+    if (area->monsters == NULL || (scene->passages & (1U << PASSAGE_WORLDSTONE)) != 0) {
+        return;
+    }
+    for (int i = 0; i < WAVE_COUNT; i++) {
+        const Wave *wave = &area->waves[i];
+        if (Game__IsWaveOver(area, i)) {
+            continue;
+        }
+        if (wave->count > 0 && Monsters_IsAsleep(area->monsters, wave->first) && !Monsters_IsRemote(area->monsters)) {
+            const PathPoint throne = LevelMap_GetGoal(area->map);
+            const double    away   = hypot(throne.x - scene->walker.x, throne.y - scene->walker.y);
+            if (i == 0 && (scene->area != LEVEL_ID_THRONE || away > THRONE_SIGHT)) {
+                return;
+            }
+            for (int k = 0; k < wave->count; k++) {
+                Monsters_Show(area->monsters, wave->first + k);
+            }
+            if (scene->area == LEVEL_ID_THRONE) {
+                Dialog_PlayVoice(scene->dialog, "ESOUND_MONSTER_BAAL_TAUNT_1");
+                GamePanels_ShowMessage(scene->panels, "Baal calls his servants");
+            }
+        }
+        return;
+    }
+    scene->passages |= 1U << PASSAGE_WORLDSTONE;
+    Game__PlacePassage(scene, PASSAGE_WORLDSTONE);
+    Game__TellProgress(scene, PROGRESS_PASSAGE, PASSAGE_WORLDSTONE);
+    GamePanels_ShowMessage(scene->panels, "Baal leaves for the Worldstone. His portal is still open");
+}
+
 static void Game__UpdateQuest(SceneGame *scene) {
     if (scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters != NULL) {
         GamePanels_SetMonstersLeft(scene->panels, Monsters_CountAlive(scene->areas[LEVEL_ID_DEN_OF_EVIL].monsters));
     }
     for (int i = 0; i < QUEST_COUNT; i++) {
-        static const char *const comments[QUEST_COUNT] = {
-            [QUEST_DEN] = "FIND_DEN",       [QUEST_RAVEN] = "FIND_BURIAL",      [QUEST_RADAMENT] = "FIND_RADAMENT",
-            [QUEST_SUN] = "FIND_CLAWVIPER", [QUEST_ARCANE] = "FIND_ARCANE",     [QUEST_TOMBS] = "FIND_TOMB_TRUE",
-            [QUEST_TOME] = "FIND_LAMESEN",  [QUEST_COUNCIL] = "FIND_BLACKENED", [QUEST_GUARDIAN] = "FIND_GUARDIAN"};
-        const int old  = GamePanels_GetQuest(scene->panels, (QuestId)i);
-        const int next = (int)Quests_Enter((QuestId)i, scene->area, GamePanels_GetQuests(scene->panels));
+        static const char *const comments[QUEST_COUNT] = {[QUEST_DEN]      = "FIND_DEN",
+                                                          [QUEST_RAVEN]    = "FIND_BURIAL",
+                                                          [QUEST_RADAMENT] = "FIND_RADAMENT",
+                                                          [QUEST_SUN]      = "FIND_CLAWVIPER",
+                                                          [QUEST_ARCANE]   = "FIND_ARCANE",
+                                                          [QUEST_TOMBS]    = "FIND_TOMB_TRUE",
+                                                          [QUEST_TOME]     = "FIND_LAMESEN",
+                                                          [QUEST_COUNCIL]  = "FIND_BLACKENED",
+                                                          [QUEST_GUARDIAN] = "FIND_GUARDIAN",
+                                                          [QUEST_SIEGE]    = "FIND_WILDERNESS",
+                                                          [QUEST_BETRAYAL] = "FIND_NIHLATHAK",
+                                                          [QUEST_ANCIENTS] = "FIND_MOUNTAINTOP",
+                                                          [QUEST_BAAL]     = "FIND_WORLDSTONE"};
+        const int                old                   = GamePanels_GetQuest(scene->panels, (QuestId)i);
+        const int                next = (int)Quests_Enter((QuestId)i, scene->area, GamePanels_GetQuests(scene->panels));
         if (next == old) {
             continue;
         }
@@ -2167,17 +2539,22 @@ static void Game__UpdateQuest(SceneGame *scene) {
             Game__CommentAct(scene, Quests_GetInfo((QuestId)i)->act, comments[i]);
         }
     }
+    Game__CallServants(scene);
+    const unsigned cages = ((1U << CAGE_COUNT) - 1) << PASSAGE_CAGE;
+    if ((scene->passages & cages) == cages) {
+        Game__FinishQuest(scene, QUEST_RESCUE);
+    }
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
     for (int i = 0; i < AREA_COUNT; i++) {
         Area *area = &scene->areas[i];
-        if (area->monsters != NULL && area->awake && Monsters_IsAsleep(area->monsters, area->sleeper)) {
-            Monsters_Show(area->monsters, area->sleeper); // Whoever controlled them may have left before
+        for (int k = 0; area->monsters != NULL && area->awake && k < area->sleeper_count; k++) {
+            Monsters_Show(area->monsters, area->sleepers[k]); // Whoever controlled them may have left before
+            if (area->boss_count == k && !Monsters_IsAsleep(area->monsters, area->sleepers[k])) {
+                Game__AddBoss(area, area->sleepers[k]); // Counts from now on
+            }
         }
-        if (area->monsters != NULL && area->awake && area->boss_count == 0 &&
-            Monsters_IsAlive(area->monsters, area->sleeper)) {
-            Game__AddBoss(area, area->sleeper); // Counts from now on
-        }
-        if (area->monsters == NULL || area->boss_dead || Regions_Find(i)->quest == 0 || !Game__AreBossesDead(area)) {
+        if (area->monsters == NULL || area->boss_dead || Regions_Find(i)->quest == 0 || !Game__AreBossesDead(area) ||
+            area->boss_count < area->sleeper_count) {
             continue;
         }
         const int quest = Regions_Find(i)->quest - 1;
@@ -2381,7 +2758,7 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         }
         return false;
     case THING_USE_PORTAL: {
-        const int other = number;
+        const int other = number != 0 ? number : Game__GetHell(scene->area);
         if (other == NO_AREA || !Game__LoadArea(scene, other)) {
             GamePanels_ShowMessage(scene->panels, "The portal leads nowhere");
             return false;
@@ -2391,7 +2768,8 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         const Population *there = scene->areas[other].population;
         for (int i = 0; i < (int)Population_GetCount(there); i++) { // Where the way back begins
             int back;
-            if (Population_GetUse(there, i, &back) == THING_USE_PORTAL && back == scene->area) {
+            if (Population_GetUse(there, i, &back) == THING_USE_PORTAL &&
+                (back == scene->area || (back == 0 && Game__GetHell(other) == scene->area))) {
                 place = Population_GetSubtile(there, i);
             }
         }
@@ -2500,6 +2878,43 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         Game__FinishQuest(scene, QUEST_FORGE); // Only for this hero, everybody has a stone
         return false;
     }
+    case THING_USE_CAGE: {
+        const int passage = PASSAGE_CAGE + number;
+        if ((scene->passages & (1U << passage)) == 0) {
+            GamePanels_ShowMessage(scene->panels, "The soldiers are free and run back to Harrogath");
+            scene->passages |= 1U << passage;
+            Game__PlacePassage(scene, (Passage)passage);
+            Game__TellProgress(scene, PROGRESS_PASSAGE, passage);
+        }
+        return false;
+    }
+    case THING_USE_ICE: {
+        const int        stage = GamePanels_GetQuest(scene->panels, QUEST_ICE);
+        const SpokenLine line  = {"A5Q3FoundAnyaAnya", "ESOUND_ANYA_ACT5_Q3_FOUND"};
+        if (stage >= ICE_QUEST_FREE) {
+            GamePanels_ShowMessage(scene->panels, "There is nothing left");
+        } else if (stage == ICE_QUEST_POTION) {
+            Game__FreeAnya(scene);
+            Game__TellProgress(scene, PROGRESS_ICE, 0);
+        } else {
+            GamePanels_SetQuest(scene->panels, QUEST_ICE, ICE_QUEST_FOUND);
+            scene->trader = NOBODY;
+            Dialog_Open(scene->dialog, "Anya", 1U << DIALOG_CHOICE_LEAVE);
+            Dialog_Say(scene->dialog, &line);
+        }
+        return false;
+    }
+    case THING_USE_ALTAR_OF_HEAVENS:
+        if (GamePanels_GetQuest(scene->panels, QUEST_ANCIENTS) >= QUEST_STAGE_DONE) {
+            GamePanels_ShowMessage(scene->panels, "The Ancients know that you are worthy");
+        } else if ((scene->passages & (1U << PASSAGE_ALTAR)) == 0) {
+            scene->passages |= 1U << PASSAGE_ALTAR;
+            Game__PlacePassage(scene, PASSAGE_ALTAR);
+            Game__TellProgress(scene, PROGRESS_PASSAGE, PASSAGE_ALTAR);
+            GamePanels_ShowMessage(scene->panels, "The Ancients come to life. Defeat all three of them");
+            Dialog_PlayVoice(scene->dialog, "ESOUND_ANCIENT_ACT5_INTRO");
+        }
+        return false;
     case THING_USE_SEAL: {
         static const int guards[SEAL_COUNT] = {0, 0, 1, 2, 2};
         const Area      *area               = &scene->areas[scene->area];
@@ -2790,6 +3205,10 @@ static void Game__UpdateWarp(SceneGame *scene) {
     if (other == LEVEL_ID_DURANCE && scene->area == LEVEL_ID_TRAVINCAL &&
         !Game__IsPassageOpen(scene, PASSAGE_DURANCE)) {
         GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The power of an orb closes the stairs");
+        return;
+    }
+    if (other == LEVEL_ID_KEEP && scene->area == LEVEL_ID_SUMMIT && !Game__IsPassageOpen(scene, PASSAGE_KEEP)) {
+        GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The Ancients do not let you pass. Touch their altar");
         return;
     }
     if (other == NO_AREA || !Game__LoadArea(scene, other)) {

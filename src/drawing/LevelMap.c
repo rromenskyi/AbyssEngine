@@ -1087,6 +1087,10 @@ static bool LevelMap__LoadMountain(LevelMap *map, const LevelInfo *info, const D
     if (!LevelMap__PlacePieces(map, presets, &mountain, palette, seed)) {
         return false;
     }
+    if (mountain.portal.x != 0) {
+        LevelMap__AddObject(map, DS1_OBJECT_ITEM, HELL_GATE_ID, mountain.portal.x - mountain.left,
+                            mountain.portal.y - mountain.top);
+    }
     LevelMap__FillRock(map);
     LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
     if (map->start.x == 0) {

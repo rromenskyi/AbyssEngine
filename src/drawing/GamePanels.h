@@ -71,6 +71,7 @@ int      GamePanels_GetLifePercent(const GamePanels *panels);
 int      GamePanels_GetMaxLife(const GamePanels *panels);
 void     GamePanels_Revive(GamePanels *panels);
 void     GamePanels_AddExperience(GamePanels *panels, int experience, int monster_level);
+void     GamePanels_RaiseLevel(GamePanels *panels); // By one, whatever is missing
 
 int        GamePanels_GetQuest(const GamePanels *panels, QuestId quest); // The stage
 const int *GamePanels_GetQuests(const GamePanels *panels);               // Of all quests
@@ -165,6 +166,8 @@ void GamePanels_StartNaming(GamePanels *panels);
 
 // The reward of Charsi: the next plain item that is clicked becomes a rare one, and her quest is over
 void GamePanels_StartImbuing(GamePanels *panels);
+void GamePanels_StartDrilling(GamePanels *panels);  // Larzuk adds sockets to an item, his reward
+void GamePanels_StartEngraving(GamePanels *panels); // Anya puts the name of the hero on an item, her reward
 int  GamePanels_GetNamePrice(const GamePanels *panels);
 
 int GamePanels_IdentifyAll(GamePanels *panels); // Returns how many there were

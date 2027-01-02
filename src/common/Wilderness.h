@@ -61,6 +61,7 @@ typedef struct Wilderness {
     int             side_road_length;
     WildernessPass  passes[WILDERNESS_MAX_PASSES]; // The first one of all but the Blood Moor leads back
     int             pass_count;
+    PathPoint       portal;   // In front of a gate to hell, zero if there is none
     PathPoint       waypoint; // In the middle of the road of the Cold Plains, in tiles
     PathPoint       goal;     // The center of what the road leads to, in tiles
     int             left;     // Bounds of everything, with a margin for the woods around it

@@ -15,63 +15,65 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CRUSH_PART      22 // Percent of the life that a crushing blow takes, our own numbers like the following ones
-#define CRUSH_UNIQUE    10
-#define WOUND_DAMAGE    8 // Of open wounds, and for each level of the one who hits
-#define WOUND_GAIN      2.5
-#define WOUND_TIME      7000 // Milliseconds
-#define FREEZE_TIME     1500
-#define BLIND_TIME      4000
-#define FRIGHT_TIME     3000
-#define EFFECT_RADIUS   0.5 // Subtiles, so that only one feels it
-#define REMOTE_RADIUS   2
-#define MAX_KINDS       20
-#define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
-#define MAX_ORDERS      512
-#define MAX_GUESTS      (7 * MONSTERS_MAX_ALLIES) // Of all other players
-#define MAX_WOUNDS      32
-#define CATCH_UP_TIME   150.0 // Milliseconds until monsters of others are where they were last seen
-#define JUMP_DISTANCE   10    // Those further away did not walk there
-#define RECORD_UNIT     256.0
-#define RECORD_LIFE     65535.0
-#define RECORD_ASLEEP   1       // The life of a dead monster that was never there yet
-#define UNKNOWN_TIME    3000    // How long effects still last after taking control
-#define DENSITY_UNIT    1000000 // Open subtiles for as many groups as the density in the table says, our own choice
-#define CRYPT_DENSITY   1400
-#define MAX_GROUPS      200
-#define START_DISTANCE  15 // Heroes get some time to look around
-#define MAX_GROUP_SIZE  8
-#define GROUP_RADIUS    4 // Subtiles
-#define SPAWN_ATTEMPTS  4000
-#define TOWN_DISTANCE   25   // No monsters start closer to the town
-#define POISON_TIME     3000 // Of weapons and potions
-#define BLIND_DISTANCE  4
-#define TRAITOR_SIGHT   14 // How far those who attack other monsters look for them
-#define ACTIVE_DISTANCE 60 // Those further away from the hero do nothing
-#define SIGHT_DISTANCE  18
-#define LOSE_DISTANCE   42
-#define VIEW_WIDTH      530 // Pixels from the hero to the edge of a wide window. Whoever can be seen sees the hero, too
-#define VIEW_HEIGHT     310
-#define RUN_FACTOR      2 // Our own choice
-#define ATTACK_DISTANCE 2.2
-#define CROWD_DISTANCE  1.0
-#define FLEE_DISTANCE   12
-#define FLEE_TIME       2000 // Milliseconds
-#define THINK_TIME      400
-#define ATTACK_PAUSE    600
-#define IDLE_PAUSE      2000
-#define WANDER_RADIUS   4
-#define UNIQUE_ATTEMPTS 200
-#define HOME_RADIUS     12
-#define PUSH_STEP       0.25
-#define MAX_SHOTS       16
-#define SHOT_ACCURACY   3 // The table has small numbers for shots, heroes in armor would hardly ever be hit
-#define SHOT_RATING     10
-#define SHOT_CHANCE     30 // Percent that hit at least
-#define BLOW_CHANCE     20 // The same for blows, or nobody would need the armor of bones after some levels
-#define MAX_NOISES      7  // Variants of the same sound
-#define HEAR_DISTANCE   25 // Everything further away from the hero is silent
-#define MAX_VARIANTS    4  // Looks of the same kind
+#define CRUSH_PART            22 // Percent of the life that a crushing blow takes, our own numbers like the following ones
+#define CRUSH_UNIQUE          10
+#define WOUND_DAMAGE          8 // Of open wounds, and for each level of the one who hits
+#define WOUND_GAIN            2.5
+#define WOUND_TIME            7000 // Milliseconds
+#define FREEZE_TIME           1500
+#define BLIND_TIME            4000
+#define FRIGHT_TIME           3000
+#define EFFECT_RADIUS         0.5 // Subtiles, so that only one feels it
+#define REMOTE_RADIUS         2
+#define MAX_KINDS             32
+#define MAX_MONSTERS          ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
+#define MAX_ORDERS            512
+#define MAX_GUESTS            (7 * MONSTERS_MAX_ALLIES) // Of all other players
+#define MAX_WOUNDS            32
+#define CATCH_UP_TIME         150.0 // Milliseconds until monsters of others are where they were last seen
+#define JUMP_DISTANCE         10    // Those further away did not walk there
+#define RECORD_UNIT           256.0
+#define RECORD_LIFE           65535.0
+#define RECORD_ASLEEP         1       // The life of a dead monster that was never there yet
+#define UNKNOWN_TIME          3000    // How long effects still last after taking control
+#define DENSITY_UNIT          1000000 // Open subtiles for as many groups as the density in the table says, our own choice
+#define CRYPT_DENSITY         1400
+#define SIEGE_DENSITY         600 // The table leaves the battlefield empty
+#define FIRST_EXPANSION_LEVEL 109
+#define MAX_GROUPS            200
+#define START_DISTANCE        15 // Heroes get some time to look around
+#define MAX_GROUP_SIZE        8
+#define GROUP_RADIUS          4 // Subtiles
+#define SPAWN_ATTEMPTS        4000
+#define TOWN_DISTANCE         25   // No monsters start closer to the town
+#define POISON_TIME           3000 // Of weapons and potions
+#define BLIND_DISTANCE        4
+#define TRAITOR_SIGHT         14 // How far those who attack other monsters look for them
+#define ACTIVE_DISTANCE       60 // Those further away from the hero do nothing
+#define SIGHT_DISTANCE        18
+#define LOSE_DISTANCE         42
+#define VIEW_WIDTH            530 // Pixels from the hero to the edge of a wide window. Whoever can be seen sees the hero, too
+#define VIEW_HEIGHT           310
+#define RUN_FACTOR            2 // Our own choice
+#define ATTACK_DISTANCE       2.2
+#define CROWD_DISTANCE        1.0
+#define FLEE_DISTANCE         12
+#define FLEE_TIME             2000 // Milliseconds
+#define THINK_TIME            400
+#define ATTACK_PAUSE          600
+#define IDLE_PAUSE            2000
+#define WANDER_RADIUS         4
+#define UNIQUE_ATTEMPTS       200
+#define HOME_RADIUS           12
+#define PUSH_STEP             0.25
+#define MAX_SHOTS             16
+#define SHOT_ACCURACY         3 // The table has small numbers for shots, heroes in armor would hardly ever be hit
+#define SHOT_RATING           10
+#define SHOT_CHANCE           30 // Percent that hit at least
+#define BLOW_CHANCE           20 // The same for blows, or nobody would need the armor of bones after some levels
+#define MAX_NOISES            7  // Variants of the same sound
+#define HEAR_DISTANCE         25 // Everything further away from the hero is silent
+#define MAX_VARIANTS          4  // Looks of the same kind
 
 // What shamans do, our own approximation
 #define MIN_FOLLOWERS  4
@@ -113,6 +115,11 @@
 #define PLACE_ATTEMPTS 40
 
 // Blood Raven, our own approximation. The table has neither treasure nor blows for her
+#define ANCIENT_CLASS   "Ancient Barbarian" // The table makes them as weak as anybody
+#define ANCIENT_LIFE    12
+#define ANCIENT_DAMAGE  10
+#define TRAITOR_CLASS   "Nihlathak"
+#define TRAITOR_LIFE    10
 #define RAVEN_CLASS     "Bloodraven"
 #define RAVEN_TREASURE  "Blood Raven"
 #define RAVEN_VOICE     "BLOODRAVEN"
@@ -442,8 +449,24 @@ static bool Monsters__ReadKind(MonsterKind *kind, const DataTable *table, int ro
     return true;
 }
 
-static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int id, const char *palette_name) {
-    const int row = DataTable_FindRow(table, "PopulateId", id);
+// The numbers of the expansion start again below the line that divides the table
+static int Monsters__FindRow(const DataTable *table, int id, bool expansion) {
+    const int line = DataTable_FindRowByText(table, "Class", "Expansion");
+    if (!expansion || line == DATA_TABLE_NOT_FOUND) {
+        return DataTable_FindRow(table, "PopulateId", id);
+    }
+    for (int row = line + 1; row < DataTable_GetRowCount(table); row++) {
+        if (*DataTable_GetString(table, row, "PopulateId") != '\0' &&
+            DataTable_GetInt(table, row, "PopulateId") == id) {
+            return row;
+        }
+    }
+    return DATA_TABLE_NOT_FOUND;
+}
+
+static void Monsters__LoadKind(Monsters *monsters, const DataTable *table, int id, bool expansion,
+                               const char *palette_name) {
+    const int row = Monsters__FindRow(table, id, expansion);
     if (row == DATA_TABLE_NOT_FOUND || monsters->kind_count >= MAX_KINDS) {
         LOG_WARN("Unknown monster %d", id);
         return;
@@ -570,10 +593,12 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     for (int i = 1; i <= SDL_min(kinds, MAX_KINDS); i++) {
         char column[8];
         snprintf(column, sizeof(column), "M%d", i);
-        Monsters__LoadKind(result, table, DataTable_GetInt(levels, level, column), palette_name);
+        Monsters__LoadKind(result, table, DataTable_GetInt(levels, level, column), level_id >= FIRST_EXPANSION_LEVEL,
+                           palette_name);
     }
     // Our crypts are smaller than the numbers of the table are made for
-    const int density = SDL_max(DataTable_GetInt(levels, level, "MonDen"), LevelMap_IsCrypt(map) ? CRYPT_DENSITY : 0);
+    const int least   = LevelMap_IsCrypt(map) ? CRYPT_DENSITY : (level_id == LEVEL_ID_FOOTHILLS ? SIEGE_DENSITY : 0);
+    const int density = SDL_max(DataTable_GetInt(levels, level, "MonDen"), least);
     bool      shaman  = false;
     bool      fallen  = false;
     for (int i = 0; i < result->kind_count; i++) {
@@ -582,7 +607,7 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
     }
     if (shaman && !fallen) {
         const int row = DataTable_FindRowByText(table, "Type", "Fallen"); // The weakest ones come first
-        Monsters__LoadKind(result, table, DataTable_GetInt(table, row, "PopulateId"), palette_name);
+        Monsters__LoadKind(result, table, DataTable_GetInt(table, row, "PopulateId"), false, palette_name);
         result->follower_kinds = 1;
     }
     Monsters__LoadNest(result, table, palette_name);
@@ -611,10 +636,16 @@ static MonsterKind *Monsters__CopyKind(Monsters *monsters, const MonsterKind *so
 int Monsters_AddUnique(Monsters *monsters, const char *name, PathPoint start, const PathPoint *home) {
     DataTable         *uniques = Monsters__LoadTable(TABLE_UNIQUE_MONSTERS);
     const int          row     = DataTable_FindRowByText(uniques, "Name", name);
-    const int          id      = DataTable_GetInt(uniques, row, "Class");
+    const bool         later   = DataTable_GetInt(uniques, row, "EClass") != 0;
+    int                id      = DataTable_GetInt(uniques, row, "Class");
     const int          minions = SDL_clamp(DataTable_GetInt(uniques, row, "MinGrp"), 0, MAX_GROUP_SIZE - 1);
     const MonsterKind *source  = NULL;
     DataTable_Destroy(&uniques);
+    if (later) {
+        DataTable *all = Monsters__LoadTable(TABLE_MONSTERS);
+        id             = Monsters__FindRow(all, id, true);
+        DataTable_Destroy(&all);
+    }
     for (int i = 0; i < monsters->kind_count && source == NULL; i++) {
         source = monsters->kinds[i].id == id ? &monsters->kinds[i] : NULL;
     }
@@ -718,6 +749,16 @@ int Monsters_AddBoss(Monsters *monsters, const char *name, PathPoint home) {
     }
     monsters->kind_count++;
     kind->unique = true;
+    if (strncmp(name, ANCIENT_CLASS, strlen(ANCIENT_CLASS)) == 0) {
+        kind->min_life           *= ANCIENT_LIFE;
+        kind->max_life           *= ANCIENT_LIFE;
+        kind->fighter.min_damage *= ANCIENT_DAMAGE;
+        kind->fighter.max_damage *= ANCIENT_DAMAGE;
+    }
+    if (strcmp(name, TRAITOR_CLASS) == 0) {
+        kind->min_life *= TRAITOR_LIFE;
+        kind->max_life *= TRAITOR_LIFE;
+    }
     if (strcmp(name, RAVEN_CLASS) == 0) {
         Monsters__PrepareRaven(monsters, kind);
     }

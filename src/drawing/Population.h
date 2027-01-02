@@ -63,7 +63,10 @@ typedef enum ThingUse {
     THING_USE_GIDBINN,
     THING_USE_ORB,
     THING_USE_FORGE,
-    THING_USE_SEAL // Of Diablo, one of five
+    THING_USE_SEAL, // Of Diablo, one of five
+    THING_USE_CAGE, // With soldiers, one of three
+    THING_USE_ICE,  // Around Anya
+    THING_USE_ALTAR_OF_HEAVENS
 } ThingUse;
 
 ThingUse Population_GetUse(const Population *population, int index, int *number);
@@ -71,6 +74,22 @@ void     Population_Activate(Population *population, int index); // Plays its an
 double Population_GetBodyDistance(const Population *population, double x, double y); // To the closest one, in subtiles
 int    Population_FindUse(const Population *population, ThingUse use);               // NOBODY if there is none
 void   Population_AddPortal(Population *population, PathPoint cell, int level_id, const char *palette_name);
-void   Population_AddCain(Population *population, PathPoint cell, const char *palette_name);
+
+// People who leave together, when something happens
+typedef enum PeopleGroup {
+    PEOPLE_GROUP_NONE,
+    PEOPLE_GROUP_TRAITOR, // Nihlathak in the town
+    PEOPLE_GROUP_STATUES, // Of the Ancients
+    PEOPLE_GROUP_THRONE,  // Baal, before he leaves through his portal
+    PEOPLE_GROUP_CAPTIVES // Those of the first cage, two more follow
+} PeopleGroup;
+
+// The token belongs to the images of somebody in the table of monsters. Without a name nobody can talk to them.
+void Population_AddPerson(Population *population, PathPoint cell, const char *token, const char *name,
+                          PeopleGroup group, const char *palette_name);
+void Population_RemoveGroup(Population *population, PeopleGroup group);
+void Population_AddThing(Population *population, PathPoint cell, int table_id, const char *name, ThingUse use,
+                         int number, const char *palette_name);
+void Population_AddCain(Population *population, PathPoint cell, const char *palette_name);
 
 #endif // ABYSS_POPULATION_H

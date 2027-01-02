@@ -18,40 +18,49 @@ typedef struct PersonInfo {
 
 // The second gossip of the first act is about Cain, who is not there yet
 static const PersonInfo persons[PERSON_COUNT] = {
-    [PERSON_AKARA]  = {1, "Akara",        "AKARA",         "AkaraIntro",      "AkaraGossip",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 3, 11},
-    [PERSON_KASHYA] = {1, "Kashya",       "KASHYA",        "KashyaIntro",     "KashyaGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 3, 10},
-    [PERSON_CHARSI] = {1, "Charsi",       "CHARSI",        "CharsiIntro",     "CharsiGossip",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 3, 7 },
-    [PERSON_GHEED]  = {1, "Gheed",        "GHEED",         "GheedIntro",      "GheedGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 3, 7 },
-    [PERSON_WARRIV] = {1, "Warriv",       "WARRIV",        "WarrivAct1Intro", "WarrivGossip",     HERO_CLASS_PALADIN,     "Pal", "PAL", 3,
-                       9                                                                                                                     },
-    [PERSON_CAIN]   = {1, "Deckard Cain", "CAIN",          "",                "CainGossip",       HERO_CLASS_COUNT,       "",    "",    1, 4 },
-    [PERSON_WARRIV_2] = {2, "Warriv",       "WARRIV",        "WarrivAct2Intro", "WarrivAct2Gossip", HERO_CLASS_COUNT,       "",    "",    1, 5 },
-    [PERSON_ATMA]     = {2, "Atma",         "ATMA",          "AtmaIntro",       "AtmaGossip",       HERO_CLASS_COUNT,       "",    "",    1, 8 },
-    [PERSON_DROGNAN] = {2, "Drognan",      "DROGNAN",       "DrognanIntro",    "DrognanGossip",    HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
-                       10                                                                                                                    },
-    [PERSON_FARA]    = {2, "Fara",         "FARA",          "FaraIntro",       "FaraGossip",       HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 9 },
-    [PERSON_GREIZ]   = {2, "Greiz",        "GREIZ",         "GriezIntro",      "GriezGossip",      HERO_CLASS_COUNT,       "",    "",    1, 12},
-    [PERSON_ELZIX]   = {2, "Elzix",        "ELZIX",         "ElzixIntro",      "ElzixGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 10},
-    [PERSON_LYSANDER] = {2, "Lysander",     "LYSANDER",      "LysanderIntro",   "LysanderGossip",   HERO_CLASS_COUNT,       "",    "",    1, 10},
-    [PERSON_MESHIF]   = {2, "Meshif",       "MESHIF",        "MeshifIntro",     "MeshifGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 2, 10},
-    [PERSON_GEGLASH] = {2, "Geglash",      "GEGLASH",       "GeglashIntro",    "GeglashGossip",    HERO_CLASS_BARBARIAN,   "Bar", "BAR", 2,
-                       9                                                                                                                     },
-    [PERSON_JERHYN]  = {2, "Jerhyn",       "JERHYN",        "JerhynIntro",     "JerhynGossip",     HERO_CLASS_COUNT,       "",    "",    1, 7 },
-    [PERSON_CAIN_2]  = {2, "Deckard Cain", "CAIN",          "",                "CainAct2Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 5 },
-    [PERSON_HRATLI]  = {3, "Hratli",       "HRATLI",        "HratliActIntro",  "HratliGossip",     HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
-                       11                                                                                                                    },
-    [PERSON_ORMUS]   = {3, "Ormus",        "ORMUS",         "OrmusIntro",      "OrmusGossip",      HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 11},
-    [PERSON_ALKOR]   = {3, "Alkor",        "ALKOR",         "AlkorIntro",      "AlkorGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 11},
-    [PERSON_ASHEARA] = {3, "Asheara",      "ASHEARA",       "AshearaIntro",    "AshearaGossip",    HERO_CLASS_AMAZON,      "Ama", "AMA", 2,
-                       9                                                                                                                     },
-    [PERSON_NATALYA] = {3, "Natalya",      "NATALYA",       "NatalyaIntro",    "NatalyaGossip",    HERO_CLASS_COUNT,       "",    "",    1, 4 },
-    [PERSON_MESHIF_3] = {3, "Meshif",       "MESHIF",        "MeshifAct3Intro", "MeshifAct3Gossip", HERO_CLASS_BARBARIAN,   "Bar",
-                       "BAR",                                                                                                           2, 10},
-    [PERSON_CAIN_3]   = {3, "Deckard Cain", "CAIN",          "CainAct3Intro",   "CainAct3Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 6 },
-    [PERSON_TYRAEL]   = {4, "Tyrael",       "TYRAEL",        "TyraelActIntro",  "TyraelAct4Gossip", HERO_CLASS_COUNT,       "",    "",    1, 1 },
-    [PERSON_CAIN_4]   = {4, "Deckard Cain", "CAIN",          "CainAct4Intro",   "CainAct4Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 1 },
-    [PERSON_HALBU]    = {4, "Halbu",        "HALBU",         "",                "",                 HERO_CLASS_COUNT,       "",    "",    1, 0 },
-    [PERSON_JAMELLA]  = {4, "Jamella",      "JAMELLA_YOUNG", "",                "",                 HERO_CLASS_COUNT,       "",    "",    1, 0 },
+    [PERSON_AKARA]  = {1, "Akara",        "AKARA",         "AkaraIntro",         "AkaraGossip",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 3, 11},
+    [PERSON_KASHYA] = {1, "Kashya",       "KASHYA",        "KashyaIntro",        "KashyaGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 3, 10},
+    [PERSON_CHARSI] = {1, "Charsi",       "CHARSI",        "CharsiIntro",        "CharsiGossip",     HERO_CLASS_BARBARIAN,   "Bar", "BAR", 3, 7 },
+    [PERSON_GHEED]  = {1, "Gheed",        "GHEED",         "GheedIntro",         "GheedGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 3, 7 },
+    [PERSON_WARRIV] = {1, "Warriv",       "WARRIV",        "WarrivAct1Intro",    "WarrivGossip",     HERO_CLASS_PALADIN,     "Pal", "PAL", 3,
+                       9                                                                                                                        },
+    [PERSON_CAIN]   = {1, "Deckard Cain", "CAIN",          "",                   "CainGossip",       HERO_CLASS_COUNT,       "",    "",    1, 4 },
+    [PERSON_WARRIV_2] = {2, "Warriv",       "WARRIV",        "WarrivAct2Intro",    "WarrivAct2Gossip", HERO_CLASS_COUNT,       "",    "",    1, 5 },
+    [PERSON_ATMA]     = {2, "Atma",         "ATMA",          "AtmaIntro",          "AtmaGossip",       HERO_CLASS_COUNT,       "",    "",    1, 8 },
+    [PERSON_DROGNAN] = {2, "Drognan",      "DROGNAN",       "DrognanIntro",       "DrognanGossip",    HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
+                       10                                                                                                                       },
+    [PERSON_FARA]    = {2, "Fara",         "FARA",          "FaraIntro",          "FaraGossip",       HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 9 },
+    [PERSON_GREIZ]   = {2, "Greiz",        "GREIZ",         "GriezIntro",         "GriezGossip",      HERO_CLASS_COUNT,       "",    "",    1, 12},
+    [PERSON_ELZIX]   = {2, "Elzix",        "ELZIX",         "ElzixIntro",         "ElzixGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 10},
+    [PERSON_LYSANDER] = {2, "Lysander",     "LYSANDER",      "LysanderIntro",      "LysanderGossip",   HERO_CLASS_COUNT,       "",    "",    1, 10},
+    [PERSON_MESHIF]   = {2, "Meshif",       "MESHIF",        "MeshifIntro",        "MeshifGossip",     HERO_CLASS_AMAZON,      "Ama", "AMA", 2, 10},
+    [PERSON_GEGLASH] = {2, "Geglash",      "GEGLASH",       "GeglashIntro",       "GeglashGossip",    HERO_CLASS_BARBARIAN,   "Bar", "BAR", 2,
+                       9                                                                                                                        },
+    [PERSON_JERHYN]  = {2, "Jerhyn",       "JERHYN",        "JerhynIntro",        "JerhynGossip",     HERO_CLASS_COUNT,       "",    "",    1, 7 },
+    [PERSON_CAIN_2]  = {2, "Deckard Cain", "CAIN",          "",                   "CainAct2Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 5 },
+    [PERSON_HRATLI]  = {3, "Hratli",       "HRATLI",        "HratliActIntro",     "HratliGossip",     HERO_CLASS_SORCERESS,   "Sor", "SOR", 2,
+                       11                                                                                                                       },
+    [PERSON_ORMUS]   = {3, "Ormus",        "ORMUS",         "OrmusIntro",         "OrmusGossip",      HERO_CLASS_PALADIN,     "Pal", "PAL", 2, 11},
+    [PERSON_ALKOR]   = {3, "Alkor",        "ALKOR",         "AlkorIntro",         "AlkorGossip",      HERO_CLASS_NECROMANCER, "Nec", "NEC", 2, 11},
+    [PERSON_ASHEARA] = {3, "Asheara",      "ASHEARA",       "AshearaIntro",       "AshearaGossip",    HERO_CLASS_AMAZON,      "Ama", "AMA", 2,
+                       9                                                                                                                        },
+    [PERSON_NATALYA] = {3, "Natalya",      "NATALYA",       "NatalyaIntro",       "NatalyaGossip",    HERO_CLASS_COUNT,       "",    "",    1, 4 },
+    [PERSON_MESHIF_3] = {3, "Meshif",       "MESHIF",        "MeshifAct3Intro",    "MeshifAct3Gossip", HERO_CLASS_BARBARIAN,   "Bar",
+                       "BAR",                                                                                                              2, 10},
+    [PERSON_CAIN_3]   = {3, "Deckard Cain", "CAIN",          "CainAct3Intro",      "CainAct3Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 6 },
+    [PERSON_TYRAEL]   = {4, "Tyrael",       "TYRAEL",        "TyraelActIntro",     "TyraelAct4Gossip", HERO_CLASS_COUNT,       "",    "",    1, 1 },
+    [PERSON_CAIN_4]   = {4, "Deckard Cain", "CAIN",          "CainAct4Intro",      "CainAct4Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 1 },
+    [PERSON_HALBU]    = {4, "Halbu",        "HALBU",         "",                   "",                 HERO_CLASS_COUNT,       "",    "",    1, 0 },
+    [PERSON_JAMELLA]  = {4, "Jamella",      "JAMELLA_YOUNG", "",                   "",                 HERO_CLASS_COUNT,       "",    "",    1, 0 },
+    [PERSON_LARZUK]   = {5, "Larzuk",       "LARZUK",        "LarzukAct5Intro",    "LarzukGossip",     HERO_CLASS_COUNT,       "",    "",    3, 10},
+    [PERSON_MALAH] = {5, "Malah",        "MALAH",         "MalahAct5Intro",     "MalahGossip",      HERO_CLASS_SORCERESS,   "Sor", "SOR", 3, 13},
+    [PERSON_QUAL_KEHK] = {5, "Qual-Kehk",    "QUALKEHK",      "QualKehkAct5Intro",  "QualKehkGossip",   HERO_CLASS_PALADIN,     "Pal",
+                       "PAL",                                                                                                              3, 9 },
+    [PERSON_NIHLATHAK] = {5, "Nihlathak",    "NIHLATHAK",     "NihlathakAct5Intro", "NihlathakGossip",  HERO_CLASS_ASSASSIN,
+                       "Ass",                                                                                                       "ASS", 3, 9 },
+    [PERSON_ANYA]      = {5, "Anya",         "ANYA",          "AnyaAct5Intro",      "AnyaGossip",       HERO_CLASS_COUNT,       "",    "",    1, 10},
+    [PERSON_CAIN_5]   = {5, "Deckard Cain", "CAIN",          "CainAct5Intro",      "CainAct5Gossip",   HERO_CLASS_COUNT,       "",    "",    1, 10},
+    [PERSON_TYRAEL_5] = {5, "Tyrael",       "TYRAEL",        "",                   "",                 HERO_CLASS_COUNT,       "",    "",    1, 0 },
 };
 
 Person Conversation_FindPerson(const char *name, int act) {
@@ -107,7 +116,8 @@ SpokenLine Conversation_GetGossip(Person person, HeroClass hero_class, unsigned 
     }
     // The numbers of the sounds do not include the text for a single class
     const unsigned number = (unsigned)info->first_gossip + choice - (favorite ? 1 : 0);
-    const unsigned sound  = number - (info->favorite == HERO_CLASS_COUNT ? 0 : 1);
+    const int      extra  = info->act == 5 ? info->first_gossip - 1 : (info->favorite == HERO_CLASS_COUNT ? 0 : 1);
+    const unsigned sound  = number - (unsigned)extra;
     snprintf(result.text, sizeof(result.text), "%s%u", info->gossip_text, number);
     snprintf(result.sound, sizeof(result.sound), "ESOUND_%s_ACT%d_GOSSIP_%u", info->sound_name, info->act, sound);
     return result;
@@ -120,7 +130,10 @@ static const char *Conversation__GetShortName(Person person) {
     case PERSON_CAIN:
     case PERSON_CAIN_2:
     case PERSON_CAIN_4:
+    case PERSON_CAIN_5:
         return "Cain";
+    case PERSON_QUAL_KEHK:
+        return "QualKehk";
     case PERSON_CAIN_3:
         return "CainAct3";
     case PERSON_MESHIF_3:
@@ -144,7 +157,10 @@ bool Conversation_MakeQuestLine(Person person, int quest, const char *text, cons
         name = "Griez"; // Spelled like this in the game files
     }
     snprintf(line->text, sizeof(line->text), "A%dQ%d%s%s%s", info->act, quest, text, name, suffix);
-    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT%d_Q%d_%s", info->sound_name, info->act, quest, sound);
+    // One voice has a letter too many in the game files
+    const bool typo = person == PERSON_CAIN_5 && quest == 4 && strcmp(sound, "SUCCESS") == 0;
+    snprintf(line->sound, sizeof(line->sound), "ESOUND_%s_ACT%d_Q%d_%s%s", info->sound_name, info->act, quest, sound,
+             typo ? "L" : "");
     return true;
 }
 
@@ -242,4 +258,28 @@ void Conversation_GetCairnOrder(uint32_t seed, int order[CAIRN_STONES]) {
         order[i]       = order[swap];
         order[swap]    = old;
     }
+}
+
+bool Conversation_GetIceLine(Person person, bool offered, IceQuest quest, SpokenLine *line) {
+    static const char *const texts[ICE_QUEST_COUNT]  = {"EarlyReturn", "AfterInit",  "FoundAnya", "FoundAnya",
+                                                        "Successful",  "Successful", "Successful"};
+    static const char *const sounds[ICE_QUEST_COUNT] = {"EARLY",   "AFTER",   "FOUND",  "FOUND",
+                                                        "SUCCESS", "SUCCESS", "SUCCESS"};
+    if (person == NO_PERSON || persons[person].act != 5 || Conversation_IsSilent(person)) {
+        return false;
+    }
+    if (quest == ICE_QUEST_UNKNOWN) {
+        return offered && person == PERSON_MALAH && Conversation_MakeQuestLine(person, 3, "Init", "INIT", line);
+    }
+    return Conversation_MakeQuestLine(person, 3, texts[quest], sounds[quest], line);
+}
+
+IceQuest Conversation_AdvanceIce(Person person, bool offered, IceQuest quest) {
+    if (person == PERSON_MALAH && quest == ICE_QUEST_UNKNOWN && offered) {
+        return ICE_QUEST_GIVEN;
+    }
+    if (person == PERSON_MALAH && (quest == ICE_QUEST_FOUND || quest == ICE_QUEST_FREE)) {
+        return (IceQuest)(quest + 1);
+    }
+    return person == PERSON_ANYA && quest == ICE_QUEST_THANKED ? ICE_QUEST_REWARDED : quest;
 }

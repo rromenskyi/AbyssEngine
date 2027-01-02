@@ -9,6 +9,8 @@
 #include <stdint.h>
 
 // Ids in the table of levels
+#define HELL_GATE_ID 200 // Our own number for an object in the mountains, no layout has it
+
 enum LevelId {
     LEVEL_ID_ACT_1_TOWN  = 1,
     LEVEL_ID_BLOOD_MOOR  = 2,
@@ -51,8 +53,16 @@ enum LevelId {
     LEVEL_ID_SANCTUARY   = 108,
     LEVEL_ID_ACT_5_TOWN  = 109,
     LEVEL_ID_FOOTHILLS   = 110, // The way up the mountain follows
+    LEVEL_ID_HIGHLANDS   = 111,
     LEVEL_ID_PLATEAU     = 112,
+    LEVEL_ID_ICE_CELLAR  = 114, // Where Anya is
     LEVEL_ID_TUNDRA      = 117,
+    LEVEL_ID_SUMMIT      = 120,
+    LEVEL_ID_TEMPLE      = 121, // Of Nihlathak
+    LEVEL_ID_HELL_1      = 125, // Behind the gates in the mountains
+    LEVEL_ID_KEEP        = 128, // Of the Worldstone
+    LEVEL_ID_THRONE      = 131,
+    LEVEL_ID_WORLDSTONE  = 132,
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision

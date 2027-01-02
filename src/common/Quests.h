@@ -45,6 +45,7 @@ bool        Quests_GetKhalimLine(Person person, int parts, SpokenLine *line);
 int         Quests_AdvanceKhalim(Person person, int parts);
 const char *Quests_GetKhalimText(int parts);
 const char *Quests_GetBirdText(BirdQuest quest); // For the list of quests, NULL before anything was found
+const char *Quests_GetIceText(IceQuest quest);
 
 bool Quests_HasStages(QuestId quest); // Whether it goes the usual way, without stages of its own
 

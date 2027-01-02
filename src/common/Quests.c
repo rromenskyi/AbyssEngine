@@ -6,56 +6,75 @@
 
 static const QuestInfo quests[QUEST_COUNT] = {
     [QUEST_DEN] =
-        {1, 1, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  8,   NO_QUEST,      {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"} },
+        {1, 1, PERSON_AKARA,     NO_PERSON, PERSON_AKARA,     0,   8,   NO_QUEST,      {NULL, "qstsa1q11", "qstsa1q12", "qstsa1q15"}  },
     [QUEST_RAVEN] = {1,
                      2,    PERSON_KASHYA,
-                     NO_PERSON,                       PERSON_KASHYA,
-                     0,                                                   17,
-                     QUEST_DEN,                                                               {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"} },
-    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,   NO_PERSON, PERSON_AKARA,   0,  0,   QUEST_DEN,     {NULL}                                        },
+                     NO_PERSON,                         PERSON_KASHYA,
+                     0,                                                        17,
+                     QUEST_DEN,                                                                    {NULL, "qstsa1q21", "qstsa1q22", "qstsa1q23"}  },
+    [QUEST_CAIN]  = {1, 4, PERSON_AKARA,     NO_PERSON, PERSON_AKARA,     0,   0,   QUEST_DEN,     {NULL}                                         },
     // A book in the wilderness tells about it, and the treasure is the reward
-    [QUEST_TOWER] = {1, 5, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  20,  NO_QUEST,      {NULL, "qstsa1q51", "qstsa1q51a", NULL}       },
+    [QUEST_TOWER] = {1, 5, NO_PERSON,        NO_PERSON, NO_PERSON,        0,   20,  NO_QUEST,      {NULL, "qstsa1q51", "qstsa1q51a", NULL}        },
     [QUEST_TOOLS] =
-        {1, 3, PERSON_CHARSI,  NO_PERSON, NO_PERSON,      0,  28,  QUEST_DEN,     {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"}},
+        {1, 3, PERSON_CHARSI,    NO_PERSON, NO_PERSON,        0,   28,  QUEST_DEN,     {NULL, "qstsa1q31", "qstsa1q32", "qstsa1q32b"} },
     [QUEST_ANDARIEL] =
-        {1, 6, PERSON_CAIN,    NO_PERSON, PERSON_WARRIV,  0,  37,  QUEST_CAIN,    {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"} },
+        {1, 6, PERSON_CAIN,      NO_PERSON, PERSON_WARRIV,    0,   37,  QUEST_CAIN,    {NULL, "qstsa1q61", "qstsa1q62", "qstsa1q63"}  },
     [QUEST_RADAMENT] =
-        {2, 1, PERSON_ATMA,    NO_PERSON, PERSON_ATMA,    0,  49,  NO_QUEST,      {NULL, "qstsa2q11", "qstsa2q12", "qstsa2q13"} },
-    [QUEST_STAFF] = {2, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
+        {2, 1, PERSON_ATMA,      NO_PERSON, PERSON_ATMA,      0,   49,  NO_QUEST,      {NULL, "qstsa2q11", "qstsa2q12", "qstsa2q13"}  },
+    [QUEST_STAFF] = {2, 2, NO_PERSON,        NO_PERSON, NO_PERSON,        0,   0,   NO_QUEST,      {NULL}                                         },
     // The sun goes out when somebody comes to the Lost City
     [QUEST_SUN] = {2,
                      3,    NO_PERSON,
-                     PERSON_DROGNAN,                  PERSON_DROGNAN,
-                     44,                                                  61,
-                     NO_QUEST,                                                                {NULL, "qstsa2q31a", "qstsa2q32", "qstsa2q33"}},
+                     PERSON_DROGNAN,                    PERSON_DROGNAN,
+                     44,                                                       61,
+                     NO_QUEST,                                                                     {NULL, "qstsa2q31a", "qstsa2q32", "qstsa2q33"} },
     [QUEST_ARCANE] =
-        {2, 4, PERSON_DROGNAN, NO_PERSON, NO_PERSON,      0,  74,  QUEST_SUN,     {NULL, "qstsa2q41", "qstsa2q42", NULL}        },
+        {2, 4, PERSON_DROGNAN,   NO_PERSON, NO_PERSON,        0,   74,  QUEST_SUN,     {NULL, "qstsa2q41", "qstsa2q42", NULL}         },
     [QUEST_SUMMONER] =
-        {2, 5, NO_PERSON,      NO_PERSON, PERSON_DROGNAN, 74, 0,   NO_QUEST,      {NULL, "qstsa2q52", "qstsa2q52", "qstsa2q53"} },
+        {2, 5, NO_PERSON,        NO_PERSON, PERSON_DROGNAN,   74,  0,   NO_QUEST,      {NULL, "qstsa2q52", "qstsa2q52", "qstsa2q53"}  },
     [QUEST_TOMBS] = {2,
                      6,    PERSON_JERHYN,
-                     NO_PERSON,                       PERSON_JERHYN,
-                     0,                                                   73,
-                     QUEST_SUMMONER,                                                          {NULL, "qstsa2q61", "qstsa2q62", "qstsa2q64"} },
+                     NO_PERSON,                         PERSON_JERHYN,
+                     0,                                                        73,
+                     QUEST_SUMMONER,                                                               {NULL, "qstsa2q61", "qstsa2q62", "qstsa2q64"}  },
     [QUEST_TOME] =
-        {3, 1, PERSON_ALKOR,   NO_PERSON, PERSON_ALKOR,   0,  94,  NO_QUEST,      {NULL, "qstsa3q11", "qstsa3q11", "qstsa3q12"} },
-    [QUEST_KHALIM] = {3, 2, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
+        {3, 1, PERSON_ALKOR,     NO_PERSON, PERSON_ALKOR,     0,   94,  NO_QUEST,      {NULL, "qstsa3q11", "qstsa3q11", "qstsa3q12"}  },
+    [QUEST_KHALIM] = {3, 2, NO_PERSON,        NO_PERSON, NO_PERSON,        0,   0,   NO_QUEST,      {NULL}                                         },
     [QUEST_GIDBINN] =
-        {3, 3, PERSON_HRATLI,  NO_PERSON, PERSON_ORMUS,   0,  78,  NO_QUEST,      {NULL, "qstsa3q31", "qstsa3q32", "qstsa3q33"} },
-    [QUEST_BIRD] = {3, 4, NO_PERSON,      NO_PERSON, NO_PERSON,      0,  0,   NO_QUEST,      {NULL}                                        },
+        {3, 3, PERSON_HRATLI,    NO_PERSON, PERSON_ORMUS,     0,   78,  NO_QUEST,      {NULL, "qstsa3q31", "qstsa3q32", "qstsa3q33"}  },
+    [QUEST_BIRD] = {3, 4, NO_PERSON,        NO_PERSON, NO_PERSON,        0,   0,   NO_QUEST,      {NULL}                                         },
     [QUEST_COUNCIL] =
-        {3, 5, PERSON_ORMUS,   NO_PERSON, PERSON_CAIN_3,  0,  83,  NO_QUEST,      {NULL, "qstsa3q51", "qstsa3q52", "qstsa3q53"} },
+        {3, 5, PERSON_ORMUS,     NO_PERSON, PERSON_CAIN_3,    0,   83,  NO_QUEST,      {NULL, "qstsa3q51", "qstsa3q52", "qstsa3q53"}  },
     [QUEST_GUARDIAN] =
-        {3, 6, PERSON_ORMUS,   NO_PERSON, NO_PERSON,      0,  102, QUEST_COUNCIL, {NULL, "qstsa3q62", "qstsa3q63", NULL}        },
+        {3, 6, PERSON_ORMUS,     NO_PERSON, NO_PERSON,        0,   102, QUEST_COUNCIL, {NULL, "qstsa3q62", "qstsa3q63", NULL}         },
     [QUEST_IZUAL] = {4,
                      1,    PERSON_TYRAEL,
-                     NO_PERSON,                       PERSON_TYRAEL,
-                     0,                                                   105,
-                     NO_QUEST,                                                                {NULL, "qstsa4q11", "qstsa4q12", "qstsa4q13"} },
+                     NO_PERSON,                         PERSON_TYRAEL,
+                     0,                                                        105,
+                     NO_QUEST,                                                                     {NULL, "qstsa4q11", "qstsa4q12", "qstsa4q13"}  },
     [QUEST_DIABLO] =
-        {4, 2, PERSON_TYRAEL,  NO_PERSON, PERSON_TYRAEL,  0,  108, NO_QUEST,      {NULL, "qstsa4q21", "qstsa4q22", NULL}        },
+        {4, 2, PERSON_TYRAEL,    NO_PERSON, PERSON_TYRAEL,    0,   108, NO_QUEST,      {NULL, "qstsa4q21", "qstsa4q22", NULL}         },
     [QUEST_FORGE] =
-        {4, 3, PERSON_CAIN_4,  NO_PERSON, NO_PERSON,      0,  107, NO_QUEST,      {NULL, "qstsa4q31", "qstsa4q32", NULL}        },
+        {4, 3, PERSON_CAIN_4,    NO_PERSON, NO_PERSON,        0,   107, NO_QUEST,      {NULL, "qstsa4q31", "qstsa4q32", NULL}         },
+    [QUEST_SIEGE]  = {5,
+                     1,    PERSON_LARZUK,
+                     NO_PERSON,                         NO_PERSON,
+                     0,                                                        110,
+                     NO_QUEST,                                                                     {NULL, "Kill Shenk the Overseer outside of Harrogath.",
+                       "Kill Shenk the Overseer outside of Harrogath.", "Return to Larzuk for a reward."}           },
+    [QUEST_RESCUE] = {5,
+                     2,    PERSON_QUAL_KEHK,
+                     NO_PERSON,                         PERSON_QUAL_KEHK,
+                     0,                                                        111,
+                     NO_QUEST,                                                                     {NULL, "qstsa5q21", "qstsa5q21a", "qstsa5q23"} },
+    [QUEST_ICE]    = {5, 3, PERSON_MALAH,     NO_PERSON, NO_PERSON,        0,   0,   NO_QUEST,      {NULL}                                         },
+    [QUEST_BETRAYAL] =
+        {5, 4, PERSON_ANYA,      NO_PERSON, NO_PERSON,        0,   121, NO_QUEST,      {NULL, "qstsa5q41", "qstsa5q42a", "qstsa5q43a"}},
+    [QUEST_ANCIENTS] =
+        {5, 5, PERSON_QUAL_KEHK, NO_PERSON, NO_PERSON,        0,   120, NO_QUEST,      {NULL, "qstsa5q51", "qstsa5q53", NULL}         },
+    // The Ancients tell about it, and the keep begins behind them
+    [QUEST_BAAL] =
+        {5, 6, NO_PERSON,        NO_PERSON, NO_PERSON,        128, 131, NO_QUEST,      {NULL, "qstsa5q61a", "qstsa5q62a", NULL}       },
 };
 
 const QuestInfo *Quests_GetInfo(QuestId quest) { return &quests[quest]; }
@@ -77,7 +96,8 @@ static bool Quests__IsRewarded(int quest, const int stages[QUEST_COUNT]) {
 }
 
 bool Quests_HasStages(QuestId quest) {
-    return quest != QUEST_CAIN && quest != QUEST_STAFF && quest != QUEST_KHALIM && quest != QUEST_BIRD;
+    return quest != QUEST_CAIN && quest != QUEST_STAFF && quest != QUEST_KHALIM && quest != QUEST_BIRD &&
+           quest != QUEST_ICE;
 }
 
 bool Quests_IsOffered(QuestId quest, const int stages[QUEST_COUNT]) {
@@ -283,6 +303,16 @@ bool Quests_IsFinished(QuestId quest, int stage) {
     if (quest == QUEST_BIRD) {
         return stage >= BIRD_QUEST_REWARDED;
     }
+    if (quest == QUEST_ICE) {
+        return stage >= ICE_QUEST_REWARDED;
+    }
     // Without a text about the reward there is none to wait for
     return stage >= QUEST_STAGE_REWARDED || (stage == QUEST_STAGE_DONE && quests[quest].texts[stage] == NULL);
+}
+
+const char *Quests_GetIceText(IceQuest quest) {
+    static const char *const texts[ICE_QUEST_COUNT] = {
+        [ICE_QUEST_GIVEN] = "qstsa5q31", [ICE_QUEST_FOUND] = "qstsa5q32",   [ICE_QUEST_POTION] = "qstsa5q33",
+        [ICE_QUEST_FREE] = "qstsa5q34",  [ICE_QUEST_THANKED] = "qstsa5q35", [ICE_QUEST_REWARDED] = "qstsComplete"};
+    return texts[quest];
 }

@@ -145,5 +145,20 @@ int main(void) {
     stages[QUEST_DIABLO] = QUEST_STAGE_DONE;
     check(stages, QUEST_DIABLO, PERSON_TYRAEL, "A4Q2ExpansionSuccessTyrael", "ESOUND_TYRAEL_ACT4_Q2_SUCCESSEXP");
     assert(!Quests_GetLine(QUEST_IZUAL, PERSON_HALBU, stages, &line) && Conversation_IsSilent(PERSON_JAMELLA));
+
+    // Anya below the ice
+    assert(!Conversation_GetIceLine(PERSON_MALAH, false, ICE_QUEST_UNKNOWN, &line));
+    assert(Conversation_GetIceLine(PERSON_MALAH, true, ICE_QUEST_UNKNOWN, &line));
+    assert(strcmp(line.text, "A5Q3InitMalah") == 0);
+    assert(Conversation_GetIceLine(PERSON_CAIN_5, true, ICE_QUEST_FOUND, &line));
+    assert(strcmp(line.sound, "ESOUND_CAIN_ACT5_Q3_FOUND") == 0);
+    assert(Conversation_AdvanceIce(PERSON_LARZUK, true, ICE_QUEST_UNKNOWN) == ICE_QUEST_UNKNOWN);
+    assert(Conversation_AdvanceIce(PERSON_MALAH, true, ICE_QUEST_UNKNOWN) == ICE_QUEST_GIVEN);
+    assert(Conversation_AdvanceIce(PERSON_MALAH, true, ICE_QUEST_GIVEN) == ICE_QUEST_GIVEN);
+    assert(Conversation_AdvanceIce(PERSON_MALAH, true, ICE_QUEST_FOUND) == ICE_QUEST_POTION);
+    assert(Conversation_AdvanceIce(PERSON_ANYA, true, ICE_QUEST_FREE) == ICE_QUEST_FREE);
+    assert(Conversation_AdvanceIce(PERSON_MALAH, true, ICE_QUEST_FREE) == ICE_QUEST_THANKED);
+    assert(Conversation_AdvanceIce(PERSON_ANYA, true, ICE_QUEST_THANKED) == ICE_QUEST_REWARDED);
+    assert(Quests_IsFinished(QUEST_ICE, ICE_QUEST_REWARDED) && !Quests_IsFinished(QUEST_ICE, ICE_QUEST_THANKED));
     return 0;
 }

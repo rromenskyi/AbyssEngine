@@ -89,7 +89,7 @@ One act at a time, each with its town, areas, monsters, quests and boss.
 - [x] The Horadric Cube with its recipes
 - [x] Act III: Kurast, the jungle, Mephisto
 - [x] Act IV: the Pandemonium Fortress, Diablo
-- [ ] Act V: Harrogath, Mount Arreat, Baal
+- [x] Act V: Harrogath, Mount Arreat, Baal
 - [x] The remaining skills of all seven classes
 
 **Done when** the whole story can be played with every class.

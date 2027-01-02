@@ -16,11 +16,12 @@
 
 Trader Shop_FindTrader(const char *name) {
     static const char *const names[TRADER_COUNT] = {
-        [TRADER_AKARA] = "Akara",    [TRADER_GHEED] = "Gheed",       [TRADER_CHARSI] = "Charsi",
-        [TRADER_FARA] = "Fara",      [TRADER_LYSANDER] = "Lysander", [TRADER_DROGNAN] = "Drognan",
-        [TRADER_ELZIX] = "Elzix",    [TRADER_HRATLI] = "Hratli",     [TRADER_ORMUS] = "Ormus",
-        [TRADER_ALKOR] = "Alkor",    [TRADER_ASHEARA] = "Asheara",   [TRADER_HALBU] = "Halbu",
-        [TRADER_JAMELLA] = "Jamella"};
+        [TRADER_AKARA] = "Akara",     [TRADER_GHEED] = "Gheed",       [TRADER_CHARSI] = "Charsi",
+        [TRADER_FARA] = "Fara",       [TRADER_LYSANDER] = "Lysander", [TRADER_DROGNAN] = "Drognan",
+        [TRADER_ELZIX] = "Elzix",     [TRADER_HRATLI] = "Hratli",     [TRADER_ORMUS] = "Ormus",
+        [TRADER_ALKOR] = "Alkor",     [TRADER_ASHEARA] = "Asheara",   [TRADER_HALBU] = "Halbu",
+        [TRADER_JAMELLA] = "Jamella", [TRADER_LARZUK] = "Larzuk",     [TRADER_MALAH] = "Malah",
+        [TRADER_ANYA] = "Anya"};
     for (int i = 0; name != NULL && i < TRADER_COUNT; i++) {
         if (strcmp(name, names[i]) == 0) {
             return (Trader)i;
@@ -64,11 +65,13 @@ bool Shop_Add(Shop *shop, const ItemKind *kind, int quantity, bool endless) {
 }
 
 bool Shop_CanGamble(Trader trader) {
-    return trader == TRADER_GHEED || trader == TRADER_ELZIX || trader == TRADER_ALKOR || trader == TRADER_JAMELLA;
+    return trader == TRADER_GHEED || trader == TRADER_ELZIX || trader == TRADER_ALKOR || trader == TRADER_JAMELLA ||
+           trader == TRADER_ANYA;
 }
 
 bool Shop_CanRepair(Trader trader) {
-    return trader == TRADER_CHARSI || trader == TRADER_FARA || trader == TRADER_HRATLI || trader == TRADER_HALBU;
+    return trader == TRADER_CHARSI || trader == TRADER_FARA || trader == TRADER_HRATLI || trader == TRADER_HALBU ||
+           trader == TRADER_LARZUK;
 }
 
 void Shop_Stock(Shop *shop, Trader trader, const ItemKind *kind, int hero_level, uint32_t *random) {

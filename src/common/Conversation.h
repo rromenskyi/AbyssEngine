@@ -34,6 +34,13 @@ typedef enum Person {
     PERSON_CAIN_4,
     PERSON_HALBU,
     PERSON_JAMELLA,
+    PERSON_LARZUK, // Those of the fifth act
+    PERSON_MALAH,
+    PERSON_QUAL_KEHK,
+    PERSON_NIHLATHAK,
+    PERSON_ANYA,
+    PERSON_CAIN_5,
+    PERSON_TYRAEL_5,
     PERSON_COUNT,
     NO_PERSON
 } Person;
@@ -63,6 +70,10 @@ bool Conversation_GetCainLine(Person person, bool offered, CainQuest quest, Spok
 // What somebody says about the Golden Bird. Returns false if there is nothing to say.
 bool      Conversation_GetBirdLine(Person person, BirdQuest quest, SpokenLine *line);
 BirdQuest Conversation_AdvanceBird(Person person, BirdQuest quest);
+
+// The same for Anya below the ice. She only waits for help once Shenk is dead.
+bool     Conversation_GetIceLine(Person person, bool offered, IceQuest quest, SpokenLine *line);
+IceQuest Conversation_AdvanceIce(Person person, bool offered, IceQuest quest);
 
 CainQuest Conversation_AdvanceCain(Person person, CainQuest quest); // The state of the quest after that was said
 

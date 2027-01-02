@@ -87,6 +87,12 @@ static const struct {
     [QUEST_IZUAL] = {"izual",    "done"   },
       [QUEST_DIABLO] = {"diablo",   "done"   },
     [QUEST_FORGE] = {"forge",    "done"   },
+      [QUEST_SIEGE] = {"siege",    "done"   },
+    [QUEST_RESCUE] = {"rescue",   "done"   },
+      [QUEST_ICE] = {"ice",      NULL     },
+    [QUEST_BETRAYAL] = {"betrayal", "done"   },
+      [QUEST_ANCIENTS] = {"ancients", "done"   },
+    [QUEST_BAAL] = {"baal",     "done"   },
 };
 
 static const char *const quest_stage_names[QUEST_STAGE_COUNT] = {
@@ -109,7 +115,7 @@ static const char *const cain_quest_names[CAIN_QUEST_COUNT] = {
 
 // Whether the stages are sums of the parts that were found, or only numbers for another reason
 static bool HeroSave__IsNumber(int quest) {
-    return quest == QUEST_STAFF || quest == QUEST_KHALIM || quest == QUEST_BIRD;
+    return quest == QUEST_STAFF || quest == QUEST_KHALIM || quest == QUEST_BIRD || quest == QUEST_ICE;
 }
 
 static int HeroSave__CountStages(int quest) {
@@ -121,6 +127,9 @@ static int HeroSave__CountStages(int quest) {
     }
     if (quest == QUEST_BIRD) {
         return BIRD_QUEST_COUNT;
+    }
+    if (quest == QUEST_ICE) {
+        return ICE_QUEST_COUNT;
     }
     return quest == QUEST_CAIN ? (int)CAIN_QUEST_COUNT : (int)QUEST_STAGE_COUNT;
 }

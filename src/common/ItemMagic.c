@@ -656,6 +656,19 @@ void ItemMagic_AddSockets(const ItemKind *kind, uint32_t *random, HeroItem *item
     }
 }
 
+bool ItemMagic_DrillSockets(const ItemKind *kind, uint32_t *random, HeroItem *item) {
+    const int max = kind->max_sockets > ITEM_SOCKETS_MAX ? ITEM_SOCKETS_MAX : kind->max_sockets;
+    if (max <= 0 || item->socket_count > 0 || item->unidentified || ItemMagic_IsJewelry(kind)) {
+        return false;
+    }
+    const bool plain = item->quality == ITEM_QUALITY_NORMAL || item->quality == ITEM_QUALITY_MAGIC;
+    item->socket_count =
+        plain ? 1 + (int)Combat_Random(random,
+                                       (uint32_t)(item->quality == ITEM_QUALITY_MAGIC ? (max < 2 ? max : 2) : max))
+              : 1;
+    return true;
+}
+
 // Runes only make a word in plain items that have no other sockets
 static void ItemMagic__FindRuneword(const MagicTables *tables, const ItemKind *kind, HeroItem *item) {
     const DataTable *table = tables->runewords;

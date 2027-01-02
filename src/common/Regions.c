@@ -73,9 +73,21 @@ static const Region regions[] = {
      .inhabitant = 27}, // Has the hammer
     {.level = 108, .passes = {107}, .quest = QUEST_DIABLO + 1}, // He only comes when all seals are open
     {.level = 109, .passes = {110}},
-    {.level = 110, .passes = {109, 111}},
-    {.level = 111, .passes = {110, 112}},
-    {.level = 112, .passes = {111}},
+    {.level = 110, .unique = "Siege Boss", .has_home = true, .passes = {109, 111}, .quest = QUEST_SIEGE + 1},
+    {.level = 111, .unique = "Eyeback Unleashed", .passes = {110, 112}},
+    {.level = 112, .unique = "Threash Socket", .passes = {111}},
+    {.level = 114, .unique = "Frozenstein"},
+    {.level = 115, .unique = "Bonesaw Breaker"},
+    {.level = 119, .unique = "Snapchip Shatter"},
+    {.level = 120, .quest = QUEST_ANCIENTS + 1}, // They sleep until somebody touches the altar
+    {.level = 121, .unique = "Pindleskin", .has_home = true, .inhabitant = 39},
+    {.level = 123, .unique = "Anodized Elite"},
+    {.level = 124, .inhabitant = 49, .boss = "Nihlathak", .quest = QUEST_BETRAYAL + 1},
+    {.level = 125, .unique = "Axe Dweller"},
+    {.level = 126, .unique = "Megaflow Rectifier"},
+    {.level = 127, .unique = "Magma Torquer"},
+    {.level = 131, .inhabitant = 28}, // The throne. The servants of Baal come one after the other
+    {.level = 132, .inhabitant = 33, .boss = "Baal Crab", .quest = QUEST_BAAL + 1},
 };
 
 static const struct {

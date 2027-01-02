@@ -36,6 +36,7 @@ enum Preset {
     PRESET_CAVE_WEST   = 914,
     PRESET_LINE_AA     = 915,
     PRESET_PRISON      = 931, // In the order of the pieces of the barricades
+    PRESET_HELL_PORTAL = 956, // The second file lies in the snow
     PRESET_OUT_SOUTH   = 983, // Of a cave
     PRESET_OUT_EAST    = 984,
     PRESET_SNOW_NORTH  = 985, // To the next cave
@@ -264,7 +265,18 @@ static void Mountain__FillGround(Generator *generator) {
     for (int i = 0; i < generator->columns * generator->rows; i++) {
         free += generator->used[i / generator->columns][i % generator->columns] ? 0 : 1;
     }
-    int waypoint = free > 0 ? Mountain__Random(generator, free * 4) : 0; // The number of the plot with it
+    int portal = free > 1 ? Mountain__Random(generator, free) : -1;
+    for (int i = 0; i < generator->columns * generator->rows && portal >= 0; i++) {
+        const int column = i % generator->columns;
+        const int row    = i / generator->columns;
+        if (!generator->used[row][column] && portal-- == 0) {
+            Mountain__Place(generator, (LayoutFiles){PRESET_HELL_PORTAL, 1}, column, row, 1, 1);
+            generator->result->pieces[generator->result->piece_count - 1].file = 1 + generator->snow;
+            generator->result->portal = (PathPoint){(column * BLOCK) + 6, (row * BLOCK) + 8};
+        }
+    }
+    free         -= free > 1;
+    int waypoint  = free > 0 ? Mountain__Random(generator, free * 4) : 0; // The number of the plot with it
     for (int i = 0; i < generator->columns * generator->rows; i++) {
         const int column = i % generator->columns;
         const int row    = i / generator->columns;

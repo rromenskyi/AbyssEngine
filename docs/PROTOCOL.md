@@ -26,7 +26,7 @@ players), `Network.c` (connections and search) and `src/util/Socket.c`.
 | 8       | The Stony Field, the Black Marsh and the Tamoe Highland lead to more levels, so their maps are others. PROGRESS tells about all quests (4) |
 | 9       | The levels and quests of the second act, the parts of the Horadric Staff in PROGRESS (5), and its portals (6). Areas up to 159 |
 | 10      | Nests of crows among the monsters. The messages are the same |
-| 11      | The levels and quests of the third and the fourth act, the relics of Khalim (7) and the figurine (8) in PROGRESS, and the portal behind Mephisto |
+| 11      | The levels and quests of the last three acts, the relics of Khalim (7) and the figurine (8) in PROGRESS, and the portal behind Mephisto |
 
 ## Roles
 
@@ -164,7 +164,7 @@ until the end of the message.
 | 6    | ALLIES   | everybody in the area | list of *allies*, all that the sender has there               |
 | 7    | WOUND    | a player             | u8 area, u16 number of the ally, u16 damage                    |
 | 8    | PORTAL   | everybody            | u8 1 if it is open, u8 area outside, then the ends in the town and outside: u16 x, u16 y in subtiles |
-| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done, 5 parts of the Horadric Staff, 6 a portal of a quest is open, 7 relics of Khalim, 8 the figurine of jade was found), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, how many stones, the sum of `StaffQuest`, the portal (0 Tristram, 1 Canyon of the Magi, 2 Duriel, 3 hell, 4 the stairs in Travincal, 5 to 9 the seals of Diablo), the sum of `KhalimQuest`, or zero |
+| 9    | PROGRESS | everybody            | u8 quest (0 Den of Evil, 1 Blood Raven, 2 Cain, 3 a Cairn Stone, 4 any other quest is done, 5 parts of the Horadric Staff, 6 a portal of a quest is open, 7 relics of Khalim, 8 the figurine of jade was found, 9 Anya is free), u8 stage: of `CainQuest`, the number of the quest in `QuestId`, how many stones, the sum of `StaffQuest`, the portal (0 Tristram, 1 Canyon of the Magi, 2 Duriel, 3 hell, 4 the stairs in Travincal, 5 to 9 the seals of Diablo, 10 to 12 the cages in the highlands, 13 the portal to Harrogath, 14 that to the temple of Nihlathak, 15 the altar of the Ancients, 16 the keep behind them, 17 the portal of Baal, 18 the one of Tyrael), the sum of `KhalimQuest`, or zero |
 | 10   | DROP     | the host             | list of *items* with id 0                                      |
 | 11   | ITEMS    | everybody in the area | u8 1 if they lie there for a while, list of *items*           |
 | 12   | TAKE     | the host             | u32 id                                                         |

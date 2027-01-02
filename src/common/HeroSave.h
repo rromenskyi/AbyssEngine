@@ -129,6 +129,12 @@ typedef enum QuestId {
     QUEST_IZUAL,
     QUEST_DIABLO,
     QUEST_FORGE,
+    QUEST_SIEGE,
+    QUEST_RESCUE,
+    QUEST_ICE,
+    QUEST_BETRAYAL,
+    QUEST_ANCIENTS,
+    QUEST_BAAL,
     QUEST_COUNT
 } QuestId;
 
@@ -191,6 +197,20 @@ typedef enum BirdQuest {
     BIRD_QUEST_REWARDED,
     BIRD_QUEST_COUNT
 } BirdQuest;
+
+// The search for Anya, who is frozen below the mountain
+typedef enum IceQuest {
+    ICE_QUEST_UNKNOWN,
+    ICE_QUEST_GIVEN,
+    ICE_QUEST_FOUND,
+    ICE_QUEST_POTION, // Malah gave something against the ice
+    ICE_QUEST_FREE,
+    ICE_QUEST_THANKED,  // By Malah
+    ICE_QUEST_REWARDED, // By Anya
+    ICE_QUEST_COUNT
+} IceQuest;
+
+#define ICE_QUEST_RESISTANCE 10 // That the scroll of Malah adds for ever, in percent
 
 #define BIRD_QUEST_LIFE 20 // That his potion adds for ever
 
