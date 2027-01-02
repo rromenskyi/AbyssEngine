@@ -12,7 +12,9 @@
 #define STRIP_HEIGHT   48 // Tiles
 #define SIEGE_GATE     16 // Where the battlefield touches the town
 #define SIEGE_END      20 // Where it touches the highlands
-#define SIEGE_END_SIZE 3
+#define WIDE_PASS      32 // Most of it is rock. That way one can see what is behind the edge beside the gap.
+#define ACROSS_PASS    30
+#define ACROSS_OFFSET  12 // From its beginning to the gap
 #define GATE_SIZE      5
 #define PRISON_COUNT   3
 #define PRESET_FILES   5
@@ -143,7 +145,7 @@ static void Mountain__PlaceSiege(Generator *generator) {
     Mountain__Add(generator, (LayoutFiles){PRESET_SIEGE_TOWN, 1}, last, 0, BLOCK, STRIP_HEIGHT);
     Mountain__AddPass(generator, WILDERNESS_EAST, last + BLOCK - EDGE, SIEGE_GATE, GATE_SIZE,
                       (PathPoint){last + BLOCK - 2, SIEGE_GATE + 2});
-    Mountain__AddPass(generator, WILDERNESS_WEST, 0, SIEGE_END, SIEGE_END_SIZE, (PathPoint){2, SIEGE_END + 1});
+    Mountain__AddPass(generator, WILDERNESS_WEST, 0, 0, WIDE_PASS, (PathPoint){2, SIEGE_END + 1});
     generator->result->goal = (PathPoint){BLOCK / 2, SIEGE_END + 1};
 }
 
@@ -157,7 +159,7 @@ static void Mountain__PlaceBack(Generator *generator, MountainKind kind, uint32_
     if (kind == MOUNTAIN_HIGHLANDS) {
         const int y = (end - 1) * BLOCK;
         Mountain__Place(generator, (LayoutFiles){PRESET_FROM_SIEGE, 1}, right, end - 1, 1, 2);
-        Mountain__AddPass(generator, WILDERNESS_EAST, ((right + 1) * BLOCK) - EDGE, y + SIEGE_END, SIEGE_END_SIZE,
+        Mountain__AddPass(generator, WILDERNESS_EAST, ((right + 1) * BLOCK) - EDGE, y, WIDE_PASS,
                           (PathPoint){((right + 1) * BLOCK) - 3, y + SIEGE_END + 1});
     } else if (kind == MOUNTAIN_TUNDRA) {
         const int place = 1 + Mountain__Random(generator, (south ? generator->columns : generator->rows) - 3);
@@ -167,14 +169,14 @@ static void Mountain__PlaceBack(Generator *generator, MountainKind kind, uint32_
         const int column = 1 + Mountain__Random(generator, generator->columns - 3);
         const int x      = (column * BLOCK) + 13; // The gap in the layout
         Mountain__Place(generator, (LayoutFiles){PRESET_BACK_SOUTH, 1}, column, end, 2, 1);
-        Mountain__AddPass(generator, WILDERNESS_SOUTH, x, ((end + 1) * BLOCK) - EDGE, GATE_SIZE + 1,
+        Mountain__AddPass(generator, WILDERNESS_SOUTH, x - ACROSS_OFFSET, ((end + 1) * BLOCK) - EDGE, ACROSS_PASS,
                           (PathPoint){x + 3, ((end + 1) * BLOCK) - 3});
     } else {
         const int row = 1 + Mountain__Random(generator, generator->rows - 3);
-        const int y   = (row * BLOCK) + 14;
+        const int y   = row * BLOCK;
         Mountain__Place(generator, (LayoutFiles){PRESET_BACK_EAST, 1}, right, row, 1, 2);
-        Mountain__AddPass(generator, WILDERNESS_EAST, ((right + 1) * BLOCK) - EDGE, y, GATE_SIZE,
-                          (PathPoint){((right + 1) * BLOCK) - 3, y + 2});
+        Mountain__AddPass(generator, WILDERNESS_EAST, ((right + 1) * BLOCK) - EDGE, y, WIDE_PASS,
+                          (PathPoint){((right + 1) * BLOCK) - 3, y + BLOCK});
     }
 }
 
@@ -195,10 +197,10 @@ static void Mountain__PlaceOnward(Generator *generator, MountainKind kind, uint3
         north ? (PathPoint){(column + 1) * BLOCK, BLOCK - 2} : (PathPoint){BLOCK - 2, (row + 1) * BLOCK};
     if (kind == MOUNTAIN_HIGHLANDS && north) {
         const int x = (column * BLOCK) + 12;
-        Mountain__AddPass(generator, WILDERNESS_NORTH, x, 0, GATE_SIZE + 1, (PathPoint){x + 3, 3});
+        Mountain__AddPass(generator, WILDERNESS_NORTH, x - ACROSS_OFFSET, 0, ACROSS_PASS, (PathPoint){x + 3, 3});
     } else if (kind == MOUNTAIN_HIGHLANDS) {
-        const int y = (row * BLOCK) + 14;
-        Mountain__AddPass(generator, WILDERNESS_WEST, 0, y, GATE_SIZE, (PathPoint){2, y + 2});
+        const int y = row * BLOCK;
+        Mountain__AddPass(generator, WILDERNESS_WEST, 0, y, WIDE_PASS, (PathPoint){2, y + BLOCK});
     }
 }
 
