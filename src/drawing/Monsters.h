@@ -147,10 +147,13 @@ typedef struct AllyShot {
     double     direction_y;
 } AllyShot;
 
-bool   Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
-void   Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
-void   Monsters_ImproveAlly(Monsters *monsters, const Summon *summon);     // The first one of that skill
-void   Monsters_HealAlly(Monsters *monsters, int skill, double life);      // By so many points
+bool Monsters_TakeAllyShot(Monsters *monsters, AllyShot *shot);          // Returns false if there is none left
+void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place); // To another level
+// The same for a map that continues the old one, where nobody notices the change. Places there are smaller by x and y.
+void   Monsters_ShiftAllies(Monsters *from, Monsters *to, PathPoint place, int x, int y);
+void   Monsters_Animate(Monsters *monsters, uint64_t delta);           // For a map that is only seen from another one
+void   Monsters_ImproveAlly(Monsters *monsters, const Summon *summon); // The first one of that skill
+void   Monsters_HealAlly(Monsters *monsters, int skill, double life);  // By so many points
 void   Monsters_DismissAllies(Monsters *monsters);
 int    Monsters_GetAllyCount(const Monsters *monsters);
 int    Monsters_CountAllies(const Monsters *monsters, int skill); // Called by the skill with this id

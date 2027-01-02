@@ -86,9 +86,18 @@ bool      LevelMap_IsCrypt(const LevelMap *map); // These are caves as well
 
 // The levels of the wilderness are connected by passes at the edges of both maps
 #define NO_PASS (-1)
-int       LevelMap_GetPassAt(const LevelMap *map, double x, double y); // Whoever gets there goes to the other map
-PathPoint LevelMap_GetArrival(const LevelMap *map, int pass);          // The subtile where those from there appear
-PathPoint LevelMap_GetGoal(const LevelMap *map);                       // The subtile the road of a wilderness leads to
+int LevelMap_GetPassAt(const LevelMap *map, double x, double y); // Whoever gets there goes to the other map
+
+// Lets the wilderness behind a pass continue this one, so that nobody sees an edge. Has to be done for both maps.
+// Returns false if they do not fit together, then heroes have to arrive at the other side.
+bool            LevelMap_Join(LevelMap *map, int pass, const LevelMap *other, int other_pass);
+const LevelMap *LevelMap_GetNeighbor(const LevelMap *map, int pass, PathPoint *place); // Where it begins, in subtiles
+int             LevelMap_GetPassCount(const LevelMap *map);
+int             LevelMap_GetCrossing(const LevelMap *map, double x, double y); // The pass to the map one is on already
+double          LevelMap_GetPassDistance(const LevelMap *map, int pass, double x, double y); // In tiles
+
+PathPoint LevelMap_GetArrival(const LevelMap *map, int pass); // The subtile where those from there appear
+PathPoint LevelMap_GetGoal(const LevelMap *map);              // The subtile the road of a wilderness leads to
 
 PathGrid  LevelMap_GetCollision(const LevelMap *map); // One cell per subtile, valid as long as the map
 PathGrid  LevelMap_GetCover(const LevelMap *map);     // The same for arrows, which fly over water

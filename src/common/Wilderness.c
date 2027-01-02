@@ -1,4 +1,5 @@
 #include "Wilderness.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -601,4 +602,18 @@ int Wilderness_GetRoadTile(bool top_left, bool top_right, bool bottom_left, bool
     // Two opposite corners do not have a tile and do not occur on roads
     static const uint8_t tiles[16] = {0, 21, 18, 22, 19, 20, 1, 29, 23, 1, 24, 30, 17, 31, 32, 1};
     return tiles[(top_left ? 1 : 0) | (top_right ? 2 : 0) | (bottom_left ? 4 : 0) | (bottom_right ? 8 : 0)];
+}
+
+double Wilderness_GetDepth(const WildernessPass *pass, double x, double y) {
+    const PathPoint out    = Wilderness__GetStep(pass->side);
+    const double    from_x = x - pass->x - (CHUNK / 2.0);
+    const double    from_y = y - pass->y - (CHUNK / 2.0);
+    const double    beside = out.x == 0 ? from_x : from_y;
+    return beside < -CHUNK / 2.0 || beside >= CHUNK / 2.0 ? HUGE_VAL
+                                                          : (CHUNK / 2.0) - (from_x * out.x) - (from_y * out.y);
+}
+
+PathPoint Wilderness_GetNext(const WildernessPass *pass) {
+    const PathPoint out = Wilderness__GetStep(pass->side);
+    return (PathPoint){pass->x + (out.x * CHUNK), pass->y + (out.y * CHUNK)};
 }

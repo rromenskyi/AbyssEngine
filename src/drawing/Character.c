@@ -33,11 +33,17 @@ typedef struct Part {
 } Part;
 
 typedef struct Animation {
-    COF     *cof;         // NULL if there is no such animation
-    uint32_t frame_count; // May be less than in the file
-    uint32_t speed;
-    Part     parts[COF_MAX_LAYERS];      // In the order of the layers
-    Frame   *directions[MAX_DIRECTIONS]; // Decoded on first use
+    COF        *cof;         // NULL if there is no such animation
+    uint32_t    frame_count; // May be less than in the file
+    uint32_t    speed;
+    Part        parts[COF_MAX_LAYERS]; // In the order of the layers. Read on first use, most are never needed
+    bool        parts_read;
+    char        token[8]; // The rest tells where they are
+    char        mode[4];
+    const char *folder;
+    HeroLook    look;
+    bool        has_look;
+    Frame      *directions[MAX_DIRECTIONS]; // Decoded on first use
 } Animation;
 
 // Shared by all characters that look the same
@@ -103,6 +109,26 @@ static void Character__LoadPart(Part *result, const char *folder, const char *to
     }
 }
 
+// The files with the images are large
+static void Character__ReadParts(Animation *animation) {
+    if (animation->parts_read) {
+        return;
+    }
+    animation->parts_read = true;
+    for (uint32_t i = 0; i < animation->cof->layer_count; i++) {
+        const uint8_t part = animation->cof->layers[i].part;
+        if (part >= COF_MAX_LAYERS) {
+            continue;
+        }
+        char weapon_class[4];
+        for (int ch = 0; ch < 4; ch++) {
+            weapon_class[ch] = (char)tolower((unsigned char)animation->cof->layers[i].weapon_class[ch]);
+        }
+        Character__LoadPart(&animation->parts[i], animation->folder, animation->token, animation->mode, weapon_class,
+                            part, animation->has_look ? &animation->look : NULL);
+    }
+}
+
 static bool Character__LoadAnimation(Animation *animation, const char *folder, const char *token, const char *mode,
                                      const HeroLook *look) {
     char path[256];
@@ -129,17 +155,11 @@ static bool Character__LoadAnimation(Animation *animation, const char *folder, c
     animation->frame_count = animation->cof->frame_count;
     animation->speed       = animation->cof->speed;
 
-    for (uint32_t i = 0; i < animation->cof->layer_count; i++) {
-        const uint8_t part = animation->cof->layers[i].part;
-        if (part >= COF_MAX_LAYERS) {
-            continue;
-        }
-        char weapon_class[4];
-        for (int ch = 0; ch < 4; ch++) {
-            weapon_class[ch] = (char)tolower((unsigned char)animation->cof->layers[i].weapon_class[ch]);
-        }
-        Character__LoadPart(&animation->parts[i], folder, token, mode, weapon_class, part, look);
-    }
+    animation->folder   = folder;
+    animation->has_look = look != NULL;
+    animation->look     = look == NULL ? (HeroLook){0} : *look;
+    snprintf(animation->token, sizeof(animation->token), "%s", token);
+    snprintf(animation->mode, sizeof(animation->mode), "%s", mode);
     return true;
 }
 
@@ -397,6 +417,7 @@ static const Frame *Character__GetFrames(Character *character) {
         return *result;
     }
 
+    Character__ReadParts(animation);
     const COF *cof = animation->cof;
     *result        = calloc(cof->frame_count, sizeof(Frame));
     FAIL_IF_NULL(*result);

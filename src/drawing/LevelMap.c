@@ -22,6 +22,7 @@
 #define TILE_HALF_HEIGHT 40
 #define TILE_HEIGHT      (TILE_HALF_HEIGHT * 2)
 #define MAX_TILE_SETS    32
+#define MAX_LEVEL_TYPES  64
 #define MAX_LAYERS       (DS1_MAX_WALLS * 2)
 #define SHADOW_ALPHA     0x80
 #define START_MAIN_INDEX 30
@@ -33,6 +34,7 @@
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define CRYPT_TYPE       4       // Of tiles
 #define DESERT_TYPE      16
+#define CROSSING_DEPTH   1  // Tiles behind the edge where the other map takes over
 #define FIRST_KING_TOMB  66 // One of them is that of Tal Rasha
 #define LAST_KING_TOMB   72
 #define DESERT_TILE_SETS 0x180103U
@@ -75,7 +77,8 @@ typedef struct MapTile {
 
 // All tiles of a level type
 typedef struct TileSets {
-    DT1     *files[MAX_TILE_SETS];
+    int      type;
+    DT1     *files[MAX_TILE_SETS]; // Shared with other maps
     MapTile *tiles;
     size_t   tile_count;
 } TileSets;
@@ -99,6 +102,13 @@ typedef struct Warp {
     PathPoint  cell;
     const Way *way;
 } Warp;
+
+// Another map that continues this one
+typedef struct Neighbor {
+    const LevelMap *map; // NULL if there is none
+    int             x;   // Where it begins, in tiles of this one
+    int             y;
+} Neighbor;
 
 struct LevelMap {
     const Palette *palette;
@@ -124,8 +134,9 @@ struct LevelMap {
     int            warp_count;
     WildernessPass passes[WILDERNESS_MAX_PASSES]; // Relative to the map
     int            pass_count;
-    PathPoint      goal;    // What the road of the wilderness leads to, in subtiles
-    int            missing; // Number of tiles that were not found
+    Neighbor       neighbors[WILDERNESS_MAX_PASSES]; // Behind the passes
+    PathPoint      goal;                             // What the road of the wilderness leads to, in subtiles
+    int            missing;                          // Number of tiles that were not found
     DS1Object     *objects;
     uint32_t       object_count;
     int            act;
@@ -154,7 +165,28 @@ static uint32_t LevelMap__Hash(uint32_t value) {
     return value ^ (value >> 16);
 }
 
+// Levels next to each other mostly have the same tiles, and reading them takes most of the time
+static struct {
+    DT1 *file;
+    int  users;
+} shared_files[MAX_LEVEL_TYPES][MAX_TILE_SETS];
+
+static DT1 *LevelMap__ShareFile(int level_type, int index, const char *path) {
+    if (shared_files[level_type][index].file == NULL) {
+        size_t   size;
+        uint8_t *data                        = FileManager_ReadFile(path, &size);
+        shared_files[level_type][index].file = DT1_Parse(data, size);
+        free(data);
+    }
+    shared_files[level_type][index].users += shared_files[level_type][index].file != NULL;
+    return shared_files[level_type][index].file;
+}
+
 static bool LevelMap__LoadTileSets(TileSets *sets, const DataTable *types, int level_type, uint32_t mask) {
+    if (level_type < 0 || level_type >= MAX_LEVEL_TYPES) {
+        return false;
+    }
+    sets->type    = level_type;
     const int row = DataTable_FindRow(types, "Id", level_type);
     for (int i = 0; i < MAX_TILE_SETS; i++) {
         char column[16];
@@ -166,10 +198,7 @@ static bool LevelMap__LoadTileSets(TileSets *sets, const DataTable *types, int l
 
         char path[512];
         snprintf(path, sizeof(path), TILES_PATH, file);
-        size_t   size;
-        uint8_t *data  = FileManager_ReadFile(path, &size);
-        sets->files[i] = DT1_Parse(data, size);
-        free(data);
+        sets->files[i] = LevelMap__ShareFile(level_type, i, path);
         if (sets->files[i] == NULL) {
             LOG_ERROR("Invalid tile set '%s'", path);
             return false;
@@ -201,7 +230,10 @@ static void LevelMap__ReleaseTextures(TileSets *sets) {
 static void LevelMap__DestroyTileSets(TileSets *sets) {
     LevelMap__ReleaseTextures(sets);
     for (int i = 0; i < MAX_TILE_SETS; i++) {
-        DT1_Destroy(&sets->files[i]);
+        if (sets->files[i] != NULL && --shared_files[sets->type][i].users == 0) {
+            DT1_Destroy(&shared_files[sets->type][i].file);
+        }
+        sets->files[i] = NULL;
     }
     free(sets->tiles);
 }
@@ -1153,11 +1185,92 @@ bool LevelMap_IsCrypt(const LevelMap *map) { return map->type == CRYPT_TYPE; }
 
 int LevelMap_GetPassAt(const LevelMap *map, double x, double y) {
     for (int i = 0; i < map->pass_count; i++) {
-        if (Wilderness_IsInPass(&map->passes[i], x / SUBTILES_PER_TILE, y / SUBTILES_PER_TILE)) {
+        if (map->neighbors[i].map == NULL &&
+            Wilderness_IsInPass(&map->passes[i], x / SUBTILES_PER_TILE, y / SUBTILES_PER_TILE)) {
             return i;
         }
     }
     return NO_PASS;
+}
+
+static bool LevelMap__CanJoin(const LevelMap *map, int pass) {
+    return !map->single && !map->cave && !map->town && pass >= 0 && pass < map->pass_count &&
+           map->passes[pass].width == WILDERNESS_CHUNK_SIZE;
+}
+
+bool LevelMap_Join(LevelMap *map, int pass, const LevelMap *other, int other_pass) {
+    if (!LevelMap__CanJoin(map, pass) || !LevelMap__CanJoin(other, other_pass) ||
+        other->passes[other_pass].side !=
+            (WildernessSide)((map->passes[pass].side + (WILDERNESS_SIDE_COUNT / 2)) % WILDERNESS_SIDE_COUNT)) {
+        return false;
+    }
+    // What is behind the edge here is the chunk before the edge there
+    const PathPoint       next  = Wilderness_GetNext(&map->passes[pass]);
+    const WildernessPass *there = &other->passes[other_pass];
+    map->neighbors[pass]        = (Neighbor){other, next.x - there->x, next.y - there->y};
+    const int size              = WILDERNESS_CHUNK_SIZE * SUBTILES_PER_TILE;
+    for (int y = 0; y < size; y++) {
+        const int from =
+            (((there->y * SUBTILES_PER_TILE) + y) * other->width * SUBTILES_PER_TILE) + (there->x * SUBTILES_PER_TILE);
+        const int to =
+            (((next.y * SUBTILES_PER_TILE) + y) * map->width * SUBTILES_PER_TILE) + (next.x * SUBTILES_PER_TILE);
+        memcpy(&map->collision[to], &other->collision[from], (size_t)size);
+        memcpy(&map->cover[to], &other->cover[from], (size_t)size);
+    }
+    return true;
+}
+
+const LevelMap *LevelMap_GetNeighbor(const LevelMap *map, int pass, PathPoint *place) {
+    const Neighbor *neighbor = &map->neighbors[pass]; // Has no map for passes that do not exist
+    *place                   = (PathPoint){neighbor->x * SUBTILES_PER_TILE, neighbor->y * SUBTILES_PER_TILE};
+    return neighbor->map;
+}
+
+double LevelMap_GetPassDistance(const LevelMap *map, int pass, double x, double y) {
+    const WildernessPass *place = &map->passes[pass];
+    const double          half  = WILDERNESS_CHUNK_SIZE / 2.0;
+    return hypot((x / SUBTILES_PER_TILE) - place->x - half, (y / SUBTILES_PER_TILE) - place->y - half);
+}
+
+int LevelMap_GetPassCount(const LevelMap *map) { return map->pass_count; }
+
+int LevelMap_GetCrossing(const LevelMap *map, double x, double y) {
+    for (int i = 0; i < map->pass_count; i++) {
+        // One step further than the edge, so that nobody goes back and forth all the time
+        if (map->neighbors[i].map != NULL &&
+            Wilderness_GetDepth(&map->passes[i], x / SUBTILES_PER_TILE, y / SUBTILES_PER_TILE) <= -CROSSING_DEPTH) {
+            return i;
+        }
+    }
+    return NO_PASS;
+}
+
+// The border around a wilderness only hides where it ends. Returns NULL if there is nothing.
+static const MapCell *LevelMap__GetCell(const LevelMap *map, int x, int y) {
+    const int  edge   = WILDERNESS_CHUNK_SIZE;
+    const bool inside = x >= 0 && y >= 0 && x < map->width && y < map->height;
+    if (inside && x >= edge && y >= edge && x < map->width - edge && y < map->height - edge) {
+        return &map->cells[(y * map->width) + x];
+    }
+    const MapCell *result = inside ? &map->cells[(y * map->width) + x] : NULL;
+    for (int i = 0; i < map->pass_count; i++) {
+        const Neighbor *neighbor = &map->neighbors[i];
+        if (neighbor->map == NULL) {
+            continue;
+        }
+        const LevelMap *other   = neighbor->map;
+        const int       other_x = x - neighbor->x;
+        const int       other_y = y - neighbor->y;
+        if (other_x < 0 || other_y < 0 || other_x >= other->width || other_y >= other->height) {
+            continue;
+        }
+        const MapCell *cell = &other->cells[(other_y * other->width) + other_x];
+        if (other_x >= edge && other_y >= edge && other_x < other->width - edge && other_y < other->height - edge) {
+            return cell;
+        }
+        result = result == NULL ? cell : result;
+    }
+    return result;
 }
 
 PathPoint LevelMap_GetArrival(const LevelMap *map, int pass) {
@@ -1296,12 +1409,12 @@ static void LevelMap__DrawCell(const View *view, const MapCell *cell, enum DrawP
 // Walls are at the far edges of their tiles, so objects on the same tile are in front of them. Trees and pillars may be
 // anywhere on the tile; the subtiles they block tell where.
 static bool LevelMap__IsBehindTile(const LevelMap *map, const MapObject *object, int tile_x, int tile_y) {
-    if (tile_x < 0 || tile_y < 0 || tile_x >= map->width || tile_y >= map->height) {
+    const MapCell *cell = LevelMap__GetCell(map, tile_x, tile_y);
+    if (cell == NULL) {
         return false;
     }
-    const MapCell *cell  = &map->cells[(tile_y * map->width) + tile_x];
-    double         depth = 0;
-    int            count = 0;
+    double depth = 0;
+    int    count = 0;
     for (int i = 0; i < MAX_LAYERS; i++) {
         if (cell->walls[i] == NULL || cell->walls[i]->tile->orientation != ORIENTATION_STANDING) {
             continue;
@@ -1350,8 +1463,8 @@ void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width
     const int  bottom = world_y + view_height + map->margin_top;
 
     // Rows of equal depth from back to front
-    const int first_row = SDL_max(0, LevelMap__FloorDivide(top, TILE_HALF_HEIGHT));
-    const int last_row  = SDL_min(map->width + map->height - 2, LevelMap__FloorDivide(bottom, TILE_HALF_HEIGHT) + 1);
+    const int first_row = LevelMap__FloorDivide(top, TILE_HALF_HEIGHT);
+    const int last_row  = LevelMap__FloorDivide(bottom, TILE_HALF_HEIGHT) + 1;
     for (enum DrawPass pass = PASS_LOWER_WALLS; pass < PASS_COUNT; pass++) {
         for (size_t i = 0; pass == PASS_WALLS && i < object_count; i++) {
             if (objects[i].draw_shadow != NULL) {
@@ -1367,14 +1480,16 @@ void LevelMap_Draw(const LevelMap *map, int world_x, int world_y, int view_width
             if (pass == PASS_WALLS) {
                 LevelMap__DrawObjects(map, objects, object_count, row, true, world_x, world_y, view_width);
             }
-            for (int x = SDL_max(0, row - map->height + 1); x <= SDL_min(row, map->width - 1); x++) {
-                const int y = row - x;
-                int       tile_x;
-                int       tile_y;
-                LevelMap__TileToWorld(x, y, &tile_x, &tile_y);
-                if (tile_x >= left && tile_x <= right) {
-                    LevelMap__DrawCell(&view, &map->cells[(y * map->width) + x], pass, tile_x - world_x,
-                                       tile_y - world_y);
+            // From left to right, the difference between x and y decides where a tile is
+            for (int side = LevelMap__FloorDivide(left, TILE_HALF_WIDTH); side * TILE_HALF_WIDTH <= right; side++) {
+                const int      x    = (row + side) / 2;
+                const int      y    = row - x;
+                const MapCell *cell = (row + side) % 2 == 0 ? LevelMap__GetCell(map, x, y) : NULL;
+                int            tile_x;
+                int            tile_y;
+                if (cell != NULL) {
+                    LevelMap__TileToWorld(x, y, &tile_x, &tile_y);
+                    LevelMap__DrawCell(&view, cell, pass, tile_x - world_x, tile_y - world_y);
                 }
             }
             if (pass == PASS_WALLS) {

@@ -89,7 +89,11 @@ void Wilderness_GenerateLevel(Wilderness *wilderness, const WildernessPlan *plan
 void Wilderness_GenerateGraveyard(Wilderness *wilderness, WildernessSide side, uint32_t seed);
 
 bool Wilderness_IsInPass(const WildernessPass *pass, double x, double y); // Whether somebody leaves there, in tiles
-bool Wilderness_IsRoad(const Wilderness *wilderness, int x, int y);       // Whether a corner of tiles is on a road
+
+// How far it is from there to the edge of the map, in tiles. Below zero behind it, and a large number beside the pass.
+double    Wilderness_GetDepth(const WildernessPass *pass, double x, double y);
+PathPoint Wilderness_GetNext(const WildernessPass *pass);                // The chunk behind the edge, in tiles
+bool      Wilderness_IsRoad(const Wilderness *wilderness, int x, int y); // Whether a corner of tiles is on a road
 
 // Returns the sub index of the floor tile for a road that covers the given corners of the tile
 int Wilderness_GetRoadTile(bool top_left, bool top_right, bool bottom_left, bool bottom_right);

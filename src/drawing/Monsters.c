@@ -1282,6 +1282,35 @@ void Monsters_MoveAllies(Monsters *from, Monsters *to, PathPoint place) {
     }
 }
 
+void Monsters_ShiftAllies(Monsters *from, Monsters *to, PathPoint place, int x, int y) {
+    double    places[MONSTERS_MAX_ALLIES][2];
+    const int first = to->ally_count;
+    int       count = 0;
+    for (int i = 0; i < from->ally_count; i++) {
+        if (!from->allies[i].own_kind->summon.rooted) { // The others stay behind
+            places[count][0]   = from->allies[i].walker.x - x;
+            places[count++][1] = from->allies[i].walker.y - y;
+        }
+    }
+    Monsters_MoveAllies(from, to, place);
+    const PathGrid grid = LevelMap_GetCollision(to->map);
+    for (int i = 0; i < to->ally_count - first; i++) {
+        Walker *walker = &to->allies[first + i].walker;
+        if (!PathFinder_IsBlocked(&grid, (int)floor(places[i][0]), (int)floor(places[i][1]))) {
+            walker->x = places[i][0];
+            walker->y = places[i][1];
+        }
+    }
+}
+
+void Monsters_Animate(Monsters *monsters, uint64_t delta) {
+    for (size_t i = 0; i < monsters->count; i++) {
+        if (monsters->monsters[i].state != MONSTER_STATE_DEAD) {
+            Character_Update(monsters->monsters[i].character, delta);
+        }
+    }
+}
+
 // Creates what all allies called by the skill have in common, or copies it from another one
 static MonsterKind *Monsters__CreateAllyKind(const Monsters *monsters, const Summon *summon, int corpse,
                                              const Character *hero) {

@@ -25,6 +25,8 @@ Working:
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes
+- Levels of the wilderness continue each other: `LevelMap_Join` puts the next map behind a pass, and the hero changes to it
+  while running. Towns, the Monastery and everything inside still begin at their entrance
 - Wide windows show more of the world on both sides. Everything else counts from 0 to 800, see `src/drawing/Screen.h`
 - Heroes that are the same on all devices of a player in the local network, see [docs/SYNC.md](docs/SYNC.md)
 - Data tables, map tiles (DT1) and map layouts (DS1)

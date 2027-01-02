@@ -6,17 +6,43 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Entries of the hash table in the order of their keys
+typedef struct SortedEntry {
+    uint64_t key;
+    uint32_t index;
+} SortedEntry;
+
 struct MPQ {
     char                *path;
     FILE                *file;
     struct MPQHeader     header;
     struct MPQHashEntry *hashes;
+    SortedEntry         *sorted; // To find files quickly
     struct MPQBlock     *blocks;
     int                  hashes_count;
     struct Mutex        *mutex;
 };
 
 struct MPQBlock *MPQ__LoadBlocks(FILE *file, const MPQ *mpq);
+
+static int MPQ__CompareEntries(const void *left, const void *right) {
+    const SortedEntry *a = left;
+    const SortedEntry *b = right;
+    if (a->key != b->key) {
+        return a->key < b->key ? -1 : 1;
+    }
+    return a->index < b->index ? -1 : 1;
+}
+
+static void MPQ__SortEntries(MPQ *mpq) {
+    const uint32_t count = mpq->header.hash_table_entries;
+    mpq->sorted          = calloc((size_t)count + 1, sizeof(SortedEntry));
+    FAIL_IF_NULL(mpq->sorted);
+    for (uint32_t i = 0; i < count; i++) {
+        mpq->sorted[i] = (SortedEntry){mpq->hashes[i].key, i};
+    }
+    qsort(mpq->sorted, count, sizeof(SortedEntry), MPQ__CompareEntries);
+}
 
 struct MPQ *MPQ_Load(const char *mpq_path) {
     LOG_DEBUG("Loading '%s'...", mpq_path);
@@ -37,6 +63,7 @@ struct MPQ *MPQ_Load(const char *mpq_path) {
 
     MPQHeader_Read(result->file, mpq_path, &result->header);
     result->hashes = MPQ_LoadHashTable(result->file, &result->header);
+    MPQ__SortEntries(result);
     result->blocks = MPQ__LoadBlocks(result->file, result);
 
     result->mutex = Mutex_Create();
@@ -53,6 +80,7 @@ void MPQ_Destroy(MPQ *mpq) {
     free(mpq->path);
     free(mpq->blocks);
     free(mpq->hashes);
+    free(mpq->sorted);
     Mutex_Destroy(&mpq->mutex);
 
     free(mpq);
@@ -62,15 +90,18 @@ bool MPQ_FileExists(const MPQ *mpq, const char *file_path) { return MPQ_GetFileH
 
 struct MPQHash *MPQ_GetFileHash(const MPQ *mpq, const char *file_path) {
     const uint64_t file_hash = crypto_hash_file_name(file_path);
-
-    for (uint32_t i = 0; i < mpq->header.hash_table_entries; i++) {
-        if (mpq->hashes[i].key != file_hash) {
-            continue;
+    uint32_t       first     = 0; // Of those that are not smaller
+    uint32_t       end       = mpq->header.hash_table_entries;
+    while (first < end) {
+        const uint32_t middle = first + ((end - first) / 2);
+        if (mpq->sorted[middle].key < file_hash) {
+            first = middle + 1;
+        } else {
+            end = middle;
         }
-
-        return &mpq->hashes[i].hash;
     }
-    return NULL;
+    const bool found = first < mpq->header.hash_table_entries && mpq->sorted[first].key == file_hash;
+    return found ? &mpq->hashes[mpq->sorted[first].index].hash : NULL;
 }
 
 struct MPQBlock *MPQ_GetBlock(const MPQ *mpq, uint32_t block_index) {

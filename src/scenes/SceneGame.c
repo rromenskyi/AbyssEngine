@@ -130,11 +130,13 @@
 enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 
 // Everybody can use all portals. An end is named by a single number: twice that of the player plus the end.
-#define NO_PORTAL       (-1)
-#define PORTAL_ENDS     (SESSION_MAX_PLAYERS * PORTAL_END_COUNT)
-#define PORTAL_SPACE    5    // Subtiles between the portals of two players in the town
-#define COMPLAINT_PAUSE 4000 // Milliseconds, whoever holds the button does not want to hear it all the time
-#define PORTAL_INTERVAL 2000 // Milliseconds, for those who came later
+#define NO_PORTAL         (-1)
+#define PORTAL_ENDS       (SESSION_MAX_PLAYERS * PORTAL_END_COUNT)
+#define PORTAL_SPACE      5    // Subtiles between the portals of two players in the town
+#define NEIGHBOR_SIGHT    26   // Tiles to the edge from where one can look behind it
+#define NEIGHBOR_INTERVAL 300  // Milliseconds
+#define COMPLAINT_PAUSE   4000 // Milliseconds, whoever holds the button does not want to hear it all the time
+#define PORTAL_INTERVAL   2000 // Milliseconds, for those who came later
 
 // Areas have the ids of their levels. The town of the first act is on the map of the Blood Moor.
 #define AREA_COUNT SESSION_MAX_AREAS
@@ -191,6 +193,7 @@ typedef struct SceneGame {
     uint64_t     dawn; // Milliseconds since then
     int          slot; // Of the own portal, the number of the player
     uint64_t     portal_time;
+    uint64_t     neighbor_time;
     uint64_t     complaint_time; // Milliseconds until the hero may complain again
     MapPanel    *map_panel;
     GameMenu    *menu;
@@ -583,6 +586,18 @@ static const char *Game__GetPalette(const SceneGame *scene, int area) {
     return palettes[info == NULL ? 0 : SDL_clamp(info->palette, 1, WORLD_ACTS) - 1];
 }
 
+static void Game__JoinAreas(SceneGame *scene, int id) {
+    const Region *region = Regions_Find(id);
+    for (int i = 0; i < WILDERNESS_MAX_PASSES; i++) {
+        const int other = region->passes[i];
+        const int back  = Regions_FindPass(other, id);
+        if (other != NO_AREA && scene->areas[other].map != NULL && back >= 0 &&
+            LevelMap_Join(scene->areas[id].map, i, scene->areas[other].map, back)) {
+            LevelMap_Join(scene->areas[other].map, back, scene->areas[id].map, i);
+        }
+    }
+}
+
 static bool Game__LoadArea(SceneGame *scene, int id) {
     Area          *area    = &scene->areas[id];
     const Region  *region  = Regions_Find(id);
@@ -610,6 +625,7 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
     }
     area->boss = region->quest != 0 ? boss : NOBODY;
     area->loot = Loot_Create(area->map, palette);
+    Game__JoinAreas(scene, id); // After the monsters have their places, which are the same for all players
     if (scene->panels != NULL) {
         Game__PlaceQuestThings(scene, id);
     }
@@ -628,8 +644,17 @@ static void Game__ForgetGoals(SceneGame *scene) {
 
 static void Game__UseArea(SceneGame *scene, int id) {
     const Area *area = &scene->areas[id];
-    if (scene->map != NULL && scene->map != area->map) {
-        LevelMap_ReleaseImages(scene->map);
+    // Those of maps that can be seen from the new one stay
+    for (int i = 0; i < AREA_COUNT && scene->map != area->map; i++) {
+        const LevelMap *map  = scene->areas[i].map;
+        bool            seen = map == area->map;
+        for (int k = 0; k < WILDERNESS_MAX_PASSES && map != NULL; k++) {
+            PathPoint place;
+            seen |= LevelMap_GetNeighbor(map, k, &place) == area->map;
+        }
+        if (map != NULL && !seen) {
+            LevelMap_ReleaseImages(scene->areas[i].map);
+        }
     }
     scene->area       = id;
     scene->map        = area->map;
@@ -1119,6 +1144,23 @@ static void Game__DrawDarkness(SceneGame *scene, int camera_x, int camera_y) {
     Lights_End(scene->lights);
 }
 
+static const Area *Game__GetSeenNeighbor(const SceneGame *scene, int pass, PathPoint *place);
+
+// Everybody and everything of another map, moved to its place. Returns how many there are.
+static size_t Game__AddNeighbor(const Area *area, PathPoint place, MapObject *result) {
+    const size_t people = Population_GetCount(area->population);
+    const size_t alive  = people + Monsters_GetObjectCount(area->monsters);
+    const size_t count  = alive + Loot_GetCount(area->loot);
+    Population_GetMapObjects(area->population, result);
+    Monsters_GetMapObjects(area->monsters, result + people);
+    Loot_GetMapObjects(area->loot, result + alive);
+    for (size_t i = 0; i < count; i++) {
+        result[i].x += place.x;
+        result[i].y += place.y;
+    }
+    return count;
+}
+
 void Game_Render(void *scene_ref) {
     SceneGame *scene = (SceneGame *)scene_ref;
 
@@ -1129,8 +1171,17 @@ void Game_Render(void *scene_ref) {
         size_t       count  = items + Missiles_GetCount(scene->missiles);
         const size_t others =
             scene->companions == NULL ? 0 : (size_t)Companions_GetCount(scene->companions, scene->area);
-        if (count + others + PORTAL_ENDS + 1 > scene->object_capacity) {
-            scene->object_capacity = (count + others + PORTAL_ENDS + 1) * 2;
+        size_t beyond = 0; // On the maps behind the edges
+        for (int i = 0; i < WILDERNESS_MAX_PASSES; i++) {
+            PathPoint   place;
+            const Area *neighbor  = Game__GetSeenNeighbor(scene, i, &place);
+            beyond               += neighbor == NULL
+                                        ? 0
+                                        : Population_GetCount(neighbor->population) + Monsters_GetObjectCount(neighbor->monsters) +
+                                Loot_GetCount(neighbor->loot);
+        }
+        if (count + others + beyond + PORTAL_ENDS + 1 > scene->object_capacity) {
+            scene->object_capacity = (count + others + beyond + PORTAL_ENDS + 1) * 2;
             free(scene->objects);
             scene->objects = calloc(scene->object_capacity, sizeof(MapObject));
             FAIL_IF_NULL(scene->objects);
@@ -1144,6 +1195,11 @@ void Game_Render(void *scene_ref) {
         if (others > 0) {
             Companions_GetMapObjects(scene->companions, scene->area, scene->objects + count);
             count += others;
+        }
+        for (int i = 0; i < WILDERNESS_MAX_PASSES; i++) {
+            PathPoint   place;
+            const Area *neighbor  = Game__GetSeenNeighbor(scene, i, &place);
+            count                += neighbor == NULL ? 0 : Game__AddNeighbor(neighbor, place, &scene->objects[count]);
         }
         for (int i = 0; i < PORTAL_ENDS; i++) {
             if (!Game__IsPortalHere(scene, i)) {
@@ -2425,9 +2481,70 @@ static void Game__UpdatePass(SceneGame *scene) {
         GamePanels_ShowMessage(scene->panels, "The level could not be loaded");
         return;
     }
+    PathPoint start;
+    if (LevelMap_GetNeighbor(scene->map, pass, &start) != NULL) {
+        return; // The way goes on there
+    }
     const LevelMap *map     = scene->areas[other].map;
     const int       arrival = SDL_max(Regions_FindPass(other, scene->area), 0);
     Game__EnterArea(scene, other, Game__FindFreeSubtile(map, LevelMap_GetArrival(map, arrival)));
+}
+
+// What lies behind the edges has to be there before anybody can see it. One after the other, because each takes a
+// moment.
+static void Game__LoadNeighbors(SceneGame *scene, uint64_t step) {
+    scene->neighbor_time += step;
+    if (scene->neighbor_time < NEIGHBOR_INTERVAL || LevelMap_IsCave(scene->map)) {
+        return;
+    }
+    scene->neighbor_time = 0;
+    for (int i = 0; i < LevelMap_GetPassCount(scene->map); i++) {
+        const int other = Regions_Find(scene->area)->passes[i];
+        if (other != NO_AREA && scene->areas[other].map == NULL) {
+            Game__LoadArea(scene, other);
+            return;
+        }
+    }
+}
+
+// Whether somebody could see what is behind a pass
+static const Area *Game__GetSeenNeighbor(const SceneGame *scene, int pass, PathPoint *place) {
+    const LevelMap *map =
+        pass < LevelMap_GetPassCount(scene->map) ? LevelMap_GetNeighbor(scene->map, pass, place) : NULL;
+    const bool near =
+        map != NULL && LevelMap_GetPassDistance(scene->map, pass, scene->walker.x, scene->walker.y) < NEIGHBOR_SIGHT;
+    return near ? &scene->areas[Regions_Find(scene->area)->passes[pass]] : NULL;
+}
+
+// Goes on with the map behind the edge at the same place, while the hero runs
+static void Game__UpdateCrossing(SceneGame *scene) {
+    const int pass =
+        scene->busy || scene->dashing ? NO_PASS : LevelMap_GetCrossing(scene->map, scene->walker.x, scene->walker.y);
+    if (pass == NO_PASS) {
+        return;
+    }
+    PathPoint place;
+    LevelMap_GetNeighbor(scene->map, pass, &place);
+    Monsters       *old       = scene->monsters;
+    const double    x         = scene->walker.x - place.x;
+    const double    y         = scene->walker.y - place.y;
+    const PathPoint target    = {scene->target.x - place.x, scene->target.y - place.y};
+    const bool      walks     = scene->walker.path != NULL;
+    const bool      following = scene->following;
+    Walker_Stop(&scene->walker);
+    Game__UseArea(scene, Regions_Find(scene->area)->passes[pass]);
+    scene->walker.x  = x;
+    scene->walker.y  = y;
+    scene->target    = (PathPoint){-1, -1};
+    scene->following = following;
+    if (walks) {
+        const PathGrid grid = LevelMap_GetCollision(scene->map);
+        Walker_GoTo(&scene->walker, &grid, target);
+        scene->target = target;
+    }
+    Monsters_ShiftAllies(old, scene->monsters, (PathPoint){(int)floor(x), (int)floor(y)}, place.x, place.y);
+    Game__RecallWaypoint(scene);
+    Game__UpdateLevel(scene);
 }
 
 // Loads other images after the equipment was changed
@@ -4175,6 +4292,14 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdateLevel(scene);
     }
     Population_Update(scene->population, step);
+    for (int i = 0; i < WILDERNESS_MAX_PASSES; i++) {
+        PathPoint   place;
+        const Area *neighbor = Game__GetSeenNeighbor(scene, i, &place);
+        if (neighbor != NULL) {
+            Population_Update(neighbor->population, step);
+            Monsters_Animate(neighbor->monsters, step);
+        }
+    }
     Game__UpdateFlies(scene);
     Game__UpdateDawn(scene, step);
     scene->complaint_time -= SDL_min(scene->complaint_time, step);
@@ -4234,6 +4359,8 @@ void Game_Update(void *scene_ref, uint64_t delta) {
         Game__UpdatePulses(scene, step);
         Game__UpdateWarp(scene); // These are last, because everything before belongs to the old area
         Game__UpdatePass(scene);
+        Game__UpdateCrossing(scene);
+        Game__LoadNeighbors(scene, step);
         Game__UpdateWaypoint(scene);
     }
     Game__UpdateHovered(scene);
