@@ -3,6 +3,7 @@
 #include "../common/Desert.h"
 #include "../common/FileManager.h"
 #include "../common/Globals.h"
+#include "../common/Jungle.h"
 #include "../common/Logging.h"
 #include "../common/Maze.h"
 #include "../common/Quests.h"
@@ -34,6 +35,9 @@
 #define WOODS_TILE_SETS  0x0011U // The floor and the groups of trees
 #define CRYPT_TYPE       4       // Of tiles
 #define DESERT_TYPE      16
+#define JUNGLE_TYPE      21
+#define KURAST_TYPE      22
+#define ACT_3_WAYPOINT   1
 #define CROSSING_DEPTH   1  // Tiles behind the edge where the other map takes over
 #define FIRST_KING_TOMB  66 // One of them is that of Tal Rasha
 #define LAST_KING_TOMB   72
@@ -372,7 +376,7 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 // The number of a special tile tells which way of the level begins there
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
     bool possible = map->single || number == TOWER_WAY || (number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY);
-    if (map->cave || map->type == DESERT_TYPE) {
+    if (map->cave || map->type == DESERT_TYPE || map->type == JUNGLE_TYPE || map->type == KURAST_TYPE) {
         possible = number < WORLD_WAYS;
     } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
         possible = number < GRAVEYARD_WAYS;
@@ -883,6 +887,31 @@ static bool LevelMap__LoadDesert(LevelMap *map, const LevelInfo *info, const Dat
     return true;
 }
 
+// The jungle and the city behind it
+static bool LevelMap__LoadJungle(LevelMap *map, const LevelInfo *info, const DataTable *types, const DataTable *presets,
+                                 const Palette *palette, uint32_t seed) {
+    Wilderness jungle;
+    if (!LevelMap__LoadTileSets(&map->wilderness_tiles, types, info->type, ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the jungle cannot be loaded");
+        return false;
+    }
+    Jungle_Generate(&jungle, (JungleKind)(info->id - LEVEL_ID_JUNGLE), seed);
+    LevelMap__Describe(map, info);
+    LevelMap__LoadWays(map, info);
+    LevelMap__UseWilderness(map, &jungle);
+    if (!LevelMap__PlacePieces(map, presets, &jungle, palette, seed)) {
+        return false;
+    }
+    if (jungle.waypoint.x != 0) {
+        LevelMap__AddObject(map, DS1_OBJECT_ITEM, ACT_3_WAYPOINT, jungle.waypoint.x - jungle.left,
+                            jungle.waypoint.y - jungle.top);
+    }
+    LevelMap__FillRock(map);
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
+    map->start = LevelMap_GetArrival(map, 0);
+    return true;
+}
+
 // What the rooms of a type of tiles look like. The numbers of rooms in the table are too small for our caves.
 static const struct {
     int      type;
@@ -1095,6 +1124,8 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
         loaded = LevelMap__LoadMaze(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR && level_id >= LEVEL_ID_ROCKY_WASTE && level_id <= LEVEL_ID_CANYON) {
         loaded = LevelMap__LoadDesert(result, info, types, presets, palette, seed);
+    } else if (info->build == LEVEL_BUILD_OUTDOOR && level_id >= LEVEL_ID_JUNGLE && level_id <= LEVEL_ID_TRAVINCAL) {
+        loaded = LevelMap__LoadJungle(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR) {
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
     }
@@ -1195,21 +1226,24 @@ int LevelMap_GetPassAt(const LevelMap *map, double x, double y) {
 
 static bool LevelMap__CanJoin(const LevelMap *map, int pass) {
     return !map->single && !map->cave && !map->town && pass >= 0 && pass < map->pass_count &&
-           map->passes[pass].width == WILDERNESS_CHUNK_SIZE;
+           map->passes[pass].width >= WILDERNESS_CHUNK_SIZE;
 }
 
 bool LevelMap_Join(LevelMap *map, int pass, const LevelMap *other, int other_pass) {
     if (!LevelMap__CanJoin(map, pass) || !LevelMap__CanJoin(other, other_pass) ||
         other->passes[other_pass].side !=
-            (WildernessSide)((map->passes[pass].side + (WILDERNESS_SIDE_COUNT / 2)) % WILDERNESS_SIDE_COUNT)) {
+            (WildernessSide)((map->passes[pass].side + (WILDERNESS_SIDE_COUNT / 2)) % WILDERNESS_SIDE_COUNT) ||
+        other->passes[other_pass].width != map->passes[pass].width) {
         return false;
     }
     // What is behind the edge here is the chunk before the edge there
     const PathPoint       next  = Wilderness_GetNext(&map->passes[pass]);
     const WildernessPass *there = &other->passes[other_pass];
     map->neighbors[pass]        = (Neighbor){other, next.x - there->x, next.y - there->y};
-    const int size              = WILDERNESS_CHUNK_SIZE * SUBTILES_PER_TILE;
-    for (int y = 0; y < size; y++) {
+    const bool along_x          = there->side == WILDERNESS_NORTH || there->side == WILDERNESS_SOUTH;
+    const int  size             = (along_x ? there->width : WILDERNESS_CHUNK_SIZE) * SUBTILES_PER_TILE;
+    const int  rows             = (along_x ? WILDERNESS_CHUNK_SIZE : there->width) * SUBTILES_PER_TILE;
+    for (int y = 0; y < rows; y++) {
         const int from =
             (((there->y * SUBTILES_PER_TILE) + y) * other->width * SUBTILES_PER_TILE) + (there->x * SUBTILES_PER_TILE);
         const int to =
@@ -1227,9 +1261,16 @@ const LevelMap *LevelMap_GetNeighbor(const LevelMap *map, int pass, PathPoint *p
 }
 
 double LevelMap_GetPassDistance(const LevelMap *map, int pass, double x, double y) {
-    const WildernessPass *place = &map->passes[pass];
-    const double          half  = WILDERNESS_CHUNK_SIZE / 2.0;
-    return hypot((x / SUBTILES_PER_TILE) - place->x - half, (y / SUBTILES_PER_TILE) - place->y - half);
+    const WildernessPass *place   = &map->passes[pass];
+    const double          half    = WILDERNESS_CHUNK_SIZE / 2.0;
+    const bool            along_x = place->side == WILDERNESS_NORTH || place->side == WILDERNESS_SOUTH;
+    const double          more    = SDL_max(place->width - WILDERNESS_CHUNK_SIZE, 0);
+    const double          tile_x  = x / SUBTILES_PER_TILE;
+    const double          tile_y  = y / SUBTILES_PER_TILE;
+    // The nearest place of a wide one
+    const double near_x = SDL_clamp(tile_x, place->x + half, place->x + half + (along_x ? more : 0));
+    const double near_y = SDL_clamp(tile_y, place->y + half, place->y + half + (along_x ? 0 : more));
+    return hypot(tile_x - near_x, tile_y - near_y);
 }
 
 int LevelMap_GetPassCount(const LevelMap *map) { return map->pass_count; }

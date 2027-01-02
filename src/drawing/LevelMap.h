@@ -38,7 +38,10 @@ enum LevelId {
     LEVEL_ID_CELLAR_3    = 54,
     LEVEL_ID_SERPENT     = 61, // The second level of the Claw Viper Temple
     LEVEL_ID_DURIEL      = 73,
-    LEVEL_ID_ARCANE      = 74
+    LEVEL_ID_ARCANE      = 74,
+    LEVEL_ID_ACT_3_TOWN  = 75,
+    LEVEL_ID_JUNGLE      = 76, // The way to the north follows
+    LEVEL_ID_TRAVINCAL   = 83
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision

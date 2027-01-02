@@ -608,9 +608,10 @@ double Wilderness_GetDepth(const WildernessPass *pass, double x, double y) {
     const PathPoint out    = Wilderness__GetStep(pass->side);
     const double    from_x = x - pass->x - (CHUNK / 2.0);
     const double    from_y = y - pass->y - (CHUNK / 2.0);
-    const double    beside = out.x == 0 ? from_x : from_y;
-    return beside < -CHUNK / 2.0 || beside >= CHUNK / 2.0 ? HUGE_VAL
-                                                          : (CHUNK / 2.0) - (from_x * out.x) - (from_y * out.y);
+    const double    beside = (out.x == 0 ? x - pass->x : y - pass->y);
+    return beside < 0 || beside >= (pass->width > 0 ? pass->width : CHUNK)
+               ? HUGE_VAL
+               : (CHUNK / 2.0) - (from_x * out.x) - (from_y * out.y);
 }
 
 PathPoint Wilderness_GetNext(const WildernessPass *pass) {

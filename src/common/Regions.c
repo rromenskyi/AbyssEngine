@@ -38,6 +38,15 @@ static const Region regions[] = {
     {.level = 64, .unique = "Coldworm the Burrower", .has_home = true, .inhabitant = 50},
     {.level = 73, .inhabitant = 19, .boss = "Duriel", .quest = QUEST_TOMBS + 1},
     {.level = 74, .unique = "The Summoner", .has_home = true, .inhabitant = 17, .quest = QUEST_SUMMONER + 1},
+    {.level = 75, .passes = {76}},
+    {.level = 76, .passes = {75, 77}},
+    {.level = 77, .passes = {76, 78}},
+    {.level = 78, .passes = {77, 79}},
+    {.level = 79, .passes = {78, 80}},
+    {.level = 80, .passes = {79, 81}},
+    {.level = 81, .passes = {80, 82}},
+    {.level = 82, .passes = {81, 83}},
+    {.level = 83, .passes = {82}},
 };
 
 static const struct {
@@ -48,6 +57,7 @@ static const struct {
     {27, {{WILDERNESS_SOUTH, 24, 33, 8, {28, 35}}, {WILDERNESS_NORTH, 22, 0, 12, {28, 4}}}},
     {32, {{WILDERNESS_NORTH, 3, 0, 15, {11, 5}}}                                          },
     {33, {{WILDERNESS_SOUTH, 6, 27, 16, {14, 29}}}                                        },
+    {75, {{WILDERNESS_NORTH, 24, 0, 8, {28, 5}}}                                          },
     {40, {{WILDERNESS_WEST, 0, 8, 12, {3, 13}}}                                           },
 };
 
