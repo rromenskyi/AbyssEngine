@@ -59,6 +59,7 @@
 #define TABLE_OBJECT_GROUPS       "/data/global/excel/ObjGroup.txt"
 #define TABLE_MISSILES            "/data/global/excel/Missiles.txt"
 #define MISSILE_IMAGE_PATH        "/data/global/missiles/%s.dcc"
+#define OVERLAY_IMAGE_PATH        "/data/global/overlays/%s.dcc"
 #define TABLE_MONSTERS            "/data/global/excel/MonStats.txt"
 #define TABLE_UNIQUE_MONSTERS     "/data/global/excel/SuperUniques.txt"
 #define TABLE_HIRELINGS           "/data/global/excel/Hireling.txt"

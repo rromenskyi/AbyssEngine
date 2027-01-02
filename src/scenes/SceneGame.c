@@ -30,6 +30,7 @@
 #include "../drawing/Draw.h"
 #include "../drawing/GameMenu.h"
 #include "../drawing/GamePanels.h"
+#include "../drawing/Halo.h"
 #include "../drawing/HelpPanel.h"
 #include "../drawing/Label.h"
 #include "../drawing/LevelMap.h"
@@ -190,6 +191,7 @@ typedef struct SceneGame {
     GameSound    travel_sound;
     GameSound    waypoint_sound;
     GameSound    flies_sound;
+    Halo        *bones;        // Around the hero, NULL until they are needed
     Character   *portal_image; // Shared by all, NULL until one is opened
     Portal       portals[SESSION_MAX_PLAYERS];
     PathPoint    rays[RAY_COUNT]; // Where light falls into the Den of Evil after it was cleared
@@ -858,10 +860,19 @@ static void Game__GetCamera(const SceneGame *scene, int *x, int *y) {
     *y = (int)floor(world_y) - (VIEW_HEIGHT / 2);
 }
 
-static void Game__DrawHero(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
+static void Game__DrawHero(void *context, int screen_x, int screen_y) {
+    const SceneGame *scene = context;
+    if (scene->bones != NULL) {
+        Halo_DrawBack(scene->bones, screen_x, screen_y);
+    }
+    Character_Draw(scene->hero, screen_x, screen_y);
+    if (scene->bones != NULL) {
+        Halo_DrawFront(scene->bones, screen_x, screen_y);
+    }
+}
 
 static void Game__DrawHeroShadow(void *context, int screen_x, int screen_y) {
-    Character_DrawShadow(context, screen_x, screen_y);
+    Character_DrawShadow(((const SceneGame *)context)->hero, screen_x, screen_y);
 }
 
 static void Game__DrawPortal(void *context, int screen_x, int screen_y) { Character_Draw(context, screen_x, screen_y); }
@@ -1234,7 +1245,7 @@ void Game_Render(void *scene_ref) {
                 (MapObject){cell.x + 0.5, cell.y + 0.5, Game__DrawPortal, scene->portal_image, false, NULL};
         }
         scene->objects[count++] =
-            (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false, Game__DrawHeroShadow};
+            (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene, false, Game__DrawHeroShadow};
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
         // The world fills all of the window
@@ -3468,6 +3479,18 @@ static int Game__GetHaste(const SceneGame *scene, const SkillBonuses *bonuses) {
                                                                                             : bonuses->cast_speed;
 }
 
+static void Game__UpdateBones(SceneGame *scene, uint64_t delta) {
+    const Skills *skills = GamePanels_GetSkills(scene->panels);
+    const int     index  = Skills_Find(skills, SKILL_BONE_ARMOR);
+    const bool    active = index != NO_SKILL && !scene->dead && Skills_IsActive(skills, index);
+    if (scene->bones == NULL && active) {
+        scene->bones = Halo_Create("BoneShieldEmerge", "BoneShieldBack", "BoneShieldFront", PALETTE_ACT_1);
+    }
+    if (scene->bones != NULL) {
+        Halo_Update(scene->bones, active, delta);
+    }
+}
+
 // Auras and some buffs also work on the monsters around the hero
 static void Game__UpdatePulses(SceneGame *scene, uint64_t delta) {
     const Skills      *skills  = GamePanels_GetSkills(scene->panels);
@@ -4327,6 +4350,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     }
     Game__UpdateFlies(scene);
     Game__UpdateDawn(scene, step);
+    Game__UpdateBones(scene, step);
     scene->complaint_time -= SDL_min(scene->complaint_time, step);
     scene->title_time     -= SDL_min(scene->title_time, step);
     Game__Complain(scene, GamePanels_TakeComplaint(scene->panels));
@@ -4429,6 +4453,7 @@ void Game_Free(void **scene_ref) {
     Label_Destroy(&scene->name_label);
     Character_Destroy(&scene->hero);
     Character_Destroy(&scene->portal_image);
+    Halo_Destroy(&scene->bones);
     for (int i = 0; i < AREA_COUNT; i++) {
         Population_Destroy(&scene->areas[i].population);
         Monsters_Destroy(&scene->areas[i].monsters);

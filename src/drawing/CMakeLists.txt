@@ -14,6 +14,7 @@ target_sources(${PROJECT_NAME}
         LevelMap.c LevelMap.h
         Lights.c Lights.h
         Loot.c Loot.h
+        Halo.c Halo.h
         Missiles.c Missiles.h
         ChatPanel.c ChatPanel.h
         Companions.c Companions.h
