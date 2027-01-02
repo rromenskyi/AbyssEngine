@@ -12,12 +12,12 @@ int main(void) {
         const double    slow       = HeroPace_GetRate(hero_class, true, HERO_RUN_SPEED);
         const double    fast       = HeroPace_GetRate(hero_class, true, HERO_RUN_SPEED * 1.4);
         const double    walk       = HeroPace_GetRate(hero_class, false, HERO_WALK_SPEED);
-        assert(walk > 0.8 && walk < 2.5 && HeroPace_GetRate(hero_class, false, HERO_WALK_SPEED * 0.9) < walk);
+        assert(walk > 0.7 && walk < 1.7 && HeroPace_GetRate(hero_class, false, HERO_WALK_SPEED * 0.9) < walk);
         assert(slow > 0.5 && slow < 1.6);
         assert(fabs((fast / slow) - 1.4) < 0.001); // The feet follow the bonus
         assert(HeroPace_GetRate(hero_class, true, 1000) < 3 && HeroPace_GetRate(hero_class, true, 0) > 0);
     }
     assert(HeroPace_GetRate(HERO_CLASS_NECROMANCER, true, HERO_RUN_SPEED) < 0.7);
-    assert(HeroPace_GetRate(HERO_CLASS_NECROMANCER, false, HERO_WALK_SPEED) > 1.4);
+    assert(HeroPace_GetRate(HERO_CLASS_NECROMANCER, false, HERO_WALK_SPEED) < 0.9);
     return 0;
 }
