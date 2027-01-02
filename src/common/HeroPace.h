@@ -3,7 +3,7 @@
 
 #include "HeroSave.h"
 
-#define HERO_WALK_SPEED 7 // Subtiles per second, our own choice
+#define HERO_WALK_SPEED 6 // Subtiles per second, our own choice
 #define HERO_RUN_SPEED  11
 
 // The speed on the map. The bonus of skills and items is in percent.

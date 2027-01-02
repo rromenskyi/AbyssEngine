@@ -133,8 +133,11 @@ void Companions_Update(Companions *companions, const Session *session, uint64_t 
             Character_SetMotion(companion->character, &motion);
         }
         // Nobody tells how fast the others are, so their feet follow the usual speed
-        const bool   runs = player->pose.mode == CHARACTER_MODE_RUN && player->hero.hero_class < HERO_CLASS_COUNT;
-        const double rate = runs ? HeroPace_GetRate((HeroClass)player->hero.hero_class, true, HERO_RUN_SPEED) : 1;
+        const bool   runs  = player->pose.mode == CHARACTER_MODE_RUN;
+        const bool   moves = runs || player->pose.mode == CHARACTER_MODE_WALK;
+        const double rate  = moves && player->hero.hero_class < HERO_CLASS_COUNT
+                                 ? HeroPace_GetRate((HeroClass)player->hero.hero_class, runs, HeroPace_GetSpeed(runs, 0))
+                                 : 1;
         Character_Update(companion->character, (uint64_t)round((double)SDL_min(delta, 100) * rate));
     }
 }
