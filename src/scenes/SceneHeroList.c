@@ -7,6 +7,7 @@
 #include "../common/Logging.h"
 #include "../drawing/Button.h"
 #include "../drawing/Character.h"
+#include "../drawing/Draw.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
 #include "../managers/AudioManager.h"
@@ -19,7 +20,13 @@
 #include <string.h>
 #include <time.h>
 
-#define LIST_X           37
+#define CENTER_X         400
+#define FRAME_SHIFT      83 // The frame of the picture is on the left, this brings it to the middle
+#define FRAME_X          33 // In the picture
+#define FRAME_Y          12
+#define FRAME_WIDTH      568
+#define FRAME_HEIGHT     503
+#define LIST_X           (37 + FRAME_SHIFT)
 #define LIST_Y           86
 #define LIST_COLUMNS     2
 #define LIST_ROWS        4
@@ -49,6 +56,7 @@ static const SDL_Scancode key_scancodes[KEY_MAX] = {
 typedef enum Popup { POPUP_NONE, POPUP_DELETE, POPUP_CHOOSE, POPUP_DIFFICULTY } Popup;
 
 typedef struct SceneHeroList {
+    Sprite    *empty_sprite; // Without a frame
     Sprite    *background_sprite;
     Sprite    *selection_sprite;
     Sprite    *popup_sprite;
@@ -332,6 +340,7 @@ void *HeroList_Create(void) {
 
     AudioManager_PlayMusic(MUSIC_TITLE, true); // Keeps playing unless we return from the game
 
+    result->empty_sprite      = Sprite_Create(NETWORK_SCREEN, PALETTE_SKY);
     result->background_sprite = Sprite_Create(CHARACTER_SELECT_SCREEN, PALETTE_SKY);
     result->selection_sprite  = Sprite_Create(CHARACTER_SELECT_BOX, PALETTE_SKY);
     result->popup_sprite      = Sprite_Create(POPUP_OK_CANCEL, PALETTE_FECHAR);
@@ -354,11 +363,11 @@ void *HeroList_Create(void) {
         Label_SetColor(result->name_labels[slot], 0xD8, 0xC4, 0x80, 0xFF);
     }
 
-    result->create_button      = Button_Create(BUTTON_STYLE_TALL, "CREATE NEW\nCHARACTER", 33, 468);
-    result->delete_button      = Button_Create(BUTTON_STYLE_TALL, "DELETE\nCHARACTER", 433, 468);
-    result->devices_button     = Button_Create(BUTTON_STYLE_TALL, "MY\nDEVICES", 233, 468);
-    result->exit_button        = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->ok_button          = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 630, 537);
+    result->create_button      = Button_Create(BUTTON_STYLE_TALL, "CREATE NEW\nCHARACTER", 33 + FRAME_SHIFT, 468);
+    result->delete_button      = Button_Create(BUTTON_STYLE_TALL, "DELETE\nCHARACTER", 433 + FRAME_SHIFT, 468);
+    result->devices_button     = Button_Create(BUTTON_STYLE_TALL, "MY\nDEVICES", 233 + FRAME_SHIFT, 468);
+    result->exit_button        = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33 + FRAME_SHIFT, 537);
+    result->ok_button          = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 473 + FRAME_SHIFT, 537);
     result->popup_no_button    = Button_Create(BUTTON_STYLE_SMALL, "NO", 282, 308);
     result->popup_yes_button   = Button_Create(BUTTON_STYLE_SMALL, "YES", 422, 308);
     result->popup_here_button  = Button_Create(BUTTON_STYLE_SMALL, "THIS", 282, 308);
@@ -377,8 +386,12 @@ void *HeroList_Create(void) {
 void HeroList_Render(void *scene_ref) {
     const SceneHeroList *scene = (SceneHeroList *)scene_ref;
 
-    Sprite_DrawMulti(scene->background_sprite, 0, 0, 0, 4, 3);
-    Label_Draw(scene->heading_label, 317, 23);
+    const SDL_Rect frame = {FRAME_X + FRAME_SHIFT, FRAME_Y, FRAME_WIDTH, FRAME_HEIGHT};
+    Sprite_DrawMulti(scene->empty_sprite, 0, 0, 0, 4, 3);
+    Draw_SetClip(&frame);
+    Sprite_DrawMulti(scene->background_sprite, 0, FRAME_SHIFT, 0, 4, 3);
+    Draw_SetClip(NULL);
+    Label_Draw(scene->heading_label, CENTER_X, 23);
 
     const int selected_slot = scene->selected - (scene->first_row * LIST_COLUMNS);
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
@@ -405,8 +418,8 @@ void HeroList_Render(void *scene_ref) {
                     box + BOX_SIZE); // Images stand on their position
     }
 
-    Label_Draw(scene->position_label, 317, 455);
-    Label_Draw(scene->status_label, 400, 545);
+    Label_Draw(scene->position_label, CENTER_X, 455);
+    Label_Draw(scene->status_label, CENTER_X, 578);
     Button_Draw(scene->create_button);
     Button_Draw(scene->delete_button);
     Button_Draw(scene->devices_button);
@@ -414,14 +427,14 @@ void HeroList_Render(void *scene_ref) {
     Button_Draw(scene->ok_button);
 
     if (scene->popup != POPUP_NONE) {
-        Sprite_DrawMulti(scene->popup_sprite, 0, 270, 175, 2, 1);
+        Sprite_DrawMulti(scene->popup_sprite, 0, 268, 175, 2, 1);
         for (int i = 0; scene->popup == POPUP_DIFFICULTY && i < DIFFICULTY_COUNT; i++) {
             Button_Draw(scene->difficulty_buttons[i]);
         }
     }
     if (scene->popup == POPUP_DELETE || scene->popup == POPUP_CHOOSE) {
         for (int i = 0; i < 3; i++) {
-            Label_Draw(scene->popup_labels[i], 402, 205 + (i * 20) + (i == 2 ? 10 : 0));
+            Label_Draw(scene->popup_labels[i], CENTER_X, 205 + (i * 20) + (i == 2 ? 10 : 0));
         }
         Button_Draw(scene->popup == POPUP_DELETE ? scene->popup_no_button : scene->popup_here_button);
         Button_Draw(scene->popup == POPUP_DELETE ? scene->popup_yes_button : scene->popup_other_button);
@@ -612,6 +625,7 @@ void HeroList_Free(void **scene_ref) {
     Sprite_Destroy(&scene->box_sprite);
     Sprite_Destroy(&scene->selection_sprite);
     Sprite_Destroy(&scene->background_sprite);
+    Sprite_Destroy(&scene->empty_sprite);
     free(scene->heroes);
     free(scene->is_split);
     HeroList__DestroyFigures(scene);
