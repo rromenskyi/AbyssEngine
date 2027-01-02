@@ -8,4 +8,9 @@ void Draw_Texture(SDL_Texture *texture, const SDL_Rect *source, const SDL_Rect *
 void Draw_Fill(const SDL_Rect *area);                                                  // In the current color
 void Draw_Outline(const SDL_Rect *area);
 
+// Everything is drawn this much further to the right, see Screen.h. So is what the clip lets through.
+void Draw_SetOffset(int x);
+int  Draw_GetOffset(void);
+void Draw_SetClip(const SDL_Rect *area); // NULL for no limit
+
 #endif // ABYSS_DRAW_H

@@ -3,10 +3,11 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "Draw.h"
+#include "Screen.h"
 #include <math.h>
 #include <stdlib.h>
 
-#define MAP_WIDTH  400 // Light is soft, so half of the size is enough
+#define MAP_WIDTH  720 // Light is soft, so half of the size is enough. In the widest window all of it is used
 #define MAP_HEIGHT 300
 #define SPOT_SIZE  128
 #define SPOT_CORE  0.3 // This part of the radius is fully lit
@@ -95,9 +96,11 @@ void Lights_Add(Lights *lights, int x, int y, int radius, float strength) {
         return;
     }
     // The ground is seen from the side, so circles on it are only half as high
-    const SDL_Rect area = {(x - radius) / 2, (y - (radius / 2)) / 2, radius, radius / 2};
+    const SDL_Rect area = {(x - radius + Screen_GetMargin()) / 2, (y - (radius / 2)) / 2, radius, radius / 2};
     SDL_SetTextureAlphaMod(lights->spot, (uint8_t)lroundf(strength * 0xFF));
-    Draw_Texture(lights->spot, NULL, &area);
+    SDL_FRect place;
+    SDL_RectToFRect(&area, &place);
+    SDL_RenderTexture(sdl_renderer, lights->spot, NULL, &place); // The map has places of its own
 }
 
 void Lights_End(Lights *lights) {
@@ -105,7 +108,10 @@ void Lights_End(Lights *lights) {
         return;
     }
     SDL_SetRenderTarget(sdl_renderer, lights->old_target);
-    Draw_Texture(lights->map, NULL, NULL);
+    const int      width = SCREEN_GAME_WIDTH + (2 * Screen_GetMargin());
+    const SDL_Rect part  = {0, 0, width / 2, MAP_HEIGHT};
+    const SDL_Rect whole = {-Screen_GetMargin(), 0, width, SCREEN_GAME_HEIGHT};
+    Draw_Texture(lights->map, &part, &whole);
 }
 
 void Lights_DrawRay(int x, int y, float strength) {
@@ -129,7 +135,7 @@ void Lights_DrawRay(int x, int y, float strength) {
         const float width = RAY_TOP + ((RAY_BOTTOM - RAY_TOP) * way);
         const float alpha = side == 0 ? RAY_LIGHT * strength * rows[i / 3].light : 0;
         corners[i]        = (SDL_Vertex){
-                   .position = {(float)x + ((float)side * width) + (RAY_SLOPE * (1 - way)),
+                   .position = {(float)(x + Draw_GetOffset()) + ((float)side * width) + (RAY_SLOPE * (1 - way)),
                                 (float)y - (RAY_HEIGHT * (1 - way))},
                    .color    = {1.0F, 0.95F, 0.78F, alpha}
         };

@@ -3043,9 +3043,9 @@ static void GamePanels__DrawGlobe(const GamePanels *panels, int frame, int x, do
     const int      empty = (int)(GLOBE_SIZE * (1 - SDL_clamp(part, 0, 1)));
     const SDL_Rect full  = {x, GLOBE_Y + empty, GLOBE_SIZE, GLOBE_SIZE - empty};
     if (full.h > 0) {
-        SDL_SetRenderClipRect(sdl_renderer, &full);
+        Draw_SetClip(&full);
         GamePanels__DrawFrame(panels->globe_sprite, frame, x, GLOBE_Y);
-        SDL_SetRenderClipRect(sdl_renderer, NULL);
+        Draw_SetClip(NULL);
     }
 }
 

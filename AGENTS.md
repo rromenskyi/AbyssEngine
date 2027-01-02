@@ -25,6 +25,7 @@ Working:
 - Builds of `main` for three systems on GitHub, which update themselves from the main menu (`src/common/Updater.c`)
 - A page about the project and its license at every start, the intro videos and the main menu
 - Hero creation, hero list, saving and deleting heroes
+- Wide windows show more of the world on both sides. Everything else counts from 0 to 800, see `src/drawing/Screen.h`
 - Heroes that are the same on all devices of a player in the local network, see [docs/SYNC.md](docs/SYNC.md)
 - Data tables, map tiles (DT1) and map layouts (DS1)
 - The Act I town, drawn from the user's own game files

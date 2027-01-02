@@ -4,6 +4,7 @@
 #include "../common/ResourcePaths.h"
 #include "../managers/InputManager.h"
 #include "Draw.h"
+#include "Screen.h"
 #include "Sprite.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -131,7 +132,7 @@ void GameMenu_Draw(const GameMenu *menu) {
     if (!GameMenu_IsOpen(menu)) {
         return;
     }
-    const SDL_Rect screen = {0, 0, VIEW_WIDTH, VIEW_HEIGHT};
+    const SDL_Rect screen = {-Screen_GetMargin(), 0, VIEW_WIDTH + (2 * Screen_GetMargin()), VIEW_HEIGHT};
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, SHADE);
     Draw_Fill(&screen);

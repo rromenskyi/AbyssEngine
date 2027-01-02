@@ -545,8 +545,9 @@ void Character_DrawShadow(Character *character, int x, int y) {
         const float from_x = (float)frame->bounds.x + (right * (float)frame->bounds.w);
         const float from_y = (float)frame->bounds.y + (bottom * (float)frame->bounds.h);
         corners[i]         = (SDL_Vertex){
-            {(float)x + from_x + (from_y * SHADOW_SLANT), (float)y + (from_y * SHADOW_SLANT)},
-            color, {right,                                       bottom                            }
+            {(float)(x + Draw_GetOffset()) + from_x + (from_y * SHADOW_SLANT), (float)y + (from_y * SHADOW_SLANT)},
+            color,
+            {right,                                                            bottom                            }
         };
     }
     SDL_SetTextureColorMod(frame->texture, 0xFF, 0xFF, 0xFF);

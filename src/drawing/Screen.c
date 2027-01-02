@@ -6,9 +6,8 @@
 #include "Draw.h"
 #include <math.h>
 
-#define WIDTH       800
-#define HEIGHT      600
-#define SOFT_WIDTH  (WIDTH / 2) // The picture that is compared with the sharp one
+#define HEIGHT      SCREEN_GAME_HEIGHT
+#define MAX_MARGIN  320 // Wider windows have black bars
 #define SOFT_HEIGHT (HEIGHT / 2)
 #define MARGIN      2 // Around the parts that are copied for a sharp image
 #define MIN_SCALE   1.1F
@@ -17,11 +16,16 @@ static struct {
     SDL_Texture  *base;  // The picture of the game. Parts that are already in the frame are transparent
     SDL_Texture  *frame; // The same with all pixels of the window, NULL if that is not possible or of no use
     SDL_Texture  *soft;
+    int           margin;
     int           frame_width;
     int           frame_height;
     bool          layered; // The renderer can put the parts together
     SDL_BlendMode subtract;
 } screen;
+
+int Screen_GetMargin(void) { return screen.margin; }
+
+static int Screen__GetWidth(void) { return SCREEN_GAME_WIDTH + (2 * screen.margin); }
 
 static SDL_Texture *Screen__CreateTarget(int width, int height, SDL_ScaleMode mode) {
     SDL_Texture *result =
@@ -34,22 +38,27 @@ static SDL_Texture *Screen__CreateTarget(int width, int height, SDL_ScaleMode mo
     return result;
 }
 
-void Screen_CreateSingleton(void) {
-    const bool smooth = AbyssConfiguration_GetSmoothing();
-    const int  detail = Detail_GetScale();
+static void Screen__CreateBase(void) {
+    const int detail = Detail_GetScale();
     // The colors in the base are already multiplied with their opacity
     const SDL_BlendMode layers =
         SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
                                    SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
-    screen.subtract =
-        SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_REV_SUBTRACT,
-                                   SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
     screen.base =
-        Screen__CreateTarget(WIDTH * detail, HEIGHT * detail, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        Screen__CreateTarget(Screen__GetWidth() * detail, HEIGHT * detail,
+                             AbyssConfiguration_GetSmoothing() ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     screen.layered = screen.base != NULL && SDL_SetTextureBlendMode(screen.base, layers);
     if (!screen.layered) {
         LOG_WARN("Texts cannot be drawn with all pixels of the window");
     }
+}
+
+void Screen_CreateSingleton(void) {
+    screen.subtract =
+        SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_SRC_ALPHA, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_REV_SUBTRACT,
+                                   SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    SDL_SetRenderLogicalPresentation(sdl_renderer, Screen__GetWidth(), HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    Screen__CreateBase();
 }
 
 static void Screen__DestroyTexture(SDL_Texture **texture) {
@@ -65,6 +74,28 @@ void Screen_DestroySingleton(void) {
     Screen__DestroyTexture(&screen.base);
 }
 
+// A wide window shows more instead of black bars
+static void Screen__UpdateMargin(void) {
+    int width;
+    int height;
+    if (!SDL_GetRenderOutputSize(sdl_renderer, &width, &height) || height <= 0) {
+        return;
+    }
+    const int wanted = ((int)((int64_t)width * HEIGHT / height) - SCREEN_GAME_WIDTH) / 2;
+    const int margin = SDL_clamp(wanted, 0, MAX_MARGIN);
+    if (margin == screen.margin) {
+        return;
+    }
+    screen.margin = margin;
+    SDL_SetRenderLogicalPresentation(sdl_renderer, Screen__GetWidth(), HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    Screen__DestroyTexture(&screen.base);
+    Screen__CreateBase();
+    Screen__DestroyTexture(&screen.frame);
+    Screen__DestroyTexture(&screen.soft);
+    screen.frame_width  = 0;
+    screen.frame_height = 0;
+}
+
 // The size of the window may change at any time
 static void Screen__UpdateFrame(void) {
     int window_width;
@@ -72,8 +103,8 @@ static void Screen__UpdateFrame(void) {
     if (!screen.layered || !SDL_GetRenderOutputSize(sdl_renderer, &window_width, &window_height)) {
         return;
     }
-    const float scale  = SDL_min((float)window_width / WIDTH, (float)window_height / HEIGHT);
-    const int   width  = (int)lroundf(scale * WIDTH);
+    const float scale  = SDL_min((float)window_width / (float)Screen__GetWidth(), (float)window_height / HEIGHT);
+    const int   width  = (int)lroundf(scale * (float)Screen__GetWidth());
     const int   height = (int)lroundf(scale * HEIGHT);
     if (width == screen.frame_width && height == screen.frame_height) {
         return;
@@ -87,14 +118,14 @@ static void Screen__UpdateFrame(void) {
     }
     screen.frame = Screen__CreateTarget(width, height, SDL_SCALEMODE_LINEAR);
     if (screen.frame != NULL && AbyssConfiguration_GetSharpness() > 0) {
-        screen.soft = Screen__CreateTarget(SOFT_WIDTH, SOFT_HEIGHT, SDL_SCALEMODE_LINEAR);
+        screen.soft = Screen__CreateTarget(Screen__GetWidth() / 2, SOFT_HEIGHT, SDL_SCALEMODE_LINEAR);
         if (screen.soft != NULL && !SDL_SetTextureBlendMode(screen.soft, screen.subtract)) {
             Screen__DestroyTexture(&screen.soft);
         }
     }
 }
 
-float Screen_GetScale(void) { return screen.frame == NULL ? 1 : (float)screen.frame_width / WIDTH; }
+float Screen_GetScale(void) { return screen.frame == NULL ? 1 : (float)screen.frame_width / (float)Screen__GetWidth(); }
 
 // Every target has its own scale
 static void Screen__UseBase(void) {
@@ -111,6 +142,9 @@ static void Screen__Clear(SDL_Texture *target) {
 }
 
 void Screen_Begin(void) {
+    SDL_SetRenderTarget(sdl_renderer, NULL);
+    Screen__UpdateMargin();
+    Draw_SetOffset(screen.margin);
     Screen__UpdateFrame();
     if (screen.frame != NULL) {
         Screen__Clear(screen.frame);
@@ -120,17 +154,19 @@ void Screen_Begin(void) {
 }
 
 static SDL_FRect Screen__Stretch(const SDL_FRect *area) {
-    const float x = (float)screen.frame_width / WIDTH;
+    const float x = (float)screen.frame_width / (float)Screen__GetWidth();
     const float y = (float)screen.frame_height / HEIGHT;
     return (SDL_FRect){area->x * x, area->y * y, area->w * x, area->h * y};
 }
 
-void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_FRect *area) {
+void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_FRect *place) {
+    const SDL_FRect  moved = {place->x + (float)Draw_GetOffset(), place->y, place->w, place->h};
+    const SDL_FRect *area  = &moved;
     if (screen.frame == NULL) {
         SDL_RenderTexture(sdl_renderer, texture, source, area);
         return;
     }
-    const SDL_Rect picture = {0, 0, WIDTH, HEIGHT};
+    const SDL_Rect picture = {0, 0, Screen__GetWidth(), HEIGHT};
     const int      left    = (int)floorf(area->x) - MARGIN;
     const int      top     = (int)floorf(area->y) - MARGIN;
     const SDL_Rect wanted  = {left, top, (int)ceilf(area->x + area->w) + MARGIN - left,
@@ -168,7 +204,9 @@ void Screen_DrawSharp(SDL_Texture *texture, const SDL_FRect *source, const SDL_F
     if (inner.w > 0 && inner.h > 0) {
         SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0);
-        Draw_Fill(&inner);
+        SDL_FRect hole;
+        SDL_RectToFRect(&inner, &hole);
+        SDL_RenderFillRect(sdl_renderer, &hole);
     }
     SDL_SetRenderDrawBlendMode(sdl_renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 0xFF);

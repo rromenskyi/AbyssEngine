@@ -40,6 +40,27 @@
 #define WINDOW_KIND SDL_WINDOW_RESIZABLE
 #endif
 
+// To the places in which everybody counts, see Screen.h
+static void Main__MoveEvent(SDL_Event *event) {
+    const float margin = (float)Screen_GetMargin();
+    switch (event->type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        event->motion.x -= margin;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        event->button.x -= margin;
+        break;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+        event->tfinger.x -= margin;
+        break;
+    default:
+        break;
+    }
+}
+
 int main(int argc, char **argv) {
     Log_SetLevel(LOG_LEVEL_EVERYTHING);
     av_log_set_level(AV_LOG_FATAL);
@@ -147,7 +168,6 @@ int main(int argc, char **argv) {
     if (!SDL_SetRenderVSync(sdl_renderer, 1)) {
         LOG_WARN("The game does not wait for the screen: %s", SDL_GetError());
     }
-    SDL_SetRenderLogicalPresentation(sdl_renderer, SCREEN_WIDTH, SCREEN_HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     SDL_SetDefaultTextureScaleMode(sdl_renderer, strcmp(AbyssConfiguration_GetScaleQuality(), "nearest") == 0
                                                      ? SDL_SCALEMODE_NEAREST
                                                      : SDL_SCALEMODE_LINEAR);
@@ -198,6 +218,7 @@ int main(int argc, char **argv) {
     while (running) {
         while (SDL_PollEvent(&sdl_event)) {
             SDL_ConvertEventToRenderCoordinates(sdl_renderer, &sdl_event);
+            Main__MoveEvent(&sdl_event);
             if (TouchManager_ProcessSdlEvent(&sdl_event) || InputManager_ProcessSdlEvent(&sdl_event)) {
                 continue;
             }

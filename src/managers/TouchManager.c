@@ -4,6 +4,7 @@
 #include "../drawing/Draw.h"
 #include "../drawing/GamePanels.h"
 #include "../drawing/Label.h"
+#include "../drawing/Screen.h"
 #include "InputManager.h"
 #include <stdlib.h>
 
@@ -134,13 +135,15 @@ bool TouchManager_ProcessSdlEvent(const SDL_Event *sdl_event) {
     int64_t finger = 0;
     if (sdl_event->type == SDL_EVENT_FINGER_DOWN || sdl_event->type == SDL_EVENT_FINGER_MOTION ||
         sdl_event->type == SDL_EVENT_FINGER_UP) {
+        const int left  = -Screen_GetMargin();
+        const int right = SCREEN_WIDTH + Screen_GetMargin() - 1;
         // Fingers may slip off the picture, but not start beside it
         if (sdl_event->type == SDL_EVENT_FINGER_DOWN &&
-            (sdl_event->tfinger.x < 0 || sdl_event->tfinger.x >= SCREEN_WIDTH || sdl_event->tfinger.y < 0 ||
+            (sdl_event->tfinger.x < left || sdl_event->tfinger.x > right || sdl_event->tfinger.y < 0 ||
              sdl_event->tfinger.y >= SCREEN_HEIGHT)) {
             return true;
         }
-        x      = SDL_clamp((int)sdl_event->tfinger.x, 0, SCREEN_WIDTH - 1);
+        x      = SDL_clamp((int)sdl_event->tfinger.x, left, right);
         y      = SDL_clamp((int)sdl_event->tfinger.y, 0, SCREEN_HEIGHT - 1);
         finger = (int64_t)sdl_event->tfinger.fingerID;
     }

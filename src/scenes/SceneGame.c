@@ -39,6 +39,7 @@
 #include "../drawing/Monsters.h"
 #include "../drawing/Population.h"
 #include "../drawing/QuestPanel.h"
+#include "../drawing/Screen.h"
 #include "../drawing/SkillEffects.h"
 #include "../managers/AudioManager.h"
 #include "../managers/InputManager.h"
@@ -885,7 +886,8 @@ static void Game__DrawLootName(SceneGame *scene, int index, int camera_x, int ca
     LevelMap_SubtileToWorld(cell.x + 0.5, cell.y + 0.5, &x, &y);
     x -= camera_x;
     y -= camera_y;
-    if (x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT || scene->plate_count >= MAX_PLATES) {
+    if (x < -Screen_GetMargin() || x >= VIEW_WIDTH + Screen_GetMargin() || y < 0 || y >= VIEW_HEIGHT ||
+        scene->plate_count >= MAX_PLATES) {
         return;
     }
     if (strcmp(kind->code, GOLD_CODE) == 0) {
@@ -1153,7 +1155,12 @@ void Game_Render(void *scene_ref) {
             (MapObject){scene->walker.x, scene->walker.y, Game__DrawHero, scene->hero, false, Game__DrawHeroShadow};
         qsort(scene->objects, count, sizeof(MapObject), Game__CompareDepth);
         Game__GetCamera(scene, &x, &y);
-        LevelMap_Draw(scene->map, x, y, VIEW_WIDTH, VIEW_HEIGHT, scene->objects, count);
+        // The world fills all of the window
+        const int margin = Screen_GetMargin();
+        const int offset = Draw_GetOffset();
+        Draw_SetOffset(0);
+        LevelMap_Draw(scene->map, x - margin, y, VIEW_WIDTH + (2 * margin), VIEW_HEIGHT, scene->objects, count);
+        Draw_SetOffset(offset);
         if (LevelMap_IsCave(scene->map) || Game__IsEclipse(scene)) {
             Game__DrawDarkness(scene, x, y);
             Game__DrawRays(scene, x, y);
@@ -1170,7 +1177,7 @@ void Game_Render(void *scene_ref) {
         Game__DrawFoe(scene);
         Game__DrawMap(scene);
     }
-    Label_Draw(scene->level_label, VIEW_WIDTH - 10, 10);
+    Label_Draw(scene->level_label, VIEW_WIDTH + Screen_GetMargin() - 10, 10);
     if (scene->chat != NULL) {
         ChatPanel_Draw(scene->chat);
     }

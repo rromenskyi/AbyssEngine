@@ -4,7 +4,9 @@
 #include "../common/Globals.h"
 #include "../common/Logging.h"
 #include "../common/ResourcePaths.h"
+#include "Draw.h"
 #include "Label.h"
+#include "Screen.h"
 #include "Sprite.h"
 #include <math.h>
 #include <stdlib.h>
@@ -15,7 +17,6 @@
 #define HALF_WIDTH   8   // Of a tile on the automap
 #define HALF_HEIGHT  4
 #define IMAGE_HEIGHT 32
-#define VIEW_WIDTH   800
 #define VIEW_HEIGHT  600
 #define MARK_X       5 // Size of the crosses
 #define MARK_Y       3
@@ -171,6 +172,7 @@ static SDL_Point MapPanel__GetPosition(const MapPanel *panel, double x, double y
 }
 
 static void MapPanel__DrawCross(SDL_Point center, SDL_Color color) {
+    center.x += Draw_GetOffset();
     SDL_SetRenderDrawColor(sdl_renderer, color.r, color.g, color.b, color.a);
     for (int i = 0; i < 2; i++) {
         SDL_RenderLine(sdl_renderer, center.x - MARK_X, center.y - MARK_Y + i, center.x + MARK_X,
@@ -189,6 +191,7 @@ void MapPanel_Draw(const MapPanel *panel, const LevelMap *map, int center_x, int
     }
     const int width  = LevelMap_GetWidth(map);
     const int height = LevelMap_GetHeight(map);
+    const int right  = SCREEN_GAME_WIDTH + Screen_GetMargin();
     // From back to front
     for (int row = 0; row <= width + height - 2; row++) {
         for (int x = SDL_max(0, row - height + 1); x <= SDL_min(row, width - 1); x++) {
@@ -200,7 +203,8 @@ void MapPanel_Draw(const MapPanel *panel, const LevelMap *map, int center_x, int
                 MapPanel__GetPosition(panel, x * SUBTILES_PER_TILE, (row - x) * SUBTILES_PER_TILE, center_x, center_y);
             const int left = corner.x - HALF_WIDTH;
             const int top  = corner.y + (2 * HALF_HEIGHT) - IMAGE_HEIGHT;
-            if (left <= -2 * HALF_WIDTH || left >= VIEW_WIDTH || top <= -IMAGE_HEIGHT || top >= VIEW_HEIGHT) {
+            if (left <= -Screen_GetMargin() - (2 * HALF_WIDTH) || left >= right || top <= -IMAGE_HEIGHT ||
+                top >= VIEW_HEIGHT) {
                 continue;
             }
             for (int i = 0; i < LEVEL_MAP_MAX_TILES; i++) {
