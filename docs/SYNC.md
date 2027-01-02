@@ -21,6 +21,7 @@ both have bigger ones, somebody played on two devices, and the copies are split.
 - If two devices start the same hero within the same moment, both may play. That ends in split copies.
 - A deleted hero remains in the folder `deleted` with its stamp, on all devices as it was at the end, so that no other device brings it back. The page with
   the devices can restore it. If it was played on another device after that, it lives.
+- If a hero was deleted on several devices with different progress, all of them keep the one that got further.
 - Two different heroes with the same name are never mixed: the one from elsewhere does not come.
 
 Nothing gets lost: the copy that was not chosen is in the folder `lost`, and an older copy of each hero in `previous`.

@@ -409,8 +409,9 @@ static void SyncPeer__SendHeroText(SyncPeer *peer, uint64_t id) {
     }
     free(list);
     HeroSave   deleted;
-    const bool is_deleted = text == NULL && entry != NULL && entry->deleted && HeroVault_LoadDeleted(id, &deleted);
-    if (is_deleted) {
+    const bool is_deleted =
+        text == NULL && entry != NULL && entry->deleted && entry->shared && HeroVault_LoadDeleted(id, &deleted);
+    if (is_deleted && deleted.shared) {
         text = HeroSave_CreateText(&deleted, &size);
     }
     Message begin = SyncPeer__Start(TYPE_BEGIN);
@@ -428,7 +429,7 @@ static void SyncPeer__SendHeroText(SyncPeer *peer, uint64_t id) {
 
 static void SyncPeer__ForgetIncoming(SyncPeer *peer) {
     RemoteEntry *entry = SyncPeer__FindRemote(peer, peer->asked);
-    if (entry != NULL) {
+    if (entry != NULL && entry->failed == 0) { // Otherwise it is tried again later, even if nothing changes
         entry->tried = peer->home->version;
     }
     free(peer->incoming);
@@ -651,7 +652,7 @@ static bool SyncPeer__Needs(const SyncPeer *peer, const RemoteEntry *remote) {
         return false;
     }
     if (own->deleted && remote->deleted) {
-        return order == HERO_STAMP_NEWER; // It was restored, played and deleted again
+        return true; // It was played in between, and may have got further
     }
     if (order == HERO_STAMP_NEWER || remote->deleted) {
         return true;

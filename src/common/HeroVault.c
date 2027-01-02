@@ -299,23 +299,37 @@ static VaultResult HeroVault__Bury(const HeroSave *hero, const HeroSave *own, He
     return VAULT_RESULT_STORED;
 }
 
-// It is deleted here as well, but it may have been played and deleted again elsewhere
+static bool HeroVault__GotFurther(const HeroSave *hero, const HeroSave *other) {
+    if (hero->experience != other->experience) {
+        return hero->experience > other->experience;
+    }
+    return hero->modified > other->modified;
+}
+
+// It is deleted here as well, but it may have been played in between. All devices keep the same one to be restored.
 static VaultResult HeroVault__ReplaceDeleted(const HeroSave *hero) {
     char     file_name[FILE_NAME_SIZE];
     HeroSave deleted;
-    if (!HeroVault_LoadDeleted(hero->id, &deleted) || !deleted.shared ||
-        HeroStamp_Compare(&hero->stamp, &deleted.stamp) != HERO_STAMP_NEWER) {
+    if (!HeroVault_LoadDeleted(hero->id, &deleted) || !deleted.shared) {
         return VAULT_RESULT_KNOWN;
     }
+    const HeroStampOrder order = HeroStamp_Compare(&hero->stamp, &deleted.stamp);
+    if (order != HERO_STAMP_NEWER && order != HERO_STAMP_SPLIT) {
+        return VAULT_RESULT_KNOWN;
+    }
+    const bool own  = order == HERO_STAMP_SPLIT && HeroVault__GotFurther(&deleted, hero);
+    HeroSave   kept = own ? deleted : *hero;
+    kept.stamp      = HeroStamp_Merge(&hero->stamp, &deleted.stamp);
     HeroVault__GetFileName(hero->id, file_name);
-    return HeroVault__KeepLost(&deleted) && HeroSave_StoreIn(FOLDER_DELETED, file_name, hero) == HERO_SAVE_OK
+    return HeroVault__KeepLost(own ? hero : &deleted) &&
+                   HeroSave_StoreIn(FOLDER_DELETED, file_name, &kept) == HERO_SAVE_OK
                ? VAULT_RESULT_STORED
                : VAULT_RESULT_FAILED;
 }
 
 VaultResult HeroVault_ReceiveDeletion(const HeroSave *hero) {
     HeroSave own;
-    if (hero->id == 0) {
+    if (hero->id == 0 || !hero->shared) {
         return VAULT_RESULT_KNOWN;
     }
     if (!HeroVault__FindById(hero->id, &own)) {

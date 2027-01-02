@@ -9,10 +9,13 @@
 
 #ifdef _WIN32
 #include <direct.h>
-#define REMOVE_FOLDER _rmdir
+#define REMOVE_FOLDER       _rmdir
+#define CREATE_FOLDER(path) _mkdir(path)
 #else
+#include <sys/stat.h>
 #include <unistd.h>
-#define REMOVE_FOLDER rmdir
+#define REMOVE_FOLDER       rmdir
+#define CREATE_FOLDER(path) mkdir(path, 0755)
 #endif
 
 #define PIPE_SIZE (4 * 1024 * 1024)
@@ -383,6 +386,36 @@ static void test_rare_cases(void) {
     assert(HeroVault_Restore(11));
     run(300);
     assert(load(&mac, "Bob").gold == 1000 && SyncPeer_IsSettled(mac.peer));
+
+    // Something is in the way of the file, and goes away while nothing else changes
+    assert(CREATE_FOLDER("sync_test_pad/bob.hero.new") == 0);
+    play(&mac, "Bob", 1040);
+    run(300);
+    assert(load(&pad, "Bob").gold == 1000 && !SyncPeer_IsSettled(pad.peer));
+    assert(REMOVE_FOLDER("sync_test_pad/bob.hero.new") == 0);
+    run(3200);
+    assert(load(&pad, "Bob").gold == 1040 && SyncPeer_IsSettled(pad.peer));
+
+    // Both delete it, but one of them has played before
+    disconnect();
+    use(&mac);
+    assert(HeroVault_Delete("Bob"));
+    HeroSave far   = load(&pad, "Bob");
+    far.experience = 5000;
+    far.gold       = 1050;
+    assert(HeroSave_Save(&far) == HERO_SAVE_OK && HeroVault_Delete("Bob"));
+    meet();
+    assert(SyncPeer_IsSettled(mac.peer) && SyncPeer_IsSettled(pad.peer));
+    use(&mac);
+    assert(HeroVault_Restore(11));
+    run(300);
+    assert(load(&pad, "Bob").gold == 1050 && load(&mac, "Bob").gold == 1050);
+
+    // A hero that is no longer shared cannot delete anything elsewhere
+    HeroSave own = load(&mac, "Bob");
+    own.shared   = false;
+    HeroStamp_Count(&own.stamp, 1);
+    assert(HeroVault_ReceiveDeletion(&own) == VAULT_RESULT_KNOWN && HeroSave_Exists("Bob"));
 
     // Deleted on both, then restored, played and deleted again on one of them
     use(&mac);
