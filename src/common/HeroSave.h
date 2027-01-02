@@ -250,6 +250,7 @@ void           HeroSave_GetStem(const char *name, char *out, size_t size); // Th
 HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const HeroSave *hero);
 HeroSaveResult HeroSave_RemoveFrom(const char *folder, const char *file_name);
 bool           HeroSave_LoadFrom(const char *folder, const char *file_name, HeroSave *hero);
+bool           HeroSave_ExistsIn(const char *folder, const char *file_name); // Also if the file cannot be read
 HeroSave      *HeroSave_ListIn(const char *folder, size_t *count);
 
 #endif // ABYSS_HERO_SAVE_H

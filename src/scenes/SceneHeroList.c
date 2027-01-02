@@ -178,7 +178,7 @@ static void HeroList__Reload(SceneHeroList *scene) {
     }
     if (scene->selected >= scene->hero_count) {
         scene->selected = scene->hero_count - 1; // NO_HERO if the list is empty
-    } else if (scene->selected == NO_HERO) {
+    } else if (scene->selected == NO_HERO && scene->hero_count > 0) {
         scene->selected = 0; // The first one has arrived
     }
 

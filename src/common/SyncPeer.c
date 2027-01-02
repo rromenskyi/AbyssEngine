@@ -18,7 +18,8 @@
 #define ASK_LIMIT      20000 // Then a hero that was asked for is asked for again
 #define MAX_WAITING    (4 * 1024 * 1024)
 #define RECEIVE_SIZE   16384
-#define MAX_REMOTE     4096 // Heroes of the other side
+#define MAX_REMOTE     4096  // Heroes of the other side
+#define FAIL_PAUSE     30000 // Milliseconds before a hero that could not be stored is asked for again
 
 enum MessageType {
     TYPE_HELLO,
@@ -39,6 +40,7 @@ typedef struct RemoteEntry {
     bool      deleted;
     bool      unwanted; // The other side has it only for itself
     uint32_t  tried;    // Version of the own list for which there was nothing to do
+    uint64_t  failed;   // Time until the next try, if it could not be stored
 } RemoteEntry;
 
 struct SyncPeer {
@@ -466,7 +468,11 @@ static void SyncPeer__ReadPart(SyncPeer *peer, Message *message) {
     HeroSave hero;
     if (!peer->home->in_game && HeroSave_Parse(peer->incoming, peer->incoming_size, &hero) && hero.id == peer->asked) {
         const VaultResult result = peer->incoming_deleted ? HeroVault_ReceiveDeletion(&hero) : HeroVault_Receive(&hero);
+        RemoteEntry      *entry  = SyncPeer__FindRemote(peer, peer->asked);
         peer->name_taken         = result == VAULT_RESULT_NAME_TAKEN;
+        if (entry != NULL && result == VAULT_RESULT_FAILED) {
+            entry->failed = FAIL_PAUSE;
+        }
     }
     SyncPeer__ForgetIncoming(peer);
 }
@@ -641,8 +647,11 @@ static bool SyncPeer__Needs(const SyncPeer *peer, const RemoteEntry *remote) {
         return !remote->deleted;
     }
     const HeroStampOrder order = HeroStamp_Compare(&remote->stamp, &own->stamp);
-    if (!own->shared || order == HERO_STAMP_SAME || order == HERO_STAMP_OLDER || (own->deleted && remote->deleted)) {
+    if (!own->shared || order == HERO_STAMP_SAME || order == HERO_STAMP_OLDER) {
         return false;
+    }
+    if (own->deleted && remote->deleted) {
+        return order == HERO_STAMP_NEWER; // It was restored, played and deleted again
     }
     if (order == HERO_STAMP_NEWER || remote->deleted) {
         return true;
@@ -661,7 +670,7 @@ static void SyncPeer__Ask(SyncPeer *peer) {
     }
     for (int i = 0; i < peer->remote_count; i++) {
         const RemoteEntry *remote = &peer->remote[i];
-        if (remote->tried != peer->home->version && SyncPeer__Needs(peer, remote)) {
+        if (remote->failed == 0 && remote->tried != peer->home->version && SyncPeer__Needs(peer, remote)) {
             Message message = SyncPeer__Start(TYPE_GET);
             SyncPeer__WriteU64(&message, remote->id);
             SyncPeer__Send(peer, &message);
@@ -684,6 +693,10 @@ void SyncPeer_Update(SyncPeer *peer, uint64_t delta) {
         if (peer->asked != NO_HERO_ID && peer->asked_time > ASK_LIMIT) {
             SyncPeer__Close(peer, SYNC_STATE_LOST); // A new connection begins again
             return;
+        }
+        for (int i = 0; i < peer->remote_count; i++) {
+            RemoteEntry *remote  = &peer->remote[i];
+            remote->failed      -= remote->failed > delta ? delta : remote->failed;
         }
         SyncHome_Refresh(peer->home);
         SyncPeer__Tell(peer);

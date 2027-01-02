@@ -60,6 +60,9 @@
 #define HOME_RADIUS     12
 #define PUSH_STEP       0.25
 #define MAX_SHOTS       16
+#define SHOT_ACCURACY   3 // The table has small numbers for shots, heroes in armor would hardly ever be hit
+#define SHOT_RATING     10
+#define SHOT_CHANCE     30 // Percent that hit at least
 #define MAX_NOISES      7  // Variants of the same sound
 #define HEAR_DISTANCE   25 // Everything further away from the hero is silent
 #define MAX_VARIANTS    4  // Looks of the same kind
@@ -145,6 +148,7 @@ typedef struct MonsterKind {
     CharacterMode shot_mode;
     int           min_shot;
     int           max_shot;
+    int           shot_rating;
     int           light; // Around it, or zero
     GameSound     noises[NOISE_COUNT][MAX_NOISES];
     int           noise_counts[NOISE_COUNT];
@@ -335,7 +339,9 @@ static void Monsters__LoadShot(MonsterKind *kind, const DataTable *table, int ro
             kind->missile       = number;
             kind->min_shot      = SDL_max(DataTable_GetInt(missiles, missile, "MinDamage"), 1);
             kind->max_shot      = SDL_max(DataTable_GetInt(missiles, missile, "MaxDamage"), kind->min_shot);
-            kind->shot_mode     = i == 0 ? CHARACTER_MODE_ATTACK : CHARACTER_MODE_CAST; // The second attack
+            kind->shot_rating =
+                SHOT_RATING + (DataTable_GetInt(table, row, i == 0 ? "A1ToHit" : "A2ToHit") * SHOT_ACCURACY);
+            kind->shot_mode = i == 0 ? CHARACTER_MODE_ATTACK : CHARACTER_MODE_CAST; // The second attack
             DataTable_Destroy(&missiles);
         }
     }
@@ -823,12 +829,14 @@ static void Monsters__Shoot(Monsters *monsters, const Monster *monster, const Fi
     } else if (kind->shaman) {
         damage = SDL_max(Monsters__Random(monsters, fighter.min_damage, fighter.max_damage) * SPELL_DAMAGE, 1);
     } else {
-        Fighter aim         = *target;
-        aim.dodge           = target->avoid;
-        aim.defense        += target->missile_defense;
-        fighter.min_damage  = kind->min_shot;
-        fighter.max_damage  = kind->max_shot;
-        damage              = Combat_Strike(&fighter, &aim, &monsters->random);
+        Fighter aim            = *target;
+        aim.dodge              = target->avoid;
+        aim.defense           += target->missile_defense;
+        fighter.min_damage     = kind->min_shot;
+        fighter.max_damage     = kind->max_shot;
+        fighter.attack_rating  = kind->shot_rating;
+        fighter.min_chance     = SHOT_CHANCE;
+        damage                 = Combat_Strike(&fighter, &aim, &monsters->random);
     }
     damage = Monsters__Weaken(monster, damage);
     if (monsters->shot_count < MAX_SHOTS) {

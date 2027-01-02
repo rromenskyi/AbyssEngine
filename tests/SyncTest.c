@@ -384,6 +384,22 @@ static void test_rare_cases(void) {
     run(300);
     assert(load(&mac, "Bob").gold == 1000 && SyncPeer_IsSettled(mac.peer));
 
+    // Deleted on both, then restored, played and deleted again on one of them
+    use(&mac);
+    assert(HeroVault_Delete("Bob"));
+    run(300);
+    disconnect();
+    use(&mac);
+    assert(HeroVault_Restore(11));
+    play(&mac, "Bob", 1100);
+    use(&mac);
+    assert(HeroVault_Delete("Bob"));
+    meet();
+    use(&pad);
+    assert(HeroVault_Restore(11));
+    run(300);
+    assert(load(&pad, "Bob").gold == 1100 && load(&mac, "Bob").gold == 1100);
+
     // Copies of several devices wait side by side, each of them once
     use(&mac);
     for (uint32_t device = 7; device < 10; device++) {
@@ -400,10 +416,8 @@ static void test_rare_cases(void) {
     HeroStamp_Count(&deleted.stamp, 8);
     assert(HeroVault_ReceiveDeletion(&deleted) == VAULT_RESULT_STORED);
     assert(load(&mac, "Bob").gold == 9);
-    for (int i = 0; i < 2; i++) {
-        assert(HeroVault_Choose("Bob", false));
-    }
-    assert(!HeroVault_Choose("Bob", false) && load(&mac, "Bob").gold == 9);
+    // It knew the others, so there is nothing left to choose
+    assert(!HeroVault_Choose("Bob", false) && count_in(&mac, "other") == 0);
     run(300);
     assert(load(&pad, "Bob").gold == 9 && SyncPeer_IsSettled(pad.peer));
 
@@ -416,6 +430,14 @@ static void test_rare_cases(void) {
     play(&mac, "Abcdefghijklmno", 5);
     run(300);
     assert(load(&pad, "Abcdefghijklmno").gold == 0);
+    assert(SyncPeer_IsSettled(mac.peer) && SyncPeer_IsSettled(pad.peer));
+
+    // Deleting the own copy does not bring back that of the others
+    use(&pad);
+    assert(HeroVault_Delete("Abcdefghijklmno"));
+    play(&mac, "Abcdefghijklmno", 6);
+    run(300);
+    assert(!exists(&pad, "Abcdefghijklmno") && exists(&mac, "Abcdefghijklmno"));
     assert(SyncPeer_IsSettled(mac.peer) && SyncPeer_IsSettled(pad.peer));
 
     // Nothing happens while nothing changes

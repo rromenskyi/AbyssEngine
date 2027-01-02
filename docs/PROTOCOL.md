@@ -92,7 +92,7 @@ What only one player can have is decided by the host, for all areas, and remembe
 The quests belong to the heroes and are saved with them, but the company advances together: PROGRESS tells everybody what
 was achieved, wherever they are, and whoever was not that far goes on from there. Rewards are given to each hero by the
 people in the town. Those who join later only have what they achieved before.
-The portals that quests open are there for everybody: whoever is next to one tells the others every 2 seconds.
+The portals that quests open are there for everybody: whoever knows one tells the others every 2 seconds.
 
 ## Voices
 

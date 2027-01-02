@@ -355,8 +355,12 @@ HeroSaveResult HeroSave_StoreIn(const char *folder, const char *file_name, const
 #else  // _WIN32
     const bool replaced = rename(new_path, path) == 0;
 #endif // _WIN32
+    if (!replaced) {
+        remove(new_path);
+        return HERO_SAVE_IO_ERROR;
+    }
     changes++;
-    return replaced ? HERO_SAVE_OK : HERO_SAVE_IO_ERROR;
+    return HERO_SAVE_OK;
 }
 
 void HeroSave_GetStem(const char *name, char *out, size_t size) {
@@ -432,13 +436,19 @@ HeroSaveResult HeroSave_Delete(const char *name) {
     return HeroSave_RemoveFrom(NULL, stem);
 }
 
-bool HeroSave_Exists(const char *name) {
-    char        file_name[64];
+bool HeroSave_ExistsIn(const char *folder, const char *file_name) {
+    char        full_name[64];
     char        path[MAX_PATH_LEN];
     struct stat info;
-    HeroSave__GetFileName(name, file_name, sizeof(file_name));
-    HeroSave__GetPath(NULL, file_name, path, sizeof(path));
+    snprintf(full_name, sizeof(full_name), "%s" HERO_FILE_EXTENSION, file_name);
+    HeroSave__GetPath(folder, full_name, path, sizeof(path));
     return stat(path, &info) == 0;
+}
+
+bool HeroSave_Exists(const char *name) {
+    char stem[64];
+    HeroSave_GetStem(name, stem, sizeof(stem));
+    return HeroSave_ExistsIn(NULL, stem);
 }
 
 void HeroSave_SetDevice(uint32_t device) { own_device = device; }

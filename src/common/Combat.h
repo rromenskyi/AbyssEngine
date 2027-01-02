@@ -8,6 +8,7 @@
 typedef struct Fighter {
     int level;
     int attack_rating;
+    int min_chance; // Percent of blows that always hit, zero for the usual minimum
     int defense;
     int min_damage;
     int max_damage;

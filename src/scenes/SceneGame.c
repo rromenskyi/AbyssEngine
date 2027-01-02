@@ -3429,7 +3429,7 @@ static void Game__SendBelongings(SceneGame *scene, Session *session, uint64_t de
         const Portal *portal = &scene->portals[scene->slot];
         scene->portal_time   = 0;
         for (int i = 0; i < PASSAGE_COUNT; i++) {
-            if (Game__GetPassageArea((Passage)i) == scene->area && Game__IsPassageOpen(scene, (Passage)i)) {
+            if (Game__IsPassageOpen(scene, (Passage)i)) {
                 Game__TellProgress(scene, PROGRESS_PASSAGE, i);
             }
         }

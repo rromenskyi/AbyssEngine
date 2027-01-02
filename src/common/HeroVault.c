@@ -101,15 +101,23 @@ static size_t HeroVault__ListOthersOf(uint64_t id, HeroSave **list) {
 }
 
 bool HeroVault_GetOther(uint64_t id, HeroSave *other) {
-    HeroSave    *list;
-    const size_t count = id == 0 ? 0 : HeroVault__ListOthersOf(id, &list);
-    if (count > 0) {
-        *other = list[0];
+    HeroSave  own;
+    HeroSave *list;
+    bool      found = false;
+    if (id == 0) {
+        return false;
     }
-    if (id != 0) {
-        free(list);
+    const size_t count = HeroVault__ListOthersOf(id, &list);
+    const bool   lives = count > 0 && HeroVault__FindById(id, &own);
+    for (size_t i = 0; i < count && !found; i++) {
+        // What the living one goes on from is decided, even if the file could not be removed
+        found = !lives || HeroStamp_Compare(&list[i].stamp, &own.stamp) == HERO_STAMP_SPLIT;
+        if (found) {
+            *other = list[i];
+        }
     }
-    return count > 0;
+    free(list);
+    return found;
 }
 
 bool HeroVault_Delete(const char *name) {
@@ -131,6 +139,12 @@ bool HeroVault_Delete(const char *name) {
         HeroVault__GetFileName(hero.id, file_name);
         if (!kept || HeroSave_Save(&hero) != HERO_SAVE_OK ||
             HeroSave_StoreIn(FOLDER_DELETED, file_name, &hero) != HERO_SAVE_OK) {
+            return false;
+        }
+    } else if (hero.id != 0) { // The others keep theirs, but it must not come back from there
+        char file_name[FILE_NAME_SIZE];
+        HeroVault__GetFileName(hero.id, file_name);
+        if (HeroSave_StoreIn(FOLDER_DELETED, file_name, &hero) != HERO_SAVE_OK) {
             return false;
         }
     }
@@ -161,6 +175,13 @@ static VaultResult HeroVault__ReceiveNew(const HeroSave *hero) {
     char       file_name[FILE_NAME_SIZE];
     HeroSave   deleted;
     const bool was_deleted = HeroVault_LoadDeleted(hero->id, &deleted);
+    HeroVault__GetFileName(hero->id, file_name);
+    if (!was_deleted && HeroSave_ExistsIn(FOLDER_DELETED, file_name)) {
+        return VAULT_RESULT_FAILED; // A newer version has deleted it, and this one cannot read that
+    }
+    if (was_deleted && !deleted.shared) {
+        return VAULT_RESULT_KNOWN; // Only this device has deleted it
+    }
     if (was_deleted && HeroStamp_Compare(&hero->stamp, &deleted.stamp) != HERO_STAMP_NEWER) {
         return VAULT_RESULT_KNOWN;
     }
@@ -171,7 +192,6 @@ static VaultResult HeroVault__ReceiveNew(const HeroSave *hero) {
         return VAULT_RESULT_FAILED;
     }
     if (was_deleted) {
-        HeroVault__GetFileName(hero->id, file_name);
         HeroSave_RemoveFrom(FOLDER_DELETED, file_name);
     }
     return VAULT_RESULT_STORED;
@@ -255,6 +275,11 @@ static VaultResult HeroVault__Bury(const HeroSave *hero, const HeroSave *own, He
             }
             HeroSave          living = others[i];
             const VaultResult result = HeroVault__Keep(&living, &hero->stamp);
+            for (size_t k = 0; k < count && result == VAULT_RESULT_STORED; k++) { // The deletion knew these
+                if (k != i && HeroStamp_Compare(&others[k].stamp, &living.stamp) != HERO_STAMP_SPLIT) {
+                    HeroVault__LoseOther(&others[k]);
+                }
+            }
             if (result == VAULT_RESULT_STORED) {
                 HeroVault__RemoveOther(&others[i]);
             }
@@ -274,9 +299,29 @@ static VaultResult HeroVault__Bury(const HeroSave *hero, const HeroSave *own, He
     return VAULT_RESULT_STORED;
 }
 
+// It is deleted here as well, but it may have been played and deleted again elsewhere
+static VaultResult HeroVault__ReplaceDeleted(const HeroSave *hero) {
+    char     file_name[FILE_NAME_SIZE];
+    HeroSave deleted;
+    if (!HeroVault_LoadDeleted(hero->id, &deleted) || !deleted.shared ||
+        HeroStamp_Compare(&hero->stamp, &deleted.stamp) != HERO_STAMP_NEWER) {
+        return VAULT_RESULT_KNOWN;
+    }
+    HeroVault__GetFileName(hero->id, file_name);
+    return HeroVault__KeepLost(&deleted) && HeroSave_StoreIn(FOLDER_DELETED, file_name, hero) == HERO_SAVE_OK
+               ? VAULT_RESULT_STORED
+               : VAULT_RESULT_FAILED;
+}
+
 VaultResult HeroVault_ReceiveDeletion(const HeroSave *hero) {
     HeroSave own;
-    if (hero->id == 0 || !HeroVault__FindById(hero->id, &own) || !own.shared) {
+    if (hero->id == 0) {
+        return VAULT_RESULT_KNOWN;
+    }
+    if (!HeroVault__FindById(hero->id, &own)) {
+        return HeroVault__ReplaceDeleted(hero);
+    }
+    if (!own.shared) {
         return VAULT_RESULT_KNOWN;
     }
     const HeroStampOrder order = HeroStamp_Compare(&hero->stamp, &own.stamp);

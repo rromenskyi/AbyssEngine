@@ -15,11 +15,12 @@ int Combat_GetHitChance(const Fighter *attacker, const Fighter *target) {
     const int64_t rating  = attacker->attack_rating > 0 ? attacker->attack_rating : 0;
     const int64_t defense = target->defense > 0 ? target->defense : 0;
     const int64_t levels  = (int64_t)attacker->level + target->level;
+    const int     least   = attacker->min_chance > MIN_HIT_CHANCE ? attacker->min_chance : MIN_HIT_CHANCE;
     if (rating + defense == 0 || levels <= 0) {
-        return MIN_HIT_CHANCE;
+        return least;
     }
     const int64_t chance = 200 * rating * attacker->level / ((rating + defense) * levels);
-    return chance < MIN_HIT_CHANCE ? MIN_HIT_CHANCE : (chance > MAX_HIT_CHANCE ? MAX_HIT_CHANCE : (int)chance);
+    return chance < least ? least : (chance > MAX_HIT_CHANCE ? MAX_HIT_CHANCE : (int)chance);
 }
 
 int Combat_Strike(const Fighter *attacker, const Fighter *target, uint32_t *random) {

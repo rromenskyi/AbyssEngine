@@ -114,7 +114,7 @@ choice, and so are the wear of items, the cost of repairs and the size of lights
 recharged. How often items are low, superior or ethereal, what a crushing blow takes, how much open wounds bleed and
 the price of a name are our own choice, and items only start skills that shoot, hit an area or curse. Shops neither
 sell magic items, except for gambling, nor take them back into stock. What lies on the ground is gone when the game is
-left. The amount of gold in a pile is our own approximation. The number and the places of chests are our own choice as
+left. The amount of gold in a pile is our own approximation, and so is how often shots of monsters hit. The number and the places of chests are our own choice as
 well; they may stand on the road, are never locked or trapped, open without a sound, and are full again in every new
 game. The other things that the object groups of a level ask for, like wells and shrines, are missing. Monsters come
 back with every new game and are never champions or random uniques. How many followers shamans have, how often they

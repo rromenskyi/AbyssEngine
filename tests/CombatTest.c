@@ -9,6 +9,9 @@ int main(void) {
     const Fighter giant  = {.level = 99, .attack_rating = 2000000000, .defense = 2000000000};
     assert(Combat_GetHitChance(&hero, &zombie) == 93);
     assert(Combat_GetHitChance(&zombie, &hero) == 33);
+    Fighter archer    = zombie;
+    archer.min_chance = 40;
+    assert(Combat_GetHitChance(&archer, &hero) == 40 && Combat_GetHitChance(&archer, &zombie) >= 40);
     assert(Combat_GetHitChance(&nobody, &nobody) == 5);
     assert(Combat_GetHitChance(&hero, &giant) == 5);
     assert(Combat_GetHitChance(&giant, &hero) == 95);
