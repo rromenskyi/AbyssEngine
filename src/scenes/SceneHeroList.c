@@ -1,9 +1,12 @@
 #include "SceneHeroList.h"
 #include "../common/Globals.h"
+#include "../common/HeroLook.h"
 #include "../common/HeroSync.h"
 #include "../common/HeroVault.h"
+#include "../common/ItemTable.h"
 #include "../common/Logging.h"
 #include "../drawing/Button.h"
+#include "../drawing/Character.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
 #include "../managers/AudioManager.h"
@@ -25,11 +28,12 @@
 #define SLOT_HEIGHT      93
 #define DOUBLE_CLICK_MS  500
 #define NO_HERO          (-1)
-#define TEXT_X           20 // In the slot, where the lines begin
-#define TEXT_Y           17
+#define FIGURE_X         52 // Where the hero stands in the slot
+#define FIGURE_Y         81
+#define TEXT_X           94 // Beside the hero
 #define LINE_HEIGHT      20
-#define BOX_X            21 // The letters begin a little later than their lines
-#define BOX_Y            (TEXT_Y + (2 * LINE_HEIGHT))
+#define BOX_X            95 // The letters begin a little later than their lines
+#define BOX_OFFSET       1  // From the top of its line
 #define BOX_SIZE         16
 #define DIFFICULTY_X     318 // The buttons in the popup
 #define DIFFICULTY_Y     179
@@ -45,41 +49,44 @@ static const SDL_Scancode key_scancodes[KEY_MAX] = {
 typedef enum Popup { POPUP_NONE, POPUP_DELETE, POPUP_CHOOSE, POPUP_DIFFICULTY } Popup;
 
 typedef struct SceneHeroList {
-    Sprite   *background_sprite;
-    Sprite   *selection_sprite;
-    Sprite   *popup_sprite;
-    Sprite   *box_sprite;
-    Label    *heading_label;
-    Label    *position_label;
-    Label    *status_label;
-    Label    *popup_labels[3];
-    Label    *name_labels[LIST_SLOTS];
-    Label    *class_labels[LIST_SLOTS];
-    Label    *share_labels[LIST_SLOTS];
-    char      share_texts[LIST_SLOTS][64];
-    Button   *create_button;
-    Button   *delete_button;
-    Button   *devices_button;
-    Button   *exit_button;
-    Button   *ok_button;
-    Button   *popup_no_button;
-    Button   *popup_yes_button;
-    Button   *popup_here_button;
-    Button   *popup_other_button;
-    Button   *difficulty_buttons[DIFFICULTY_COUNT];
-    HeroSave  chosen; // Waits for a difficulty
-    HeroSave *heroes;
-    bool     *is_split; // For each of them, whether there is another copy to choose from
-    int       hero_count;
-    int       selected;
-    int       first_row;
-    Popup     popup;
-    uint32_t  changes; // See HeroSave_GetChanges
-    bool      mouse_was_down;
-    bool      keys_were_down[KEY_MAX];
-    uint64_t  time;
-    uint64_t  last_click_time;
-    int       last_clicked;
+    Sprite    *background_sprite;
+    Sprite    *selection_sprite;
+    Sprite    *popup_sprite;
+    Sprite    *box_sprite;
+    Label     *heading_label;
+    Label     *position_label;
+    Label     *status_label;
+    Label     *popup_labels[3];
+    Label     *name_labels[LIST_SLOTS];
+    Label     *class_labels[LIST_SLOTS];
+    Label     *share_labels[LIST_SLOTS];
+    char       share_texts[LIST_SLOTS][64];
+    Button    *create_button;
+    Button    *delete_button;
+    Button    *devices_button;
+    Button    *exit_button;
+    Button    *ok_button;
+    Button    *popup_no_button;
+    Button    *popup_yes_button;
+    Button    *popup_here_button;
+    Button    *popup_other_button;
+    Button    *difficulty_buttons[DIFFICULTY_COUNT];
+    HeroSave   chosen; // Waits for a difficulty
+    Label     *difficulty_labels[LIST_SLOTS];
+    ItemTable *items;
+    Character *figures[LIST_SLOTS];
+    HeroSave  *heroes;
+    bool      *is_split; // For each of them, whether there is another copy to choose from
+    int        hero_count;
+    int        selected;
+    int        first_row;
+    Popup      popup;
+    uint32_t   changes; // See HeroSave_GetChanges
+    bool       mouse_was_down;
+    bool       keys_were_down[KEY_MAX];
+    uint64_t   time;
+    uint64_t   last_click_time;
+    int        last_clicked;
 } SceneHeroList;
 
 static Scene *following_scene = SCENE_REF(Game);
@@ -94,6 +101,48 @@ static Label *HeroList__CreateLabel(const char *font_path, label_align_t horizon
     return label;
 }
 
+// Above the normal difficulty there is another line. Returns where the first one begins in the slot.
+static int HeroList__GetTextTop(const HeroSave *hero) {
+    const int lines = hero->difficulty == DIFFICULTY_NORMAL ? 3 : 4;
+    return (SLOT_HEIGHT - (lines * LINE_HEIGHT)) / 2;
+}
+
+static int HeroList__GetBoxTop(const HeroSave *hero) {
+    return HeroList__GetTextTop(hero) + ((hero->difficulty == DIFFICULTY_NORMAL ? 2 : 3) * LINE_HEIGHT) + BOX_OFFSET;
+}
+
+// Shows the hero with everything that is worn
+static Character *HeroList__CreateFigure(const SceneHeroList *scene, const HeroSave *hero) {
+    static Inventory inventory; // Large
+    inventory = (Inventory){.count = 0};
+    for (int i = 0; i < hero->item_count; i++) {
+        const ItemKind *kind = ItemTable_Find(scene->items, hero->items[i].code);
+        if (kind != NULL) {
+            Inventory_Add(&inventory, kind, &hero->items[i]);
+        }
+    }
+    const HeroLook look = HeroLook_Create(&inventory);
+    return Character_CreateHero(hero->hero_class, &look, PALETTE_ACT_1);
+}
+
+static void HeroList__DestroyFigures(SceneHeroList *scene) {
+    for (int slot = 0; slot < LIST_SLOTS; slot++) {
+        if (scene->figures[slot] != NULL) {
+            Character_Destroy(&scene->figures[slot]);
+        }
+    }
+}
+
+static void HeroList__UpdateFigures(SceneHeroList *scene) {
+    HeroList__DestroyFigures(scene);
+    for (int slot = 0; slot < LIST_SLOTS; slot++) {
+        const int index = (scene->first_row * LIST_COLUMNS) + slot;
+        if (index < scene->hero_count) {
+            scene->figures[slot] = HeroList__CreateFigure(scene, &scene->heroes[index]);
+        }
+    }
+}
+
 // What the line with the box says
 static void HeroList__UpdateShare(SceneHeroList *scene, int slot) {
     char        text[64] = "";
@@ -104,7 +153,7 @@ static void HeroList__UpdateShare(SceneHeroList *scene, int slot) {
         player               = HeroSync_FindPlayer(hero->id);
         snprintf(text, sizeof(text), "%s", hero->shared ? "On all devices" : "Only here");
         if (player != NULL) {
-            snprintf(text, sizeof(text), "Played on %.24s now", player);
+            snprintf(text, sizeof(text), "Played on %.12s", player);
         } else if (hero->shared && scene->is_split[index]) {
             snprintf(text, sizeof(text), "Played on two devices");
         }
@@ -124,13 +173,14 @@ static void HeroList__UpdateLabels(SceneHeroList *scene) {
         if (index >= scene->hero_count) {
             Label_SetText(scene->name_labels[slot], "");
             Label_SetText(scene->class_labels[slot], "");
+            Label_SetText(scene->difficulty_labels[slot], "");
             continue;
         }
 
         const HeroSave *hero = &scene->heroes[index];
-        snprintf(text, sizeof(text), "%s%s%s", hero->name, hero->difficulty == DIFFICULTY_NORMAL ? "" : ", ",
-                 hero->difficulty == DIFFICULTY_NORMAL ? "" : Difficulty_GetName(hero->difficulty));
-        Label_SetText(scene->name_labels[slot], text);
+        Label_SetText(scene->name_labels[slot], hero->name);
+        Label_SetText(scene->difficulty_labels[slot],
+                      hero->difficulty == DIFFICULTY_NORMAL ? "" : Difficulty_GetName(hero->difficulty));
         snprintf(text, sizeof(text), "Level %d %s", hero->level, HeroClass_GetName(hero->hero_class));
         Label_SetText(scene->class_labels[slot], text);
     }
@@ -147,8 +197,12 @@ static void HeroList__UpdateLabels(SceneHeroList *scene) {
 static void HeroList__ScrollTo(SceneHeroList *scene, int row) {
     const int rows     = (scene->hero_count + LIST_COLUMNS - 1) / LIST_COLUMNS;
     const int last_row = rows > LIST_ROWS ? rows - LIST_ROWS : 0;
+    const int before   = scene->first_row;
     scene->first_row   = row < 0 ? 0 : (row > last_row ? last_row : row);
     HeroList__UpdateLabels(scene);
+    if (scene->first_row != before) {
+        HeroList__UpdateFigures(scene);
+    }
 }
 
 static void HeroList__Select(SceneHeroList *scene, int index) {
@@ -195,6 +249,7 @@ static void HeroList__Reload(SceneHeroList *scene) {
     Button_SetEnabled(scene->ok_button, scene->hero_count > 0);
     Button_SetEnabled(scene->delete_button, scene->hero_count > 0);
     HeroList__ScrollTo(scene, scene->first_row);
+    HeroList__UpdateFigures(scene);
 }
 
 static void HeroList__DeleteSelected(SceneHeroList *scene) {
@@ -291,8 +346,10 @@ void *HeroList_Create(void) {
         result->popup_labels[i] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_CENTER);
     }
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
-        result->name_labels[slot]  = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
-        result->class_labels[slot] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
+        result->name_labels[slot]       = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
+        result->class_labels[slot]      = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
+        result->difficulty_labels[slot] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
+        Label_SetColor(result->difficulty_labels[slot], 0xC0, 0x40, 0x30, 0xFF);
         result->share_labels[slot] = HeroList__CreateLabel(FONTS_FONT16, LABEL_ALIGN_BEGIN);
         Label_SetColor(result->name_labels[slot], 0xD8, 0xC4, 0x80, 0xFF);
     }
@@ -312,6 +369,7 @@ void *HeroList_Create(void) {
             Button_Create(BUTTON_STYLE_TALL, names[i], DIFFICULTY_X, DIFFICULTY_Y + (i * DIFFICULTY_PITCH));
     }
 
+    result->items = ItemTable_Create();
     HeroList__Reload(result);
     return result;
 }
@@ -329,14 +387,22 @@ void HeroList_Render(void *scene_ref) {
         if (scene->selected != NO_HERO && slot == selected_slot) {
             Sprite_DrawMulti(scene->selection_sprite, 0, x, y, 2, 1);
         }
-        Label_Draw(scene->name_labels[slot], x + TEXT_X, y + TEXT_Y);
-        Label_Draw(scene->class_labels[slot], x + TEXT_X, y + TEXT_Y + LINE_HEIGHT);
-        Label_Draw(scene->share_labels[slot], x + BOX_X + BOX_SIZE + 6, y + BOX_Y - 1);
         const int index = (scene->first_row * LIST_COLUMNS) + slot;
-        if (index < scene->hero_count) {
-            Sprite_Draw(scene->box_sprite, scene->heroes[index].shared ? 1 : 0, x + BOX_X,
-                        y + BOX_Y + BOX_SIZE); // Images stand on their position
+        if (index >= scene->hero_count) {
+            continue;
         }
+        const HeroSave *hero = &scene->heroes[index];
+        const int       top  = y + HeroList__GetTextTop(hero);
+        const int       box  = y + HeroList__GetBoxTop(hero);
+        if (scene->figures[slot] != NULL) {
+            Character_Draw(scene->figures[slot], x + FIGURE_X, y + FIGURE_Y);
+        }
+        Label_Draw(scene->name_labels[slot], x + TEXT_X, top);
+        Label_Draw(scene->class_labels[slot], x + TEXT_X, top + LINE_HEIGHT);
+        Label_Draw(scene->difficulty_labels[slot], x + TEXT_X, top + (2 * LINE_HEIGHT));
+        Label_Draw(scene->share_labels[slot], x + BOX_X + BOX_SIZE + 6, box - 1);
+        Sprite_Draw(scene->box_sprite, hero->shared ? 1 : 0, x + BOX_X,
+                    box + BOX_SIZE); // Images stand on their position
     }
 
     Label_Draw(scene->position_label, 317, 455);
@@ -380,7 +446,10 @@ static int HeroList__FindBox(const SceneHeroList *scene, int x, int y) {
     const int slot_x = (x - LIST_X) % SLOT_WIDTH;
     const int slot_y = (y - LIST_Y) % SLOT_HEIGHT;
     // The text belongs to it, and a finger needs some room
-    return index != NO_HERO && slot_x >= BOX_X - 8 && slot_x < BOX_X + 150 && slot_y >= BOX_Y - 4 ? index : NO_HERO;
+    if (index == NO_HERO || slot_x < BOX_X - 8 || slot_y < HeroList__GetBoxTop(&scene->heroes[index]) - 4) {
+        return NO_HERO;
+    }
+    return index;
 }
 
 static void HeroList__UpdatePopup(SceneHeroList *scene, bool escape) {
@@ -442,6 +511,9 @@ void HeroList_Update(void *scene_ref, uint64_t delta) {
         HeroList__Reload(scene);
     }
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
+        if (scene->figures[slot] != NULL) {
+            Character_Update(scene->figures[slot], delta);
+        }
         HeroList__UpdateShare(scene, slot);
     }
     if (scene->popup != POPUP_NONE) {
@@ -533,6 +605,7 @@ void HeroList_Free(void **scene_ref) {
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
         Label_Destroy(&scene->name_labels[slot]);
         Label_Destroy(&scene->class_labels[slot]);
+        Label_Destroy(&scene->difficulty_labels[slot]);
         Label_Destroy(&scene->share_labels[slot]);
     }
     Sprite_Destroy(&scene->popup_sprite);
@@ -541,6 +614,8 @@ void HeroList_Free(void **scene_ref) {
     Sprite_Destroy(&scene->background_sprite);
     free(scene->heroes);
     free(scene->is_split);
+    HeroList__DestroyFigures(scene);
+    ItemTable_Destroy(&scene->items);
 
     free(*scene_ref);
     *scene_ref = NULL;
