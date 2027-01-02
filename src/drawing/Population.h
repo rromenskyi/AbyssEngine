@@ -11,8 +11,9 @@ typedef struct Population Population;
 // What can be opened like a chest
 typedef enum ContainerKind {
     CONTAINER_CHEST,
-    CONTAINER_BODY, // Somebody who died there
-    CONTAINER_STASH // Something hidden, for example below a rock
+    CONTAINER_BODY,  // Somebody who died there
+    CONTAINER_STASH, // Something hidden, for example below a rock
+    CONTAINER_RACK   // With weapons
 } ContainerKind;
 
 // Also blocks the subtiles below solid objects

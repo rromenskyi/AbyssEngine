@@ -401,6 +401,9 @@ static Cube *GamePanels__LoadCube(void) {
     FAIL_IF_NULL(table);
     Cube *result = Cube_Create(table);
     FAIL_IF_NULL(result);
+    if (Cube_GetCount(result) == 0) {
+        LOG_WARN("The table with the recipes of the cube has an unknown form");
+    }
     DataTable_Destroy(&table);
     free(data);
     return result;
@@ -1097,9 +1100,7 @@ int GamePanels_FindBelt(int x, int y) {
 
 static int GamePanels__FindWare(const GamePanels *panels, int x, int y);
 
-static bool GamePanels__IsHolding(const GamePanels *panels) {
-    return Inventory_FindHeld(&panels->inventory) != NO_ITEM;
-}
+bool GamePanels_IsHolding(const GamePanels *panels) { return Inventory_FindHeld(&panels->inventory) != NO_ITEM; }
 
 int GamePanels_GetViewCenter(const GamePanels *panels) {
     if ((panels->left == LEFT_NONE) == (panels->right == RIGHT_NONE)) {
@@ -2512,7 +2513,7 @@ static int GamePanels__FindCardItem(const GamePanels *panels) {
 
 // Lists what can be done now. Returns the number of actions, zero if there is no card.
 static int GamePanels__ListCard(const GamePanels *panels, CardAction actions[CARD_BUTTONS]) {
-    const bool held  = GamePanels__IsHolding(panels);
+    const bool held  = GamePanels_IsHolding(panels);
     int        count = 0;
     switch (panels->card.kind) {
     case CARD_ITEM: {
@@ -2536,7 +2537,9 @@ static int GamePanels__ListCard(const GamePanels *panels, CardAction actions[CAR
         if (GamePanels_IsTrading(panels) && place == ITEM_PLACE_BACKPACK) {
             actions[count++] = CARD_ACTION_SELL;
         }
-        actions[count++] = CARD_ACTION_DROP;
+        if (!GamePanels__IsCube(item->kind)) {
+            actions[count++] = CARD_ACTION_DROP;
+        }
         break;
     }
     case CARD_WARE:
@@ -2640,8 +2643,9 @@ static void GamePanels__Transmute(GamePanels *panels) {
     snprintf(text, sizeof(text), "You made: %s", product.title[0] != '\0' ? product.title : kind->name);
     GamePanels__ShowMessage(panels, text);
     GameSound_Play(&panels->cube_sound);
-    panels->inventory = copy;
-    panels->changed   = true;
+    panels->inventory  = copy;
+    panels->identifier = NO_ITEM; // The scroll may have another place in the list now
+    panels->changed    = true;
     GamePanels__Save(panels);
 }
 
@@ -2723,7 +2727,7 @@ TouchPlace GamePanels_GetTouchPlace(const GamePanels *panels, int x, int y) {
         GamePanels__FindCardAction(panels, x, y) != CARD_ACTION_NONE) {
         return TOUCH_PLACE_MENU;
     }
-    if (GamePanels__IsHolding(panels)) {
+    if (GamePanels_IsHolding(panels)) {
         return TOUCH_PLACE_HAND;
     }
     if (GamePanels__FindWare(panels, x, y) != NO_WARE) {
@@ -3133,7 +3137,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
         }
     } else if (mouse_down && !panels->mouse_was_down) {
         panels->armed = button;
-        if (GamePanels__IsOverPortrait(panels, x, y) && TouchManager_IsActive() && !GamePanels__IsHolding(panels)) {
+        if (GamePanels__IsOverPortrait(panels, x, y) && TouchManager_IsActive() && !GamePanels_IsHolding(panels)) {
             GamePanels__ToggleHireling(panels);
         } else if (GamePanels__IsOverPortrait(panels, x, y)) {
             GamePanels__HealHireling(panels);

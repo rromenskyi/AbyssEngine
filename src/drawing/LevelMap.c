@@ -6,6 +6,7 @@
 #include "../common/Jungle.h"
 #include "../common/Logging.h"
 #include "../common/Maze.h"
+#include "../common/Mesa.h"
 #include "../common/Quests.h"
 #include "../common/Regions.h"
 #include "../common/Wilderness.h"
@@ -38,8 +39,12 @@
 #define JUNGLE_TYPE      21
 #define KURAST_TYPE      22
 #define ACT_3_WAYPOINT   1
-#define CROSSING_DEPTH   1  // Tiles behind the edge where the other map takes over
-#define FIRST_KING_TOMB  66 // One of them is that of Tal Rasha
+#define ACT_4_WAYPOINT   2
+#define RIVER_TYPE       28
+#define MESA_TYPE        27
+#define BRIDGE_PRESET    855 // From the river to Diablo
+#define CROSSING_DEPTH   1   // Tiles behind the edge where the other map takes over
+#define FIRST_KING_TOMB  66  // One of them is that of Tal Rasha
 #define LAST_KING_TOMB   72
 #define DESERT_TILE_SETS 0x180103U
 #define ACT_2_WAYPOINT   10 // Number of the object in the layouts
@@ -381,7 +386,8 @@ static void LevelMap__ClearCell(LevelMap *map, int cell) {
 // The number of a special tile tells which way of the level begins there
 static bool LevelMap__IsWay(const LevelMap *map, int number) {
     bool possible = map->single || number == TOWER_WAY || (number >= FIRST_WILD_WAY && number <= LAST_WILD_WAY);
-    if (map->cave || map->type == DESERT_TYPE || map->type == JUNGLE_TYPE || map->type == KURAST_TYPE) {
+    if (map->cave || map->type == DESERT_TYPE || map->type == JUNGLE_TYPE || map->type == KURAST_TYPE ||
+        map->type == MESA_TYPE || map->type == RIVER_TYPE) {
         possible = number < WORLD_WAYS;
     } else if (map->level_id == LEVEL_ID_GRAVEYARD) {
         possible = number < GRAVEYARD_WAYS;
@@ -849,7 +855,10 @@ static void LevelMap__FillRock(LevelMap *map) {
         const int x = (i % map->width) * SUBTILES_PER_TILE;
         const int y = (i / map->width) * SUBTILES_PER_TILE;
         // In the houses of Kurast one can walk there
-        const bool open = map->cells[i].floors[0] != NULL || (map->cells[i].blank && map->type == KURAST_TYPE);
+        bool open = map->cells[i].blank && map->type == KURAST_TYPE;
+        for (int layer = 0; layer < DS1_MAX_FLOORS; layer++) { // Bridges only have the upper one
+            open = open || map->cells[i].floors[layer] != NULL;
+        }
         for (int row = 0; !open && row < SUBTILES_PER_TILE; row++) {
             const int subtile = ((y + row) * map->width * SUBTILES_PER_TILE) + x;
             memset(&map->collision[subtile], 1, SUBTILES_PER_TILE);
@@ -920,6 +929,34 @@ static bool LevelMap__LoadJungle(LevelMap *map, const LevelInfo *info, const Dat
     return true;
 }
 
+// The plains in front of the river of flame, and the sanctuary behind it
+static bool LevelMap__LoadMesa(LevelMap *map, const LevelInfo *info, const DataTable *types, const DataTable *presets,
+                               const Palette *palette, uint32_t seed) {
+    Wilderness     mesa;
+    const MesaKind kind = info->id == LEVEL_ID_SANCTUARY ? MESA_SANCTUARY : (MesaKind)(info->id - LEVEL_ID_STEPPES);
+    if (!LevelMap__LoadTileSets(&map->wilderness_tiles, types, info->type, ALL_TILE_SETS)) {
+        LOG_ERROR("The tiles of the plains cannot be loaded");
+        return false;
+    }
+    Mesa_Generate(&mesa, kind, seed);
+    LevelMap__Describe(map, info);
+    LevelMap__LoadWays(map, info);
+    LevelMap__UseWilderness(map, &mesa);
+    if (!LevelMap__PlacePieces(map, presets, &mesa, palette, seed)) {
+        return false;
+    }
+    if (info->waypoint != NO_WAYPOINT) { // No layout has one
+        const PathPoint arrival = mesa.passes[0].arrival;
+        const PathPoint step    = {mesa.goal.x > arrival.x ? 1 : -1, mesa.goal.y > arrival.y ? 1 : -1};
+        LevelMap__AddObject(map, DS1_OBJECT_ITEM, ACT_4_WAYPOINT, arrival.x + (step.x * 6) - mesa.left,
+                            arrival.y + (step.y * 6) - mesa.top);
+    }
+    LevelMap__FillRock(map);
+    LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
+    map->start = LevelMap_GetArrival(map, 0);
+    return true;
+}
+
 // What the rooms of a type of tiles look like. The numbers of rooms in the table are too small for our caves.
 static const struct {
     int      type;
@@ -960,6 +997,7 @@ static const struct {
     {LEVEL_ID_CAVE_1,      MAZE_SPECIAL_COLDCROW },
     {28,                   MAZE_SPECIAL_FORGE    },
     {107,                  MAZE_SPECIAL_FORGE    },
+    {107,                  MAZE_SPECIAL_NEXT     },
     {31,                   MAZE_SPECIAL_CATHEDRAL},
     {49,                   MAZE_SPECIAL_RADAMENT },
     {60,                   MAZE_SPECIAL_CUBE     },
@@ -1068,6 +1106,16 @@ static bool LevelMap__LoadMaze(LevelMap *map, const LevelInfo *info, const DataT
         };
         map->pass_count = 1;
         map->start      = LevelMap_GetArrival(map, 0);
+    }
+    for (int i = 0; i < maze.room_count; i++) {
+        if (maze.rooms[i].preset == BRIDGE_PRESET) {
+            const int left = (maze.rooms[i].column * room_width) + WILDERNESS_CHUNK_SIZE;
+            const int top  = maze.rooms[i].row * room_height;
+            map->passes[0] = (WildernessPass){
+                WILDERNESS_NORTH, left, top, WILDERNESS_CHUNK_SIZE, {left + 3, top + 6}
+            };
+            map->pass_count = 1;
+        }
     }
     LevelMap__FindInhabitant(map, Regions_Find(info->id)->inhabitant);
     return true;
@@ -1206,6 +1254,9 @@ LevelMap *LevelMap_Create(const World *world, const char *palette_name, int leve
         loaded = LevelMap__LoadDesert(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR && level_id >= LEVEL_ID_JUNGLE && level_id <= LEVEL_ID_TRAVINCAL) {
         loaded = LevelMap__LoadJungle(result, info, types, presets, palette, seed);
+    } else if (info->build == LEVEL_BUILD_OUTDOOR &&
+               ((level_id >= LEVEL_ID_STEPPES && level_id <= LEVEL_ID_DAMNED) || level_id == LEVEL_ID_SANCTUARY)) {
+        loaded = LevelMap__LoadMesa(result, info, types, presets, palette, seed);
     } else if (info->build == LEVEL_BUILD_OUTDOOR) {
         loaded = LevelMap__LoadWilderness(result, info, types, presets, palette, seed);
     }

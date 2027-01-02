@@ -62,18 +62,25 @@ static const Region regions[] = {
      .inhabitant = 35,
      .boss       = "Mephisto",
      .quest      = QUEST_GUARDIAN + 1},
+    {.level = 103, .passes = {104}},
+    {.level = 104, .passes = {103, 105}},
+    {.level = 105, .passes = {104, 106}},
+    {.level = 106, .passes = {105}},
+    {.level = 107, .passes = {108}},
+    {.level = 108, .passes = {107}},
 };
 
 static const struct {
     int            level;
     WildernessPass passes[WILDERNESS_MAX_PASSES];
 } edges[] = {
-    {26, {{WILDERNESS_SOUTH, 6, 11, 52, {48, 13}}, {WILDERNESS_NORTH, 24, 0, 8, {28, 4}}} },
-    {27, {{WILDERNESS_SOUTH, 24, 33, 8, {28, 35}}, {WILDERNESS_NORTH, 22, 0, 12, {28, 4}}}},
-    {32, {{WILDERNESS_NORTH, 3, 0, 15, {11, 5}}}                                          },
-    {33, {{WILDERNESS_SOUTH, 6, 27, 16, {14, 29}}}                                        },
-    {75, {{WILDERNESS_NORTH, 24, 0, 8, {28, 5}}}                                          },
-    {40, {{WILDERNESS_WEST, 0, 8, 12, {3, 13}}}                                           },
+    {26,  {{WILDERNESS_SOUTH, 6, 11, 52, {48, 13}}, {WILDERNESS_NORTH, 24, 0, 8, {28, 4}}} },
+    {27,  {{WILDERNESS_SOUTH, 24, 33, 8, {28, 35}}, {WILDERNESS_NORTH, 22, 0, 12, {28, 4}}}},
+    {32,  {{WILDERNESS_NORTH, 3, 0, 15, {11, 5}}}                                          },
+    {33,  {{WILDERNESS_SOUTH, 6, 27, 16, {14, 29}}}                                        },
+    {75,  {{WILDERNESS_NORTH, 24, 0, 8, {28, 5}}}                                          },
+    {103, {{WILDERNESS_EAST, 24, 16, 8, {28, 17}}}                                         },
+    {40,  {{WILDERNESS_WEST, 0, 8, 12, {3, 13}}}                                           },
 };
 
 const WildernessPass *Regions_GetEdge(int level, int pass) {

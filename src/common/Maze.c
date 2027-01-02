@@ -111,6 +111,7 @@ static const SpecialRoom special_rooms[] = {
     {MAZE_KIND_ICE,          MAZE_SPECIAL_NEXT,      1022, 1, false, 0          },
     {MAZE_KIND_ICE,          MAZE_SPECIAL_DOWN,      1026, 1, false, 0          },
     {MAZE_KIND_LAVA,         MAZE_SPECIAL_FORGE,     853,  1, false, WEST | EAST},
+    {MAZE_KIND_LAVA,         MAZE_SPECIAL_NEXT,      853,  1, false, SOUTH      }, // The bridge to Diablo
     {MAZE_KIND_KEEP,         MAZE_SPECIAL_NEXT,      1078, 2, true,  0          },
     {MAZE_KIND_KEEP,         MAZE_SPECIAL_WAYPOINT,  1082, 1, true,  0          },
     {MAZE_KIND_ICE,          MAZE_SPECIAL_WAYPOINT,  1034, 1, true,  0          },
@@ -289,6 +290,19 @@ static bool Maze__PlaceCorners(Maze *maze, const MazeStyle *style, int common, b
     return found == MAX_ENTRANCES;
 }
 
+// Two of the rooms at the river have a waypoint in their second file. Only one of them keeps it.
+static bool Maze__PlaceRiverWaypoint(Maze *maze, int common, bool place) {
+    bool found = false;
+    for (int i = 1; i < common; i++) {
+        MazeRoom *room = &maze->rooms[i];
+        if (room->exits == EAST || room->exits == (NORTH | EAST)) {
+            room->file = place ? (found ? 1 : 2) : room->file;
+            found      = true;
+        }
+    }
+    return found;
+}
+
 // Picks the layouts of all rooms
 static void Maze__Furnish(Maze *maze, const MazePlan *plan, const MazeStyle *style, int common, uint32_t *random) {
     for (int i = 0; i < maze->room_count; i++) {
@@ -414,7 +428,8 @@ static int Maze__Grow(Maze *maze, const MazeStyle *style, const MazePlan *plan, 
         }
     }
     const bool whole = count == maze->room_count &&
-                       (plan->kind != MAZE_KIND_KURAST_SEWER || Maze__PlaceCorners(maze, style, common, false));
+                       (plan->kind != MAZE_KIND_KURAST_SEWER || Maze__PlaceCorners(maze, style, common, false)) &&
+                       (plan->kind != MAZE_KIND_LAVA || Maze__PlaceRiverWaypoint(maze, common, false));
     return whole ? common : 0;
 }
 
@@ -461,6 +476,8 @@ void Maze_Generate(Maze *maze, const MazePlan *plan) {
     Maze__Furnish(maze, plan, style, common, &random);
     if (plan->kind == MAZE_KIND_KURAST_SEWER) {
         Maze__PlaceCorners(maze, style, common, true);
+    } else if (plan->kind == MAZE_KIND_LAVA) {
+        Maze__PlaceRiverWaypoint(maze, common, true);
     }
     Maze__Arrange(maze);
 }

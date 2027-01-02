@@ -247,7 +247,7 @@ static bool Cube__Accepts(const Ingredient *wanted, const InventoryItem *item) {
         return kind->weapon;
     default: {
         char      color = 0;
-        const int grade = Cube__GetGemGrade(kind->code, &color);
+        const int grade = kind->socketable ? Cube__GetGemGrade(kind->code, &color) : 0; // Glaives sound like gems
         return grade > 0 && (wanted->grade == ANY_NUMBER || wanted->grade == grade) &&
                (wanted->color == 0 || wanted->color == color);
     }
@@ -334,6 +334,7 @@ HeroItem Cube_Make(const Cube *cube, int recipe, const MagicTables *tables, cons
         const int room =
             kind->width * kind->height < kind->max_sockets ? kind->width * kind->height : kind->max_sockets;
         result.socket_count = wanted->sockets < room ? wanted->sockets : room;
+        result.socket_count = result.socket_count < ITEM_SOCKETS_MAX ? result.socket_count : ITEM_SOCKETS_MAX;
     }
     result.unidentified = false;
     return result;

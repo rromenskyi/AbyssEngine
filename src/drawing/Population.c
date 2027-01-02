@@ -19,6 +19,8 @@
 #define TORCH_TABLE_ID    37
 #define WAYPOINT_TABLE_ID 119
 #define FIRE_TABLE_ID     39
+#define FIRST_RACK        106 // For weapons
+#define LAST_RACK         107
 #define FIRST_BRAZIER     283 // Of the second act
 #define LAST_BRAZIER      287
 #define WAYPOINT_FUNCTION 23 // What happens to those who use it
@@ -105,6 +107,8 @@ static const ObjectKind object_kinds[] = {
     {1, 43,  160,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, // The fires of Tristram
     {1, 44,  161,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, //
     {1, 45,  162,               OBJECT_MODE_OPENED,  false, NULL,                THING_USE_NONE,    0                 }, //
+    {1, 19,  106,               OBJECT_MODE_NEUTRAL, false, "Weapon Rack",       THING_USE_NONE,    0                 }, // Along both walls
+    {1, 20,  107,               OBJECT_MODE_NEUTRAL, false, "Weapon Rack",       THING_USE_NONE,    0                 }, //
     {2, 10,  156,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 },
     {2, 88,  288,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the cellars
     {2, 115, 323,               OBJECT_MODE_OPENED,  true,  "Waypoint",          THING_USE_NONE,    0                 }, // In the sewers
@@ -260,6 +264,8 @@ static bool Population__CreateObject(Population *population, Entity *entity, con
     entity->name      = kind->name;
     entity->flat      = kind->flat;
     entity->stash     = kind->table_id == STASH_TABLE_ID;
+    entity->chest     = kind->table_id == FIRST_RACK || kind->table_id == LAST_RACK;
+    entity->container = entity->chest ? CONTAINER_RACK : CONTAINER_CHEST;
     const int operate = DataTable_GetInt(objects, row, "OperateFn");
     entity->waypoint  = operate == WAYPOINT_FUNCTION;
     entity->light     = kind->table_id == TORCH_TABLE_ID || kind->table_id == FIRE_TABLE_ID ||

@@ -36,6 +36,7 @@
 #define RECORD_LIFE     65535.0
 #define UNKNOWN_TIME    3000    // How long effects still last after taking control
 #define DENSITY_UNIT    1000000 // Open subtiles for as many groups as the density in the table says, our own choice
+#define CRYPT_DENSITY   1400
 #define MAX_GROUPS      200
 #define START_DISTANCE  15 // Heroes get some time to look around
 #define MAX_GROUP_SIZE  8
@@ -569,7 +570,8 @@ Monsters *Monsters_Create(const LevelMap *map, int level_id, PathPoint start, co
         snprintf(column, sizeof(column), "M%d", i);
         Monsters__LoadKind(result, table, DataTable_GetInt(levels, level, column), palette_name);
     }
-    const int density = DataTable_GetInt(levels, level, "MonDen");
+    // Our crypts are smaller than the numbers of the table are made for
+    const int density = SDL_max(DataTable_GetInt(levels, level, "MonDen"), LevelMap_IsCrypt(map) ? CRYPT_DENSITY : 0);
     bool      shaman  = false;
     bool      fallen  = false;
     for (int i = 0; i < result->kind_count; i++) {

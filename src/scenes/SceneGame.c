@@ -136,6 +136,7 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define PORTAL_SPACE      5    // Subtiles between the portals of two players in the town
 #define NEIGHBOR_SIGHT    26   // Tiles to the edge from where one can look behind it
 #define NEIGHBOR_INTERVAL 300  // Milliseconds
+#define RACK_LEVEL        84   // There are no groups of better weapons
 #define MAP_WAYS          16   // To other levels that the map shows at most
 #define TITLE_TIME        3200 // Milliseconds that the name of a new level stays in the middle
 #define TITLE_RISE        400
@@ -2205,6 +2206,16 @@ static void Game__EmptyChest(SceneGame *scene, int id, int index) {
         }
         return;
     }
+    if (container == CONTAINER_RACK) {
+        // Groups of weapons have the highest level of theirs in the name, always a multiple of three
+        snprintf(name, sizeof(name), "weap%d", (SDL_clamp(level, 1, RACK_LEVEL) + 2) / 3 * 3);
+        const ItemKind *kind = ItemTable_Pick(GamePanels_GetItemTable(scene->panels), name, &scene->random);
+        if (kind != NULL) {
+            const HeroItem item = Game__MakeItem(scene, kind, kind->stack_size, level, 0);
+            Game__DropIn(scene, id, kind, &item, x, y);
+        }
+        return;
+    }
     if (container == CONTAINER_BODY) {
         // Bodies still have the good things of a warrior, in addition to what is in chests. Our own choice, too.
         snprintf(name, sizeof(name), "Act %d H2H A", LevelMap_GetAct(area->map));
@@ -2855,6 +2866,10 @@ static void Game__UpdateMouse(SceneGame *scene) {
         Game__UpdateHovered(scene);
         HeroItem        item;
         const ItemKind *dropped = GamePanels_TakeHeld(scene->panels, &item);
+        if (dropped == NULL && GamePanels_IsHolding(scene->panels)) { // Nobody throws the cube away
+            scene->mouse_was_down = mouse_down;
+            return;
+        }
         Game__ForgetGoals(scene);
         scene->skill  = GamePanels_GetChosenSkill(scene->panels, false);
         scene->victim = dropped == NULL && !shift ? scene->foe : NOBODY;

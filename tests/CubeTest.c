@@ -15,13 +15,14 @@ static const char recipe_text[] =
     "1\titm\trin\t1\t\t0\tgem\t\t1\trub\t0\t0\trin\t0\t50\t\t0\tres-fire\t6\t6\n"
     "1\tswr\t\t1\t\t0\titm\tr01\t1\t\t0\t0\tlsd\t0\t50\t\t3\t\t0\t0\n";
 
-static const ItemKind chipped = {.code = "gcv", .type = "gem0", .width = 1, .height = 1};
-static const ItemKind perfect = {.code = "gpr", .type = "gem4", .width = 1, .height = 1};
-static const ItemKind skull   = {.code = "skz", .type = "gem4", .width = 1, .height = 1};
+static const ItemKind chipped = {.code = "gcv", .type = "gem0", .socketable = true, .width = 1, .height = 1};
+static const ItemKind perfect = {.code = "gpr", .type = "gem4", .socketable = true, .width = 1, .height = 1};
+static const ItemKind skull   = {.code = "skz", .type = "gem4", .socketable = true, .width = 1, .height = 1};
 static const ItemKind potion  = {.code = "hp1", .type = "hpot", .width = 1, .height = 1};
 static const ItemKind ring    = {.code = "rin", .name = "Ring", .type = "ring", .width = 1, .height = 1};
 static const ItemKind sword   = {
       .code = "ssd", .name = "Sword", .type = "swor", .width = 1, .height = 3, .weapon = true, .max_sockets = 2};
+static const ItemKind glaive = {.code = "glv", .type = "jave", .width = 1, .height = 4, .weapon = true};
 static const ItemKind rune = {.code = "r01", .type = "rune", .width = 1, .height = 1};
 
 static int find(const Cube *cube, const ItemKind *const *kinds, const ItemQuality *qualities, int count,
@@ -50,6 +51,11 @@ int main(void) {
     assert(find(cube, three, NULL, 3, &product) != NO_RECIPE && strcmp(product, "gfv") == 0);
     assert(find(cube, three, NULL, 2, &product) == NO_RECIPE && find(cube, three, NULL, 4, &product) == NO_RECIPE);
     assert(find(cube, three, NULL, 0, &product) == NO_RECIPE);
+
+    const ItemKind *const sharp[] = {&chipped, &chipped, &glaive}; // Its code looks like that of a gem
+    assert(find(cube, sharp, NULL, 3, &product) == NO_RECIPE);
+    const ItemKind *const spear[] = {&potion, &potion, &glaive};
+    assert(find(cube, spear, NULL, 3, &product) == NO_RECIPE);
 
     // Nothing may be left over, and the order does not matter
     const ItemKind *const brew[] = {&potion, &skull, &potion, &ring};

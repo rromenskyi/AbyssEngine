@@ -86,6 +86,7 @@ bool GamePanels_TakeLoot(GamePanels *panels, const ItemKind *kind, const HeroIte
 int  GamePanels_AddGold(GamePanels *panels, int amount); // Returns how much of it the hero could take
 
 // Takes the item out of the hand. Returns NULL if there is none.
+bool            GamePanels_IsHolding(const GamePanels *panels); // Something is in the hand
 const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item);
 const ItemKind *GamePanels_TakeDropped(GamePanels *panels, HeroItem *item); // The same after the button to drop it
 SDL_Color       GamePanels_GetColor(const HeroItem *item);                  // For its name

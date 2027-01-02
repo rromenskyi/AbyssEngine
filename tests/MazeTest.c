@@ -131,7 +131,7 @@ int main(void) {
             }
             memset(seen, 0, sizeof(seen));
             assert(maze.room_count >= 2 + count && maze.room_count <= MAZE_MAX_ROOMS);
-            assert(rooms < 8 || kind == MAZE_KIND_KURAST_SEWER || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
+            assert(rooms < 8 || kind == MAZE_KIND_KURAST_SEWER || kind == MAZE_KIND_LAVA || maze.room_count == (rooms < MAZE_MAX_ROOMS ? rooms : MAZE_MAX_ROOMS));
             visit(&maze, maze.entrance, seen);
             for (int i = 0; i < maze.room_count; i++) {
                 assert(seen[i] > 0 && maze.rooms[i].file >= 1);

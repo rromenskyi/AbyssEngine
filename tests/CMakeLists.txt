@@ -175,6 +175,10 @@ add_executable(stamina_test ./StaminaTest.c ../src/common/Stamina.c)
 
 add_test(NAME stamina_test COMMAND $<TARGET_FILE:stamina_test>)
 
+add_executable(mesa_test ./MesaTest.c ../src/common/Mesa.c ../src/common/Wilderness.c)
+
+add_test(NAME mesa_test COMMAND $<TARGET_FILE:mesa_test>)
+
 add_executable(jungle_test ./JungleTest.c ../src/common/Jungle.c ../src/common/Wilderness.c)
 
 add_test(NAME jungle_test COMMAND $<TARGET_FILE:jungle_test>)

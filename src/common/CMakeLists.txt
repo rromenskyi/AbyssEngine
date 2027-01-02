@@ -31,6 +31,7 @@ target_sources(${PROJECT_NAME}
         Link.h
         Logging.c Logging.h
         MemoryStream.c MemoryStream.h
+        Mesa.c Mesa.h
         Message.c Message.h
         MonsterRecord.c MonsterRecord.h
         MpqStream.c MpqStream.h

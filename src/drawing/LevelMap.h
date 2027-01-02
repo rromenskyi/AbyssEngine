@@ -44,7 +44,11 @@ enum LevelId {
     LEVEL_ID_TRAVINCAL   = 83,
     LEVEL_ID_DURANCE     = 100,
     LEVEL_ID_MEPHISTO    = 102,
-    LEVEL_ID_FORTRESS    = 103
+    LEVEL_ID_FORTRESS    = 103,
+    LEVEL_ID_STEPPES     = 104, // The plains follow
+    LEVEL_ID_DAMNED      = 106, // The City of the Damned
+    LEVEL_ID_RIVER       = 107,
+    LEVEL_ID_SANCTUARY   = 108
 };
 
 #define SUBTILES_PER_TILE 5 // Subtiles are the units of movement and collision

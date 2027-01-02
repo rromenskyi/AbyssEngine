@@ -692,7 +692,8 @@ static void ItemMagic__FindRuneword(const MagicTables *tables, const ItemKind *k
 bool ItemMagic_Insert(const MagicTables *tables, const ItemKind *kind, HeroItem *item, const ItemKind *gem_kind,
                       const HeroItem *gem) {
     static const char *const effects[] = {"weapon", "helm", "shield"};
-    if (!gem_kind->socketable || gem->unidentified || item->unidentified || item->gem_count >= item->socket_count) {
+    if (!gem_kind->socketable || gem->unidentified || item->unidentified || item->gem_count >= item->socket_count ||
+        item->gem_count >= ITEM_SOCKETS_MAX) {
         return false;
     }
     const int row =
