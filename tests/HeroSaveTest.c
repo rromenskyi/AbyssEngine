@@ -20,7 +20,20 @@ static size_t count_heroes(void) {
     return count;
 }
 
+// What is in the cube stays there
+static void test_cube(void) {
+    static HeroSave hero = {.name = "Cub", .hero_class = HERO_CLASS_DRUID, .level = 1, .has_items = true, .item_count = 1};
+    static HeroSave again;
+    hero.items[0] = (HeroItem){.code = "gcr", .place = ITEM_PLACE_CUBE, .x = 2, .y = 3};
+    size_t size;
+    char  *text = HeroSave_CreateText(&hero, &size);
+    assert(text != NULL && HeroSave_Parse(text, size, &again) && again.item_count == 1);
+    free(text);
+    assert(again.items[0].place == ITEM_PLACE_CUBE && again.items[0].x == 2 && again.items[0].y == 3);
+}
+
 int main(void) {
+    test_cube();
     assert(HeroSave_IsNameValid("Bob"));
     assert(HeroSave_IsNameValid("Bo-b"));
     assert(HeroSave_IsNameValid("abcdefghijklmno"));

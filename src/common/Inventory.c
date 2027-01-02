@@ -9,15 +9,18 @@ static const int place_columns[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_EQUIPMENT]  = EQUIPMENT_SLOT_COUNT,
     [ITEM_PLACE_SECOND_SET] = EQUIPMENT_SLOT_COUNT,
     [ITEM_PLACE_HIRELING]   = EQUIPMENT_SLOT_COUNT,
+    [ITEM_PLACE_CUBE]       = CUBE_COLUMNS,
 };
 static const int place_rows[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = 1,           [ITEM_PLACE_BACKPACK] = BACKPACK_ROWS,
     [ITEM_PLACE_STASH] = STASH_ROWS, [ITEM_PLACE_BELT] = 1,
     [ITEM_PLACE_EQUIPMENT] = 1,      [ITEM_PLACE_SECOND_SET] = 1,
-    [ITEM_PLACE_HIRELING] = 1,
+    [ITEM_PLACE_HIRELING] = 1,       [ITEM_PLACE_CUBE] = CUBE_ROWS,
 };
 
-static bool Inventory__IsGrid(ItemPlace place) { return place == ITEM_PLACE_BACKPACK || place == ITEM_PLACE_STASH; }
+static bool Inventory__IsGrid(ItemPlace place) {
+    return place == ITEM_PLACE_BACKPACK || place == ITEM_PLACE_STASH || place == ITEM_PLACE_CUBE;
+}
 
 static bool Inventory__IsArm(int slot) { return slot == EQUIPMENT_SLOT_RIGHT_ARM || slot == EQUIPMENT_SLOT_LEFT_ARM; }
 
@@ -48,6 +51,9 @@ static bool Inventory__Fits(const Inventory *inventory, const ItemKind *kind, It
     const int height = Inventory__IsGrid(place) ? kind->height : 1;
     if (x < 0 || y < 0 || x > place_columns[place] - width || y > place_rows[place] - height) {
         return false;
+    }
+    if (place == ITEM_PLACE_CUBE && strcmp(kind->code, CUBE_CODE) == 0) {
+        return false; // Not into itself
     }
     if (place == ITEM_PLACE_BELT) {
         return kind->beltable && kind->width == 1 && kind->height == 1;

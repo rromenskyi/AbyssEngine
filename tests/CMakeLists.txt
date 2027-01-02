@@ -93,6 +93,11 @@ add_executable(auto_map_test ./AutoMapTest.c ../src/common/AutoMap.c ../src/type
 
 add_test(NAME auto_map_test COMMAND $<TARGET_FILE:auto_map_test>)
 
+add_executable(cube_test ./CubeTest.c ../src/common/Cube.c ../src/common/ItemMagic.c ../src/common/ItemProperties.c
+        ../src/common/Skills.c ../src/common/Combat.c ../src/types/DataTable.c)
+
+add_test(NAME cube_test COMMAND $<TARGET_FILE:cube_test>)
+
 add_executable(item_magic_test ./ItemMagicTest.c ../src/common/ItemMagic.c ../src/common/ItemProperties.c
         ../src/common/Skills.c ../src/common/Combat.c ../src/types/DataTable.c)
 

@@ -116,6 +116,8 @@
 #define PANEL_GLOBES         "/data/global/ui/PANEL/hlthmana.dc6"
 #define PANEL_GLOBE_OVERLAP  "/data/global/ui/PANEL/overlap.dc6"
 #define PANEL_INVENTORY      "/data/global/ui/PANEL/invchar6.dc6"
+#define PANEL_CUBE           "/data/global/ui/PANEL/supertransmogrifier.dc6"
+#define TABLE_CUBE           "/data/global/excel/cubemain.txt"
 #define PANEL_STASH          "/data/global/ui/PANEL/TradeStash.dc6"
 #define PANEL_SHOP           "/data/global/ui/PANEL/buysell.dc6"
 #define PANEL_SHOP_TABS      "/data/global/ui/PANEL/buyselltabs.dc6"

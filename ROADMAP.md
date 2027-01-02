@@ -86,7 +86,7 @@ Levels start to matter, and classes start to play differently.
 One act at a time, each with its town, areas, monsters, quests and boss.
 
 - [x] Act II: Lut Gholein, the desert, the tombs, and Duriel
-- [ ] The Horadric Cube with its recipes
+- [x] The Horadric Cube with its recipes
 - [x] Act III: Kurast, the jungle, Mephisto
 - [ ] Act IV: the Pandemonium Fortress, Diablo
 - [ ] Act V: Harrogath, Mount Arreat, Baal

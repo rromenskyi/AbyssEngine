@@ -1,5 +1,6 @@
 #include "GamePanels.h"
 #include "../audio/GameSound.h"
+#include "../common/Cube.h"
 #include "../common/FileManager.h"
 #include "../common/GameText.h"
 #include "../common/Globals.h"
@@ -120,7 +121,16 @@
 #define INVENTORY_FRAMES        4 // The first ones are for the smaller screen
 
 // One panel fits on each side of the screen. The stash and the shops need the inventory next to them.
-enum LeftPanel { LEFT_NONE, LEFT_QUESTS, LEFT_WAYPOINTS, LEFT_CHARACTER, LEFT_STASH, LEFT_HIRELING, LEFT_SHOP };
+enum LeftPanel {
+    LEFT_NONE,
+    LEFT_QUESTS,
+    LEFT_WAYPOINTS,
+    LEFT_CHARACTER,
+    LEFT_STASH,
+    LEFT_CUBE,
+    LEFT_HIRELING,
+    LEFT_SHOP
+};
 enum RightPanel { RIGHT_NONE, RIGHT_SKILLS, RIGHT_INVENTORY };
 
 enum PanelButton {
@@ -141,6 +151,7 @@ enum PanelButton {
     BUTTON_FIRST_SHIELD,
     BUTTON_SECOND_SHIELD,
     BUTTON_REPAIR,
+    BUTTON_TRANSMUTE,
     BUTTON_PUT_GOLD,
     BUTTON_TAKE_GOLD,
     BUTTON_MINI_FIRST,
@@ -178,6 +189,7 @@ static const ButtonInfo button_infos[BUTTON_COUNT] = {
     [BUTTON_FIRST_SHIELD]    = {{648, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
     [BUTTON_SECOND_SHIELD]   = {{683, 84, 30, 19},   "Swap Weapons (W)", 0,  false},
     [BUTTON_REPAIR]          = {{300, 445, 32, 32},  "Repair",           18, false},
+    [BUTTON_TRANSMUTE]       = {{175, 320, 130, 34}, "Transmute",        0,  false},
     [BUTTON_PUT_GOLD]        = {{95, 455, 100, 30},  "Store Gold",       0,  false},
     [BUTTON_TAKE_GOLD]       = {{205, 455, 100, 30}, "Take Gold",        0,  false},
     [BUTTON_CLOSE_QUESTS]    = {{357, 450, 32, 32},  "Close",            0,  false},
@@ -266,6 +278,10 @@ struct GamePanels {
     SDL_Rect         slots[EQUIPMENT_SLOT_COUNT];
     SDL_Point        backpack;
     SDL_Point        stash;
+    SDL_Point        cube_grid;
+    Cube            *cube;
+    Sprite          *cube_sprite;
+    bool             cube_missing; // There was no room for it
     Shop             shops[TRADER_COUNT];
     Shop             gamble; // Used instead while the hero gambles
     bool             gambling;
@@ -352,6 +368,7 @@ struct GamePanels {
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
     GameSound        coin_sound; // Gold changes hands
+    GameSound        cube_sound;
     GameSound        level_sound;
     GameSound        hireling_sound;
     GameSound        repair_sound;
@@ -375,6 +392,18 @@ static SDL_Rect GamePanels__ReadSlot(const DataTable *table, int row, const char
         values[i] = DataTable_GetInt(table, row, name);
     }
     return (SDL_Rect){values[0], values[1], values[2], values[3]};
+}
+
+static Cube *GamePanels__LoadCube(void) {
+    size_t     size;
+    uint8_t   *data  = FileManager_ReadFile(TABLE_CUBE, &size);
+    DataTable *table = DataTable_Parse((const char *)data, size);
+    FAIL_IF_NULL(table);
+    Cube *result = Cube_Create(table);
+    FAIL_IF_NULL(result);
+    DataTable_Destroy(&table);
+    free(data);
+    return result;
 }
 
 static void GamePanels__LoadLayout(GamePanels *panels) {
@@ -402,10 +431,13 @@ static void GamePanels__LoadLayout(GamePanels *panels) {
             panels->hireling_slots[i] = GamePanels__ReadSlot(table, hireling_row, slot_columns[i]);
         }
     }
-    panels->backpack.x = DataTable_GetInt(table, hero_row, "gridLeft");
-    panels->backpack.y = DataTable_GetInt(table, hero_row, "gridTop");
-    panels->stash.x    = DataTable_GetInt(table, stash_row, "gridLeft");
-    panels->stash.y    = DataTable_GetInt(table, stash_row, "gridTop");
+    panels->backpack.x  = DataTable_GetInt(table, hero_row, "gridLeft");
+    panels->backpack.y  = DataTable_GetInt(table, hero_row, "gridTop");
+    panels->stash.x     = DataTable_GetInt(table, stash_row, "gridLeft");
+    panels->stash.y     = DataTable_GetInt(table, stash_row, "gridTop");
+    const int cube_row  = DataTable_FindRowByText(table, "class", "Transmogrify Box2");
+    panels->cube_grid.x = DataTable_GetInt(table, cube_row, "gridLeft");
+    panels->cube_grid.y = DataTable_GetInt(table, cube_row, "gridTop");
     DataTable_Destroy(&table);
 }
 
@@ -810,6 +842,8 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
     result->overlap_sprite   = GamePanels__CreateSprite(PANEL_GLOBE_OVERLAP, palette_name);
     result->inventory_sprite = GamePanels__CreateSprite(PANEL_INVENTORY, palette_name);
     result->stash_sprite     = GamePanels__CreateSprite(PANEL_STASH, palette_name);
+    result->cube_sprite      = GamePanels__CreateSprite(PANEL_CUBE, palette_name);
+    result->cube             = GamePanels__LoadCube();
     result->shop_sprite      = GamePanels__CreateSprite(PANEL_SHOP, palette_name);
     result->tab_sprite       = GamePanels__CreateSprite(PANEL_SHOP_TABS, palette_name);
     result->border_sprite    = GamePanels__CreateSprite(PANEL_BORDER, palette_name);
@@ -861,6 +895,7 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         result->socket_sprite  = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
         DataTable *sounds      = GameSound_LoadTable();
         result->coin_sound     = GameSound_Find(sounds, "ESOUND_ITEM_GOLD");
+        result->cube_sound     = GameSound_Find(sounds, "ESOUND_QUEST_HORADRIC_STAFF_LIGHT");
         result->level_sound    = GameSound_Find(sounds, "ESOUND_CURSOR_LEVEL_UP");
         result->hireling_sound = GameSound_Find(sounds, "ESOUND_CURSOR_LEVEL_UP_HIRELING");
         result->drink_sound    = GameSound_Find(sounds, "ESOUND_ITEM_POTION_DRINK");
@@ -915,6 +950,8 @@ void GamePanels_Destroy(GamePanels **panels) {
     Sprite_Destroy(&old->overlap_sprite);
     Sprite_Destroy(&old->inventory_sprite);
     Sprite_Destroy(&old->stash_sprite);
+    Sprite_Destroy(&old->cube_sprite);
+    Cube_Destroy(&old->cube);
     Sprite_Destroy(&old->shop_sprite);
     Sprite_Destroy(&old->tab_sprite);
     Sprite_Destroy(&old->border_sprite);
@@ -985,6 +1022,8 @@ static bool GamePanels__IsButtonVisible(const GamePanels *panels, enum PanelButt
         return panels->hero.attribute_points > 0;
     case BUTTON_NEW_SKILLS:
         return panels->hero.skill_points > 0;
+    case BUTTON_TRANSMUTE:
+        return panels->left == LEFT_CUBE;
     case BUTTON_PUT_GOLD:
     case BUTTON_TAKE_GOLD:
         return panels->left == LEFT_STASH;
@@ -1884,7 +1923,11 @@ const ItemKind *GamePanels_TakeHeld(GamePanels *panels, HeroItem *item) {
         return NULL;
     }
     const ItemKind *result = panels->inventory.items[held].kind;
-    *item                  = panels->inventory.items[held].saved;
+    if (strcmp(result->code, CUBE_CODE) == 0) { // What is in there would be lost
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "You should keep the cube");
+        return NULL;
+    }
+    *item = panels->inventory.items[held].saved;
     Inventory_Remove(&panels->inventory, held);
     panels->changed = true;
     return result;
@@ -1930,13 +1973,19 @@ static void GamePanels__Buy(GamePanels *panels, int index) {
     }
 }
 
+static bool GamePanels__IsCube(const ItemKind *kind) { return strcmp(kind->code, CUBE_CODE) == 0; }
+
 static void GamePanels__Sell(GamePanels *panels, int index) {
     if (index == NO_ITEM) {
         return;
     }
-    Shop               *shop  = &panels->shops[panels->trader];
-    const InventoryItem item  = panels->inventory.items[index];
-    const int           offer = GamePanels__GetOffer(panels, &item);
+    Shop               *shop = &panels->shops[panels->trader];
+    const InventoryItem item = panels->inventory.items[index];
+    if (GamePanels__IsCube(item.kind)) {
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, "Nobody wants to buy the cube");
+        return;
+    }
+    const int offer = GamePanels__GetOffer(panels, &item);
     if (offer > (panels->hero.level * HERO_GOLD_PER_LEVEL) - panels->hero.gold) {
         GamePanels__Refuse(panels, COMPLAINT_CARRY, "You cannot carry more gold");
         return;
@@ -2165,6 +2214,11 @@ static void GamePanels__UseItem(GamePanels *panels, int index) {
         GamePanels__StartIdentifying(panels, index);
         return;
     }
+    if (GamePanels__IsCube(kind)) {
+        panels->left  = LEFT_CUBE;
+        panels->right = RIGHT_INVENTORY;
+        return;
+    }
     const char *obstacle = GamePanels__GetObstacle(kind);
     if (obstacle != NULL) {
         GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, obstacle);
@@ -2251,6 +2305,11 @@ static bool GamePanels__FindSpot(const GamePanels *panels, int x, int y, ItemSpo
         GamePanels__FindCell(held, panels->stash, STASH_COLUMNS, STASH_ROWS, x, y, spot)) {
         return true;
     }
+    spot->place = ITEM_PLACE_CUBE;
+    if (panels->left == LEFT_CUBE &&
+        GamePanels__FindCell(held, panels->cube_grid, CUBE_COLUMNS, CUBE_ROWS, x, y, spot)) {
+        return true;
+    }
     for (int i = 0; i < BELT_COLUMNS; i++) {
         const SDL_Rect bounds = {BELT_X + (i * BELT_PITCH), BELT_Y, BELT_SIZE, BELT_SIZE};
         if (GamePanels__Contains(&bounds, x, y)) {
@@ -2271,7 +2330,9 @@ static SDL_Rect GamePanels__GetArea(const GamePanels *panels, const ItemSpot *sp
     case ITEM_PLACE_BELT:
         return (SDL_Rect){BELT_X + (spot->x * BELT_PITCH), BELT_Y, BELT_SIZE, BELT_SIZE};
     default: {
-        const SDL_Point grid = spot->place == ITEM_PLACE_STASH ? panels->stash : panels->backpack;
+        const SDL_Point grid = spot->place == ITEM_PLACE_STASH  ? panels->stash
+                               : spot->place == ITEM_PLACE_CUBE ? panels->cube_grid
+                                                                : panels->backpack;
         return (SDL_Rect){grid.x + (spot->x * CELL_SIZE), grid.y + (spot->y * CELL_SIZE), width * CELL_SIZE,
                           height * CELL_SIZE};
     }
@@ -2462,13 +2523,14 @@ static int GamePanels__ListCard(const GamePanels *panels, CardAction actions[CAR
         const InventoryItem *item  = &panels->inventory.items[index];
         const ItemPlace      place = item->saved.place;
         const bool           worn  = place == ITEM_PLACE_EQUIPMENT || place == ITEM_PLACE_HIRELING;
-        const bool           used  = item->kind->beltable || GamePanels__IsIdentifier(item->kind);
+        const bool           used =
+            item->kind->beltable || GamePanels__IsIdentifier(item->kind) || GamePanels__IsCube(item->kind);
         if (worn) {
             actions[count++] = CARD_ACTION_TAKE_OFF;
         } else if (item->kind->slots != 0 || used) {
             actions[count++] = CARD_ACTION_USE;
         }
-        if (panels->left == LEFT_STASH && !worn) {
+        if ((panels->left == LEFT_STASH || (panels->left == LEFT_CUBE && !GamePanels__IsCube(item->kind))) && !worn) {
             actions[count++] = CARD_ACTION_STORE;
         }
         if (GamePanels_IsTrading(panels) && place == ITEM_PLACE_BACKPACK) {
@@ -2520,13 +2582,16 @@ static CardAction GamePanels__FindCardAction(const GamePanels *panels, int x, in
 
 // Puts an item, or the one in the hand, into the first place with enough room. Returns false if there is none.
 static bool GamePanels__MoveTo(GamePanels *panels, int index, ItemPlace place) {
-    const bool stash = place == ITEM_PLACE_STASH;
-    Inventory  start = panels->inventory;
+    const bool stash   = place == ITEM_PLACE_STASH;
+    const bool cube    = place == ITEM_PLACE_CUBE;
+    const int  columns = stash ? STASH_COLUMNS : (cube ? CUBE_COLUMNS : BACKPACK_COLUMNS);
+    const int  rows    = stash ? STASH_ROWS : (cube ? CUBE_ROWS : BACKPACK_ROWS);
+    Inventory  start   = panels->inventory;
     if (Inventory_FindHeld(&start) == NO_ITEM && !Inventory_PickUp(&start, index)) {
         return false;
     }
-    for (int y = 0; y < (stash ? STASH_ROWS : BACKPACK_ROWS); y++) {
-        for (int x = 0; x < (stash ? STASH_COLUMNS : BACKPACK_COLUMNS); x++) {
+    for (int y = 0; y < rows; y++) {
+        for (int x = 0; x < columns; x++) {
             Inventory copy = start;
             if (Inventory_PutDown(&copy, place, x, y) && Inventory_FindHeld(&copy) == NO_ITEM) {
                 panels->inventory = copy;
@@ -2536,8 +2601,72 @@ static bool GamePanels__MoveTo(GamePanels *panels, int index, ItemPlace place) {
         }
     }
     GamePanels__Refuse(panels, COMPLAINT_CARRY,
-                       stash ? "There is no room in the stash" : "There is no room in the backpack");
+                       stash  ? "There is no room in the stash"
+                       : cube ? "There is no room in the cube"
+                              : "There is no room in the backpack");
     return false;
+}
+
+// Replaces what is in the cube with what comes out of it
+static void GamePanels__Transmute(GamePanels *panels) {
+    const InventoryItem *items[CUBE_ITEMS_MAX];
+    int                  count = 0;
+    for (int i = 0; i < panels->inventory.count && count < CUBE_ITEMS_MAX; i++) {
+        if (panels->inventory.items[i].saved.place == ITEM_PLACE_CUBE) {
+            items[count++] = &panels->inventory.items[i];
+        }
+    }
+    const int       recipe = Cube_Find(panels->cube, items, count);
+    const ItemKind *kind =
+        recipe == NO_RECIPE ? NULL
+                            : ItemTable_Find(panels->item_table, Cube_GetProduct(panels->cube, recipe, items, count));
+    if (kind == NULL) {
+        GamePanels__Refuse(panels, COMPLAINT_IMPOSSIBLE, count == 0 ? "The cube is empty" : "Nothing happens");
+        return;
+    }
+    Inventory copy    = panels->inventory;
+    HeroItem  product = Cube_Make(panels->cube, recipe, &panels->magic, kind, panels->hero.level, &panels->random);
+    for (int i = copy.count - 1; i >= 0; i--) {
+        if (copy.items[i].saved.place == ITEM_PLACE_CUBE) {
+            Inventory_Remove(&copy, i);
+        }
+    }
+    product.place = ITEM_PLACE_CUBE;
+    if (!Inventory_Add(&copy, kind, &product)) {
+        GamePanels__Refuse(panels, COMPLAINT_CARRY, "There is no room for what would come out");
+        return;
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "You made: %s", product.title[0] != '\0' ? product.title : kind->name);
+    GamePanels__ShowMessage(panels, text);
+    GameSound_Play(&panels->cube_sound);
+    panels->inventory = copy;
+    panels->changed   = true;
+    GamePanels__Save(panels);
+}
+
+// Everybody who has found the cube gets one, as soon as there is room for it
+static void GamePanels__GiveCube(GamePanels *panels) {
+    const ItemKind *kind = ItemTable_Find(panels->item_table, CUBE_CODE);
+    if ((panels->hero.quests[QUEST_STAFF] & STAFF_QUEST_CUBE) == 0 || kind == NULL) {
+        return;
+    }
+    for (int i = 0; i < panels->inventory.count; i++) {
+        if (GamePanels__IsCube(panels->inventory.items[i].kind)) {
+            return;
+        }
+    }
+    HeroItem cube = {.place = ITEM_PLACE_BACKPACK};
+    snprintf(cube.code, sizeof(cube.code), "%s", CUBE_CODE);
+    const bool given = panels->inventory.count + panels->unknown_count < HERO_ITEMS_MAX &&
+                       Inventory_Carry(&panels->inventory, kind, &cube);
+    if (given) {
+        GamePanels__ShowMessage(panels, "The Horadric Cube is in your backpack. Use it to open it");
+        panels->changed = true;
+    } else if (!panels->cube_missing) {
+        GamePanels__ShowMessage(panels, "Make room in your backpack for the Horadric Cube");
+    }
+    panels->cube_missing = !given;
 }
 
 static void GamePanels__UseCard(GamePanels *panels, CardAction action) {
@@ -2554,8 +2683,9 @@ static void GamePanels__UseCard(GamePanels *panels, CardAction action) {
         break;
     case CARD_ACTION_STORE:
         GamePanels__MoveTo(panels, index,
-                           panels->inventory.items[index].saved.place == ITEM_PLACE_STASH ? ITEM_PLACE_BACKPACK
-                                                                                          : ITEM_PLACE_STASH);
+                           panels->inventory.items[index].saved.place != ITEM_PLACE_BACKPACK ? ITEM_PLACE_BACKPACK
+                           : panels->left == LEFT_CUBE                                       ? ITEM_PLACE_CUBE
+                                                                                             : ITEM_PLACE_STASH);
         break;
     case CARD_ACTION_SELL:
         GamePanels__Sell(panels, index);
@@ -2696,6 +2826,9 @@ static void GamePanels__ClickButton(GamePanels *panels, enum PanelButton button)
         break;
     case BUTTON_REPAIR:
         GamePanels__Repair(panels);
+        break;
+    case BUTTON_TRANSMUTE:
+        GamePanels__Transmute(panels);
         break;
     case BUTTON_PUT_GOLD:
         GamePanels__MoveGold(panels, panels->hero.gold);
@@ -2926,6 +3059,7 @@ void GamePanels_Update(GamePanels *panels, uint64_t delta) {
     InputManager_GetMouseButtons(&mouse_down, NULL, NULL);
 
     GamePanels_UpdateTime(panels, delta);
+    GamePanels__GiveCube(panels);
     if (mouse_down && !panels->mouse_was_down && panels->card.kind != CARD_NONE) {
         const CardAction action = GamePanels__FindCardAction(panels, x, y);
         if (action != CARD_ACTION_NONE) {
@@ -3442,6 +3576,11 @@ static void GamePanels__DrawLeftPanel(GamePanels *panels, enum PanelButton press
     } else if (panels->left == LEFT_HIRELING) {
         GamePanels__DrawHirelingPanel(panels);
         GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_STASH, pressed);
+    } else if (panels->left == LEFT_CUBE) {
+        Sprite_DrawMulti(panels->cube_sprite, 0, STASH_X, PANEL_Y, 2, 2);
+        GamePanels__DrawTextButton(panels, &button_infos[BUTTON_TRANSMUTE].bounds, "Transmute",
+                                   pressed == BUTTON_TRANSMUTE);
+        GamePanels__DrawLeftBorder(panels, BUTTON_CLOSE_STASH, pressed);
     } else if (panels->left == LEFT_STASH) {
         Sprite_DrawMulti(panels->stash_sprite, 0, STASH_X, PANEL_Y, 2, 2);
         GamePanels__DrawStashGold(panels, pressed);
@@ -3509,6 +3648,7 @@ static void GamePanels__DrawItems(GamePanels *panels) {
         const ItemSpot       spot = {item->saved.place, item->saved.x, item->saved.y};
         if (spot.place == ITEM_PLACE_HAND || spot.place == ITEM_PLACE_SECOND_SET ||
             (spot.place == ITEM_PLACE_STASH && panels->left != LEFT_STASH) ||
+            (spot.place == ITEM_PLACE_CUBE && panels->left != LEFT_CUBE) ||
             (spot.place == ITEM_PLACE_HIRELING && panels->left != LEFT_HIRELING) ||
             (spot.place != ITEM_PLACE_BELT && panels->right != RIGHT_INVENTORY)) {
             continue;

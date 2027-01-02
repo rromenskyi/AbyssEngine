@@ -7,6 +7,9 @@
 #define NO_ITEM          (-1)
 #define BACKPACK_COLUMNS 10
 #define BACKPACK_ROWS    4
+#define CUBE_COLUMNS     3
+#define CUBE_ROWS        4
+#define CUBE_CODE        "box"
 #define STASH_COLUMNS    6
 #define STASH_ROWS       8
 #define BELT_COLUMNS     4

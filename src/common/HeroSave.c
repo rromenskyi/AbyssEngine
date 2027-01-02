@@ -58,7 +58,7 @@ static const char *const item_quality_names[ITEM_QUALITY_COUNT] = {"normal", "ma
 static const char *const item_place_names[ITEM_PLACE_COUNT] = {
     [ITEM_PLACE_HAND] = "hand",         [ITEM_PLACE_BACKPACK] = "backpack",   [ITEM_PLACE_STASH] = "stash",
     [ITEM_PLACE_BELT] = "belt",         [ITEM_PLACE_EQUIPMENT] = "equipment", [ITEM_PLACE_SECOND_SET] = "second",
-    [ITEM_PLACE_HIRELING] = "hireling",
+    [ITEM_PLACE_HIRELING] = "hireling", [ITEM_PLACE_CUBE] = "cube",
 };
 
 // Lines of the file, and the word for a quest that is done. The first two quests had their own ones.
