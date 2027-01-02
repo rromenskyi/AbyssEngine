@@ -4,6 +4,7 @@
 #include "../common/ResourcePaths.h"
 #include "../drawing/Button.h"
 #include "../drawing/Cursor.h"
+#include "../drawing/Draw.h"
 #include "../drawing/Label.h"
 #include "../drawing/Sprite.h"
 #include "../drawing/TextBox.h"
@@ -14,8 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CENTER_X      317 // Of the frame in the background
-#define LEFT_X        181
+#define CENTER_X      400
+#define LEFT_X        264
 #define HOST_Y        100
 #define LIST_Y        195
 #define ROW_HEIGHT    40
@@ -75,7 +76,7 @@ void *Multiplayer_Create(void) {
         snprintf(text, sizeof(text), "The address of this computer is %s", own);
     }
     result->escape_was_down = true;
-    result->background      = Sprite_Create(CHARACTER_SELECT_SCREEN, PALETTE_SKY);
+    result->background      = Sprite_Create(NETWORK_SCREEN, PALETTE_SKY);
     result->title           = Multiplayer__CreateLabel(FONTS_FONT42, "MULTIPLAYER");
     result->own_address     = Multiplayer__CreateLabel(FONTS_FONT16, text);
     result->list_title      = Multiplayer__CreateLabel(FONTS_FONT16, "Looking for games in your network...");
@@ -83,9 +84,9 @@ void *Multiplayer_Create(void) {
     result->status          = Multiplayer__CreateLabel(FONTS_FONT16, "");
     Label_SetColor(result->status, 0xFF, 0x80, 0x60, 0xFF);
     result->host_button = Button_Create(BUTTON_STYLE_WIDE, "NEW GAME", LEFT_X, HOST_Y);
-    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 347, ADDRESS_Y + 20);
+    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 430, ADDRESS_Y + 20);
     result->back_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->address     = TextBox_Create(167, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
+    result->address     = TextBox_Create(250, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
     result->search      = NetworkSearch_Create(NETWORK_PORT);
     return result;
 }
@@ -93,6 +94,7 @@ void *Multiplayer_Create(void) {
 void Multiplayer_Render(void *scene_ref) {
     const SceneMultiplayer *scene = (SceneMultiplayer *)scene_ref;
     Sprite_DrawMulti(scene->background, 0, 0, 0, 4, 3);
+    Draw_Panel(&(SDL_Rect){120, 82, 560, 400});
     Label_Draw(scene->title, CENTER_X, 30);
     Button_Draw(scene->host_button);
     Label_Draw(scene->own_address, CENTER_X, HOST_Y + 42);

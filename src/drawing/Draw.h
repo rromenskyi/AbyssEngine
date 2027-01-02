@@ -13,4 +13,7 @@ void Draw_SetOffset(int x);
 int  Draw_GetOffset(void);
 void Draw_SetClip(const SDL_Rect *area); // NULL for no limit
 
+// Darkens a part of the window and draws a line around it, for texts on a picture
+void Draw_Panel(const SDL_Rect *area);
+
 #endif // ABYSS_DRAW_H

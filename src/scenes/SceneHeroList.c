@@ -25,8 +25,11 @@
 #define SLOT_HEIGHT     93
 #define DOUBLE_CLICK_MS 500
 #define NO_HERO         (-1)
-#define BOX_X           18 // In the slot
-#define BOX_Y           61
+#define TEXT_X          20 // In the slot, where the lines begin
+#define TEXT_Y          17
+#define LINE_HEIGHT     20
+#define BOX_X           21 // The letters begin a little later than their lines
+#define BOX_Y           (TEXT_Y + (2 * LINE_HEIGHT))
 #define BOX_SIZE        16
 
 enum ListKey { KEY_ENTER, KEY_ESCAPE, KEY_DELETE, KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_MAX };
@@ -293,7 +296,7 @@ void HeroList_Render(void *scene_ref) {
     const SceneHeroList *scene = (SceneHeroList *)scene_ref;
 
     Sprite_DrawMulti(scene->background_sprite, 0, 0, 0, 4, 3);
-    Label_Draw(scene->heading_label, 320, 23);
+    Label_Draw(scene->heading_label, 317, 23);
 
     const int selected_slot = scene->selected - (scene->first_row * LIST_COLUMNS);
     for (int slot = 0; slot < LIST_SLOTS; slot++) {
@@ -302,9 +305,9 @@ void HeroList_Render(void *scene_ref) {
         if (scene->selected != NO_HERO && slot == selected_slot) {
             Sprite_DrawMulti(scene->selection_sprite, 0, x, y, 2, 1);
         }
-        Label_Draw(scene->name_labels[slot], x + 20, y + 22);
-        Label_Draw(scene->class_labels[slot], x + 20, y + 42);
-        Label_Draw(scene->share_labels[slot], x + BOX_X + BOX_SIZE + 6, y + BOX_Y);
+        Label_Draw(scene->name_labels[slot], x + TEXT_X, y + TEXT_Y);
+        Label_Draw(scene->class_labels[slot], x + TEXT_X, y + TEXT_Y + LINE_HEIGHT);
+        Label_Draw(scene->share_labels[slot], x + BOX_X + BOX_SIZE + 6, y + BOX_Y - 1);
         const int index = (scene->first_row * LIST_COLUMNS) + slot;
         if (index < scene->hero_count) {
             Sprite_Draw(scene->box_sprite, scene->heroes[index].shared ? 1 : 0, x + BOX_X,
