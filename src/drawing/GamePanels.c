@@ -1863,7 +1863,10 @@ void GamePanels_Revive(GamePanels *panels) {
 }
 
 void GamePanels_RaiseLevel(GamePanels *panels) {
-    HeroSave *hero   = &panels->hero;
+    HeroSave *hero = &panels->hero;
+    if (hero->level >= HERO_LEVEL_MAX) {
+        return;
+    }
     hero->experience = HeroTable_GetNextLevel(panels->hero_table, hero->hero_class, hero->level);
     GamePanels_AddExperience(panels, 0, hero->level);
 }

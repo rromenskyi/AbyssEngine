@@ -56,6 +56,7 @@
 #define GRAVEYARD_WAYS   2 // The first ones lead to the crypts
 #define NEXT_WAY         1
 #define DOWN_WAY         4
+#define ICE_DOWN_WAY     2
 #define WARP_WIDTH       (SUBTILES_PER_TILE * 3)
 #define COURTYARD_FILE   2 // The one with the barracks in the north
 #define MAX_LAYOUT_FILES 6 // In the table of layouts
@@ -1059,9 +1060,13 @@ static void LevelMap__ChooseSpecials(const LevelInfo *info, MazePlan *plan, uint
         }
         return;
     }
+    if (plan->kind == MAZE_KIND_ICE && info->ways[ICE_DOWN_WAY].level > 0) {
+        LevelMap__AddSpecial(plan, MAZE_SPECIAL_DOWN); // A cellar beside the way through the mountain
+    }
     bool onward = false;
     for (int i = 0; i < WORLD_WAYS; i++) {
-        onward |= info->ways[i].level > info->id && info->ways[i].warp >= 0;
+        onward |=
+            (plan->kind != MAZE_KIND_ICE || i == NEXT_WAY) && info->ways[i].level > info->id && info->ways[i].warp >= 0;
     }
     if (onward && !single) {
         LevelMap__AddSpecial(plan, MAZE_SPECIAL_NEXT);

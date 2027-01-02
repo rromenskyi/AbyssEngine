@@ -139,6 +139,25 @@ static void test_form(const DataTable *types) {
     DataTable_Destroy(&superior);
 }
 
+// Larzuk adds sockets to what has none and can have some
+static void test_drill(void) {
+    const ItemKind sword  = {.weapon = true, .max_sockets = 4};
+    const ItemKind ring   = {.max_sockets = 0};
+    uint32_t       random = 7;
+    for (int i = 0; i < 200; i++) {
+        HeroItem plain  = {.quality = ITEM_QUALITY_NORMAL};
+        HeroItem magic  = {.quality = ITEM_QUALITY_MAGIC};
+        HeroItem rare   = {.quality = ITEM_QUALITY_RARE};
+        HeroItem broken = {.quality = ITEM_QUALITY_NORMAL, .grade = ITEM_GRADE_LOW};
+        assert(ItemMagic_DrillSockets(&sword, &random, &plain) && plain.socket_count >= 1 && plain.socket_count <= 4);
+        assert(!ItemMagic_DrillSockets(&sword, &random, &plain));
+        assert(ItemMagic_DrillSockets(&sword, &random, &magic) && magic.socket_count >= 1 && magic.socket_count <= 2);
+        assert(ItemMagic_DrillSockets(&sword, &random, &rare) && rare.socket_count == 1);
+        assert(!ItemMagic_DrillSockets(&sword, &random, &broken));
+        assert(!ItemMagic_DrillSockets(&ring, &random, &broken));
+    }
+}
+
 int main(void) {
     DataTable        *types    = parse(type_text);
     DataTable        *prefixes = parse(prefix_text);
@@ -292,5 +311,6 @@ int main(void) {
     DataTable_Destroy(&prefixes);
     test_form(types);
     DataTable_Destroy(&types);
+    test_drill();
     return 0;
 }

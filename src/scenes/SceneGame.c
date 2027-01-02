@@ -148,6 +148,7 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define FIRST_ANCIENT_ID  24
 #define CAGE_TABLE_ID     508
 #define ANYA_TABLE_ID     558
+#define FROZEN_ANYA       "Frozen Anya" // Not the name of a person, nobody can talk to her
 #define GIFT_LEVEL        35
 #define SEAL_LORDS        3
 #define MAP_WAYS          16   // To other levels that the map shows at most
@@ -237,6 +238,7 @@ typedef struct SceneGame {
     int          found_warp;    // The way to another area below the mouse, or NO_WARP
     int          wanted_warp;   // The hero is walking to, or NO_WARP
     int          service;       // The quest whose giver waits for an item, or zero
+    bool         rescuer;       // Has opened a cage in the highlands
     bool         escorted;      // The hireling is on the map
     bool         promoted;      // The hireling has a new level
     HeroHireling offers[OFFER_COUNT];
@@ -997,7 +999,7 @@ static bool Game__LoadArea(SceneGame *scene, int id) {
     } else if (id == LEVEL_ID_HIGHLANDS) {
         Game__PlaceCages(area);
     } else if (id == LEVEL_ID_ICE_CELLAR) {
-        Population_AddThing(area->population, Game__FindReachable(area->map, start, home), ANYA_TABLE_ID, "Anya",
+        Population_AddThing(area->population, Game__FindReachable(area->map, start, home), ANYA_TABLE_ID, FROZEN_ANYA,
                             THING_USE_ICE, 0, palette);
     }
     area->loot = Loot_Create(area->map, palette);
@@ -2176,6 +2178,11 @@ static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
     const int    index  = scene->trader;
     const Person person = Game__GetPerson(scene, index);
     SpokenLine   line;
+    if (person == NO_PERSON) { // Has left in the meantime
+        scene->trader = NOBODY;
+        Dialog_Close(scene->dialog);
+        return;
+    }
     if (choice >= DIALOG_CHOICE_QUEST_1 && choice <= DIALOG_CHOICE_QUEST_6) {
         const int quest = Quests_Find(LevelMap_GetAct(scene->map), choice - DIALOG_CHOICE_QUEST_1 + 1);
         if (Game__GetQuestLine(scene, quest, person, &line)) {
@@ -2305,6 +2312,10 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
         [QUEST_ANCIENTS] = {"You are worthy. The way to the Worldstone is open",    NULL                },
         [QUEST_BAAL]     = {"Baal is dead. You have saved the world",               "DEFEAT_BAAL"       },
     };
+    if (quest == QUEST_BAAL) { // Also for those who have killed him before
+        scene->passages |= 1U << PASSAGE_END;
+        Game__PlacePassage(scene, PASSAGE_END);
+    }
     if (GamePanels_GetQuest(scene->panels, quest) >= QUEST_STAGE_DONE) {
         return;
     }
@@ -2318,8 +2329,6 @@ static void Game__FinishQuest(SceneGame *scene, QuestId quest) {
     if (quest == QUEST_ANCIENTS) {
         GamePanels_RaiseLevel(scene->panels); // Their reward is what they know
         Dialog_PlayVoice(scene->dialog, "ESOUND_ANCIENT_ACT5_REWARD_SPIEL");
-    } else if (quest == QUEST_BAAL) {
-        scene->passages |= 1U << PASSAGE_END;
     }
     Game__UpdateAllQuestThings(scene);
 }
@@ -2440,6 +2449,16 @@ static void Game__AdvanceCain(SceneGame *scene, CainQuest stage) {
     }
 }
 
+// Whoever helped tells everybody in the company about the last cage. Those who come later only see open ones.
+static void Game__CheckCages(SceneGame *scene) {
+    const unsigned cages = ((1U << CAGE_COUNT) - 1) << PASSAGE_CAGE;
+    if (scene->rescuer && (scene->passages & cages) == cages) {
+        scene->rescuer = false;
+        Game__FinishQuest(scene, QUEST_RESCUE);
+        Game__TellProgress(scene, PROGRESS_QUEST, QUEST_RESCUE);
+    }
+}
+
 static void Game__ReadProgress(SceneGame *scene, Message *content) {
     const int progress = Message_ReadU8(content);
     const int stage    = Message_ReadU8(content);
@@ -2453,6 +2472,7 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
     } else if (progress == PROGRESS_PASSAGE && stage < PASSAGE_COUNT) {
         scene->passages |= 1U << stage;
         Game__PlacePassage(scene, (Passage)stage);
+        Game__CheckCages(scene);
     } else if (progress == PROGRESS_STAFF && stage > 0 && stage < STAFF_QUEST_COUNT) {
         Game__AddStaffParts(scene, stage & ~(int)STAFF_QUEST_READ);
     } else if (progress == PROGRESS_KHALIM && stage > 0 && stage < KHALIM_QUEST_COUNT) {
@@ -2475,6 +2495,16 @@ static void Game__ReadProgress(SceneGame *scene, Message *content) {
     }
 }
 
+static bool Game__IsSomebodyNear(const SceneGame *scene, int area, PathPoint place, double range) {
+    bool result = scene->area == area && hypot(place.x - scene->walker.x, place.y - scene->walker.y) <= range;
+    for (int i = 0; current_network != NULL && i < SESSION_MAX_PLAYERS; i++) {
+        const SessionPlayer *player  = Session_GetPlayer(Network_GetSession(current_network), i);
+        result                      |= player->present && player->placed && player->pose.area == area &&
+                  hypot(place.x - player->pose.x, place.y - player->pose.y) <= range;
+    }
+    return result;
+}
+
 // Baal sends one wave after the other, and leaves after the last one
 static void Game__CallServants(SceneGame *scene) {
     const Area *area = &scene->areas[LEVEL_ID_THRONE];
@@ -2487,9 +2517,7 @@ static void Game__CallServants(SceneGame *scene) {
             continue;
         }
         if (wave->count > 0 && Monsters_IsAsleep(area->monsters, wave->first) && !Monsters_IsRemote(area->monsters)) {
-            const PathPoint throne = LevelMap_GetGoal(area->map);
-            const double    away   = hypot(throne.x - scene->walker.x, throne.y - scene->walker.y);
-            if (i == 0 && (scene->area != LEVEL_ID_THRONE || away > THRONE_SIGHT)) {
+            if (i == 0 && !Game__IsSomebodyNear(scene, LEVEL_ID_THRONE, LevelMap_GetGoal(area->map), THRONE_SIGHT)) {
                 return;
             }
             for (int k = 0; k < wave->count; k++) {
@@ -2506,6 +2534,16 @@ static void Game__CallServants(SceneGame *scene) {
     Game__PlacePassage(scene, PASSAGE_WORLDSTONE);
     Game__TellProgress(scene, PROGRESS_PASSAGE, PASSAGE_WORLDSTONE);
     GamePanels_ShowMessage(scene->panels, "Baal leaves for the Worldstone. His portal is still open");
+}
+
+// Those who woke up count as bosses from then on
+static void Game__CountSleepers(Area *area) {
+    for (int i = area->boss_count; area->monsters != NULL && i < area->sleeper_count; i++) {
+        if (Monsters_IsAsleep(area->monsters, area->sleepers[i])) {
+            return;
+        }
+        Game__AddBoss(area, area->sleepers[i]);
+    }
 }
 
 static void Game__UpdateQuest(SceneGame *scene) {
@@ -2540,19 +2578,13 @@ static void Game__UpdateQuest(SceneGame *scene) {
         }
     }
     Game__CallServants(scene);
-    const unsigned cages = ((1U << CAGE_COUNT) - 1) << PASSAGE_CAGE;
-    if ((scene->passages & cages) == cages) {
-        Game__FinishQuest(scene, QUEST_RESCUE);
-    }
     // They may also be killed by heroes who do not have the quest, by allies or poison, and after the hero has left
     for (int i = 0; i < AREA_COUNT; i++) {
         Area *area = &scene->areas[i];
         for (int k = 0; area->monsters != NULL && area->awake && k < area->sleeper_count; k++) {
             Monsters_Show(area->monsters, area->sleepers[k]); // Whoever controlled them may have left before
-            if (area->boss_count == k && !Monsters_IsAsleep(area->monsters, area->sleepers[k])) {
-                Game__AddBoss(area, area->sleepers[k]); // Counts from now on
-            }
         }
+        Game__CountSleepers(area);
         if (area->monsters == NULL || area->boss_dead || Regions_Find(i)->quest == 0 || !Game__AreBossesDead(area) ||
             area->boss_count < area->sleeper_count) {
             continue;
@@ -2882,9 +2914,11 @@ static bool Game__UseThing(SceneGame *scene, int index) {
         const int passage = PASSAGE_CAGE + number;
         if ((scene->passages & (1U << passage)) == 0) {
             GamePanels_ShowMessage(scene->panels, "The soldiers are free and run back to Harrogath");
+            scene->rescuer   = true;
             scene->passages |= 1U << passage;
             Game__PlacePassage(scene, (Passage)passage);
             Game__TellProgress(scene, PROGRESS_PASSAGE, passage);
+            Game__CheckCages(scene);
         }
         return false;
     }
@@ -2967,6 +3001,9 @@ static void Game__UpdateVisit(SceneGame *scene) {
         } else {
             scene->trader = NOBODY;
         }
+    }
+    if (scene->visited != NOBODY && Population_GetName(scene->population, scene->visited) == NULL) {
+        scene->visited = NOBODY; // Somebody left, or another hero was faster
     }
     if (scene->visited == NOBODY) {
         return;
@@ -4354,8 +4391,9 @@ static void Game__ReadMonsters(SceneGame *scene, SessionEvent *event) {
     }
     // Whoever was in the company at that time knows about it already, and for others it does not count
     if (old && monsters != NULL) {
-        Area *area       = &scene->areas[event->target];
-        area->boss_dead |= Game__AreBossesDead(area);
+        Area *area = &scene->areas[event->target];
+        Game__CountSleepers(area);
+        area->boss_dead |= Game__AreBossesDead(area) && area->boss_count >= area->sleeper_count;
     }
 }
 
