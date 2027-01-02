@@ -178,7 +178,7 @@ void *SelectHero_Create(void) {
     result->status_label  = SelectHero__CreateLabel(FONTS_FONT16);
 
     result->exit_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->ok_button   = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 630, 537);
+    result->ok_button   = Button_Create(BUTTON_STYLE_MEDIUM, "OK", 639, 537);
     Button_SetEnabled(result->ok_button, false);
     return result;
 }

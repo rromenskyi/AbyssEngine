@@ -84,9 +84,9 @@ void *Multiplayer_Create(void) {
     result->status          = Multiplayer__CreateLabel(FONTS_FONT16, "");
     Label_SetColor(result->status, 0xFF, 0x80, 0x60, 0xFF);
     result->host_button = Button_Create(BUTTON_STYLE_WIDE, "NEW GAME", LEFT_X, HOST_Y);
-    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 430, ADDRESS_Y + 20);
-    result->back_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->address     = TextBox_Create(250, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
+    result->join_button = Button_Create(BUTTON_STYLE_MEDIUM, "JOIN", 426, ADDRESS_Y + 20);
+    result->back_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 336, 537);
+    result->address     = TextBox_Create(246, ADDRESS_Y + 25, SOCKET_ADDRESS_LENGTH - 1, Multiplayer__FilterAddress);
     result->search      = NetworkSearch_Create(NETWORK_PORT);
     return result;
 }

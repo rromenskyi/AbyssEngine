@@ -37,6 +37,7 @@ typedef struct SceneDevices {
     TextBox *text_box;
     Button  *connect_button;
     Button  *back_button;
+    Button  *lonely_back_button; // In the middle, as long as there is no other one beside it
     Button  *forget_button;
     Button  *restore_buttons[DELETED_ROWS];
     uint64_t deleted_ids[DELETED_ROWS];
@@ -122,11 +123,12 @@ void *Devices_Create(void) {
         Label_SetColor(result->devices[i], 0xD8, 0xC4, 0x80, 0xFF);
     }
     Label_SetColor(result->news, 0xFF, 0xC0, 0x60, 0xFF);
-    result->connect_button = Button_Create(BUTTON_STYLE_MEDIUM, "CONNECT", 430, ENTER_Y + 20);
-    result->back_button    = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 33, 537);
-    result->more_button    = Button_Create(BUTTON_STYLE_SMALL, "MORE", 553, DELETED_Y + 18);
-    result->forget_button  = Button_Create(BUTTON_STYLE_MEDIUM, "LEAVE", 630, 537);
-    result->text_box       = TextBox_Create(250, ENTER_Y + 25, SYNC_CODE_LENGTH, Devices__FilterCode);
+    result->connect_button     = Button_Create(BUTTON_STYLE_MEDIUM, "CONNECT", 426, ENTER_Y + 20);
+    result->back_button        = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 120, 537);
+    result->more_button        = Button_Create(BUTTON_STYLE_SMALL, "MORE", 553, DELETED_Y + 18);
+    result->lonely_back_button = Button_Create(BUTTON_STYLE_MEDIUM, "EXIT", 336, 537);
+    result->forget_button      = Button_Create(BUTTON_STYLE_MEDIUM, "LEAVE", 552, 537);
+    result->text_box           = TextBox_Create(246, ENTER_Y + 25, SYNC_CODE_LENGTH, Devices__FilterCode);
     Devices__ListDeleted(result);
     return result;
 }
@@ -153,7 +155,7 @@ void Devices_Render(void *scene_ref) {
     if (scene->has_more) {
         Button_Draw(scene->more_button);
     }
-    Button_Draw(scene->back_button);
+    Button_Draw(HeroSync_IsPaired() ? scene->back_button : scene->lonely_back_button);
     if (HeroSync_IsPaired()) {
         Button_Draw(scene->forget_button);
     }
@@ -211,7 +213,7 @@ void Devices_Update(void *scene_ref, uint64_t delta) {
         Devices__ListDeleted(scene);
     }
     Devices__UpdateTexts(scene);
-    if (Button_Update(scene->back_button) || escape_hit) {
+    if (Button_Update(HeroSync_IsPaired() ? scene->back_button : scene->lonely_back_button) || escape_hit) {
         Scene_Set(SCENE_REF(HeroList));
     }
 }
@@ -223,6 +225,7 @@ void Devices_Free(void **scene_ref) {
     TextBox_Destroy(&scene->text_box);
     Button_Destroy(&scene->connect_button);
     Button_Destroy(&scene->back_button);
+    Button_Destroy(&scene->lonely_back_button);
     Button_Destroy(&scene->forget_button);
     Button_Destroy(&scene->more_button);
     Label_Destroy(&scene->title);
