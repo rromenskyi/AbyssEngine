@@ -135,6 +135,10 @@ enum PortalEnd { PORTAL_IN_TOWN, PORTAL_OUTSIDE, PORTAL_END_COUNT };
 #define PORTAL_SPACE      5    // Subtiles between the portals of two players in the town
 #define NEIGHBOR_SIGHT    26   // Tiles to the edge from where one can look behind it
 #define NEIGHBOR_INTERVAL 300  // Milliseconds
+#define TITLE_TIME        3200 // Milliseconds that the name of a new level stays in the middle
+#define TITLE_RISE        400
+#define TITLE_FADE        1000
+#define TITLE_Y           150  // Above the head of the hero
 #define COMPLAINT_PAUSE   4000 // Milliseconds, whoever holds the button does not want to hear it all the time
 #define PORTAL_INTERVAL   2000 // Milliseconds, for those who came later
 
@@ -235,6 +239,8 @@ typedef struct SceneGame {
     Dialog      *dialog;
     unsigned     gossip[PERSON_COUNT]; // How often they were asked
     Label       *level_label;
+    Label       *title_label; // The same name, large for a moment
+    uint64_t     title_time;  // Milliseconds left
     Label       *help_label;
     Label       *waiting_label; // For the host
     Button      *alone_button;
@@ -356,6 +362,8 @@ static void Game__UpdateLevel(SceneGame *scene) {
     }
     scene->level = level;
     Label_SetText(scene->level_label, LevelMap_GetName(scene->map, level));
+    Label_SetText(scene->title_label, LevelMap_GetName(scene->map, level));
+    scene->title_time = TITLE_TIME;
     GamePanels_SetInTown(scene->panels, Game__IsInTown(scene));
     GamePanels_SetAct(scene->panels, LevelMap_GetAct(scene->map));
     const LevelInfo *info = World_Find(scene->world, level);
@@ -769,6 +777,8 @@ void *Game_Create(void) {
 
     result->level_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     Label_SetAlignment(result->level_label, LABEL_ALIGN_END, LABEL_ALIGN_BEGIN);
+    result->title_label = Label_Create(FONTS_FONT42, PALETTE_UNITS);
+    Label_SetAlignment(result->title_label, LABEL_ALIGN_CENTER, LABEL_ALIGN_CENTER);
     result->help_label    = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     result->waiting_label = Label_Create(FONTS_FONT16, PALETTE_UNITS);
     result->alone_button  = Button_Create(BUTTON_STYLE_WIDE, "GO ON ALONE", (VIEW_WIDTH / 2) - 136, 280);
@@ -861,6 +871,20 @@ static int Game__CompareDepth(const void *left, const void *right) {
     const MapObject *b          = right;
     const double     difference = (a->x + a->y) - (b->x + b->y);
     return (difference > 0) - (difference < 0);
+}
+
+static void Game__DrawTitle(const SceneGame *scene) {
+    if (scene->title_time == 0) {
+        return;
+    }
+    const uint64_t shown = TITLE_TIME - scene->title_time;
+    const uint64_t rise  = SDL_min(shown * 0xFF / TITLE_RISE, 0xFF);
+    const uint64_t fade  = SDL_min(scene->title_time * 0xFF / TITLE_FADE, 0xFF);
+    const uint8_t  alpha = (uint8_t)SDL_min(rise, fade);
+    Label_SetColor(scene->title_label, 0, 0, 0, alpha); // A shadow, for bright ground
+    Label_Draw(scene->title_label, (VIEW_WIDTH / 2) + 2, TITLE_Y + 2);
+    Label_SetColor(scene->title_label, 0xFF, 0x28, 0x20, alpha);
+    Label_Draw(scene->title_label, VIEW_WIDTH / 2, TITLE_Y);
 }
 
 // Shows the name and the life of the monster below the mouse, or of the one the hero fights with
@@ -1236,6 +1260,7 @@ void Game_Render(void *scene_ref) {
         Game__DrawMap(scene);
     }
     Label_Draw(scene->level_label, VIEW_WIDTH + Screen_GetMargin() - 10, 10);
+    Game__DrawTitle(scene);
     if (scene->chat != NULL) {
         ChatPanel_Draw(scene->chat);
     }
@@ -4303,6 +4328,7 @@ void Game_Update(void *scene_ref, uint64_t delta) {
     Game__UpdateFlies(scene);
     Game__UpdateDawn(scene, step);
     scene->complaint_time -= SDL_min(scene->complaint_time, step);
+    scene->title_time     -= SDL_min(scene->title_time, step);
     Game__Complain(scene, GamePanels_TakeComplaint(scene->panels));
     Loot_Update(scene->loot, step);
 
@@ -4411,6 +4437,7 @@ void Game_Free(void **scene_ref) {
     }
     World_Destroy(&scene->world);
     Label_Destroy(&scene->level_label);
+    Label_Destroy(&scene->title_label);
     Label_Destroy(&scene->help_label);
     Label_Destroy(&scene->waiting_label);
     Button_Destroy(&scene->alone_button);
