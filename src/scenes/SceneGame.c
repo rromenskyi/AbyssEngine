@@ -437,7 +437,14 @@ static PathPoint Game__FindPortalPlace(const LevelMap *map, PathPoint center) {
 }
 
 // Portals that quests open. They are there for everybody in the company, also for those who have not got that far.
-typedef enum Passage { PASSAGE_TRISTRAM, PASSAGE_CANYON, PASSAGE_DURIEL, PASSAGE_HELL, PASSAGE_COUNT } Passage;
+typedef enum Passage {
+    PASSAGE_TRISTRAM,
+    PASSAGE_CANYON,
+    PASSAGE_DURIEL,
+    PASSAGE_HELL,
+    PASSAGE_DURANCE,
+    PASSAGE_COUNT
+} Passage;
 
 static int Game__GetPassageArea(Passage passage) {
     switch (passage) {
@@ -447,6 +454,8 @@ static int Game__GetPassageArea(Passage passage) {
         return LEVEL_ID_ARCANE;
     case PASSAGE_HELL:
         return LEVEL_ID_MEPHISTO;
+    case PASSAGE_DURANCE:
+        return LEVEL_ID_TRAVINCAL;
     default:
         return Quests_GetTrueTomb(Game__GetSeed());
     }
@@ -463,6 +472,9 @@ static bool Game__IsPassageOpen(const SceneGame *scene, Passage passage) {
         break;
     case PASSAGE_HELL:
         own |= GamePanels_GetQuest(scene->panels, QUEST_GUARDIAN) >= QUEST_STAGE_DONE;
+        break;
+    case PASSAGE_DURANCE:
+        own |= (GamePanels_GetQuest(scene->panels, QUEST_KHALIM) & KHALIM_QUEST_SMASHED) != 0;
         break;
     default:
         own |= (GamePanels_GetQuest(scene->panels, QUEST_STAFF) & STAFF_QUEST_PLACED) != 0;
@@ -490,6 +502,13 @@ static void Game__PlacePassage(SceneGame *scene, Passage passage) {
     if (passage == PASSAGE_TRISTRAM) {
         const PathPoint goal = LevelMap_GetGoal(area->map);
         Game__AddPortal(area, (PathPoint){goal.x + 2, goal.y + 2}, LEVEL_ID_TRISTRAM, PALETTE_ACT_1);
+        return;
+    }
+    if (passage == PASSAGE_DURANCE) { // It is there all the time, only the orb has to be gone
+        const int orb = Population_FindUse(area->population, THING_USE_ORB);
+        if (orb != NOBODY) {
+            Population_Activate(area->population, orb);
+        }
         return;
     }
     if (passage == PASSAGE_HELL) {
@@ -1732,12 +1751,13 @@ static bool Game__GiveHireling(SceneGame *scene) {
 static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
     const int old = GamePanels_GetQuest(scene->panels, (QuestId)quest);
     if (quest == QUEST_CAIN) {
+        // The reward comes first, because the quest is saved at once
+        if (old == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
+            Game__GiveRing(scene);
+        }
         GamePanels_SetQuest(scene->panels, QUEST_CAIN, Conversation_AdvanceCain(person, (CainQuest)old));
         if (old == CAIN_QUEST_SCROLL && person == PERSON_AKARA) {
             Game__TellProgress(scene, PROGRESS_CAIN, CAIN_QUEST_KEY); // She only needs to read it once
-        }
-        if (old == CAIN_QUEST_RESCUED && person == PERSON_AKARA) {
-            Game__GiveRing(scene);
         }
         return;
     }
@@ -1757,10 +1777,10 @@ static void Game__AdvanceQuest(SceneGame *scene, int quest, Person person) {
     if (quest == QUEST_RAVEN && old != stage && stage == QUEST_STAGE_REWARDED && !Game__GiveHireling(scene)) {
         return;
     }
-    GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
     if (quest == QUEST_GIDBINN && old != stage && stage == QUEST_STAGE_REWARDED) {
         Game__GiveRing(scene);
     }
+    GamePanels_SetQuest(scene->panels, (QuestId)quest, stage);
 }
 
 static void Game__UpdateDialog(SceneGame *scene, uint64_t delta) {
@@ -2630,7 +2650,7 @@ static void Game__UpdateWarp(SceneGame *scene) {
         return;
     }
     if (other == LEVEL_ID_DURANCE && scene->area == LEVEL_ID_TRAVINCAL &&
-        (GamePanels_GetQuest(scene->panels, QUEST_KHALIM) & KHALIM_QUEST_SMASHED) == 0) {
+        !Game__IsPassageOpen(scene, PASSAGE_DURANCE)) {
         GamePanels_Refuse(scene->panels, COMPLAINT_IMPOSSIBLE, "The power of an orb closes the stairs");
         return;
     }
@@ -2640,7 +2660,9 @@ static void Game__UpdateWarp(SceneGame *scene) {
     }
     // Come out where the way back begins
     const LevelMap *map  = scene->areas[other].map;
-    const int       back = LevelMap_FindWarp(map, scene->area);
+    const int       way  = World_FindWayBack(scene->world, scene->area, LevelMap_GetWarpWay(scene->map, wanted));
+    const int       same = LevelMap_FindWarpOfWay(map, way); // Several stairs may lead to the same level
+    const int       back = same == NO_WARP ? LevelMap_FindWarp(map, scene->area) : same;
     Game__EnterArea(scene, other,
                     Game__FindArrival(map, back == NO_WARP ? LevelMap_GetStart(map) : LevelMap_GetWarp(map, back)));
 }

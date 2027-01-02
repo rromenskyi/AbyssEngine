@@ -63,6 +63,8 @@ enum Orientation {
     ORIENTATION_FLOOR             = 0,
     ORIENTATION_CORNER_LEFT       = 3,
     ORIENTATION_CORNER_RIGHT      = 4,
+    ORIENTATION_LEFT_DOOR         = 8,
+    ORIENTATION_RIGHT_DOOR        = 9,
     ORIENTATION_SPECIAL_1         = 10,
     ORIENTATION_SPECIAL_2         = 11,
     ORIENTATION_STANDING          = 12, // Trees, pillars and the like
@@ -1141,11 +1143,33 @@ static void LevelMap__FindHouse(LevelMap *map, int first, int number) {
     free(open);
 }
 
+static bool LevelMap__HasDoor(const MapCell *cell) {
+    for (int i = 0; i < MAX_LAYERS; i++) {
+        const MapTile *wall = cell->walls[i];
+        if (wall != NULL &&
+            (wall->tile->orientation == ORIENTATION_RIGHT_DOOR || wall->tile->orientation == ORIENTATION_LEFT_DOOR)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void LevelMap__FindHouses(LevelMap *map) {
     static int numbers; // Maps that can be seen together have different ones
     for (int i = 0; i < map->width * map->height; i++) {
         if (map->cells[i].house == 0 && LevelMap__HasRoof(&map->cells[i])) {
             LevelMap__FindHouse(map, i, ++numbers);
+        }
+    }
+    // Whoever stands in the door can look inside. Doors are at the edge of the roof or right beside it.
+    for (int i = 0; i < map->width * map->height; i++) {
+        for (int k = 0; k < 9 && map->cells[i].house == 0 && LevelMap__HasDoor(&map->cells[i]); k++) {
+            const int x = (i % map->width) + (k % 3) - 1;
+            const int y = (i / map->width) + (k / 3) - 1;
+            if (x >= 0 && y >= 0 && x < map->width && y < map->height &&
+                LevelMap__HasRoof(&map->cells[(y * map->width) + x])) {
+                map->cells[i].house = map->cells[(y * map->width) + x].house;
+            }
         }
     }
 }
@@ -1250,6 +1274,17 @@ SDL_Rect LevelMap_GetWarpBounds(const LevelMap *map, int warp) {
     result.x += (int)floor(x);
     result.y += (int)floor(y);
     return result;
+}
+
+int LevelMap_GetWarpWay(const LevelMap *map, int warp) { return (int)(map->warps[warp].way - map->ways); }
+
+int LevelMap_FindWarpOfWay(const LevelMap *map, int way) {
+    for (int i = 0; i < map->warp_count; i++) {
+        if (LevelMap_GetWarpWay(map, i) == way) {
+            return i;
+        }
+    }
+    return NO_WARP;
 }
 
 int LevelMap_FindWarp(const LevelMap *map, int level_id) {

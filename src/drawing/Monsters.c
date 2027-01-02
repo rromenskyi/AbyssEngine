@@ -25,7 +25,7 @@
 #define FRIGHT_TIME     3000
 #define EFFECT_RADIUS   0.5 // Subtiles, so that only one feels it
 #define REMOTE_RADIUS   2
-#define MAX_KINDS       12
+#define MAX_KINDS       20
 #define MAX_MONSTERS    ((MAX_GROUPS + 1) * MAX_GROUP_SIZE)
 #define MAX_ORDERS      512
 #define MAX_GUESTS      (7 * MONSTERS_MAX_ALLIES) // Of all other players
