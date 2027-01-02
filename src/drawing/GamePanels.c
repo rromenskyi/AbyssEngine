@@ -349,6 +349,8 @@ struct GamePanels {
     GameSound        thanks_sound; // The hireling likes what it gets
     GameSound        refusal_sound;
     GameSound        coin_sound; // Gold changes hands
+    GameSound        level_sound;
+    GameSound        hireling_sound;
     GameSound        repair_sound;
     GameSound        drink_sound;
     GameSound        scroll_sound;
@@ -852,14 +854,16 @@ GamePanels *GamePanels_Create(const HeroSave *hero, const char *palette_name) {
         Skills_Load(&result->skills, table, hero);
         result->skill_table = table;
         GamePanels__LoadMagic(result);
-        result->socket_sprite = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
-        DataTable *sounds     = GameSound_LoadTable();
-        result->coin_sound    = GameSound_Find(sounds, "ESOUND_ITEM_GOLD");
-        result->drink_sound   = GameSound_Find(sounds, "ESOUND_ITEM_POTION_DRINK");
-        result->scroll_sound  = GameSound_Find(sounds, "ESOUND_ITEM_SCROLL");
-        result->repair_sound  = GameSound_Find(sounds, "ESOUND_CURSOR_REPAIR_ITEM");
-        result->thanks_sound  = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_WILL_USE_THAT");
-        result->refusal_sound = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_CANT_USE_THAT_YET");
+        result->socket_sprite  = GamePanels__CreateSprite(PANEL_SOCKET, palette_name);
+        DataTable *sounds      = GameSound_LoadTable();
+        result->coin_sound     = GameSound_Find(sounds, "ESOUND_ITEM_GOLD");
+        result->level_sound    = GameSound_Find(sounds, "ESOUND_CURSOR_LEVEL_UP");
+        result->hireling_sound = GameSound_Find(sounds, "ESOUND_CURSOR_LEVEL_UP_HIRELING");
+        result->drink_sound    = GameSound_Find(sounds, "ESOUND_ITEM_POTION_DRINK");
+        result->scroll_sound   = GameSound_Find(sounds, "ESOUND_ITEM_SCROLL");
+        result->repair_sound   = GameSound_Find(sounds, "ESOUND_CURSOR_REPAIR_ITEM");
+        result->thanks_sound   = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_WILL_USE_THAT");
+        result->refusal_sound  = GameSound_Find(sounds, "ESOUND_HIREABLE_FEMALE_I_CANT_USE_THAT_YET");
         DataTable_Destroy(&sounds);
         result->hireling_sprite = GamePanels__CreateSprite(PANEL_HIRELING, palette_name);
         GamePanels__UpdatePortrait(result);
@@ -1382,9 +1386,13 @@ bool GamePanels_TeachHireling(GamePanels *panels, int experience, int monster_le
         return false;
     }
     panels->changed = true;
-    return Hirelings_AddExperience(panels->hireling_table, hireling,
-                                   Combat_ScaleExperience(experience, hireling->level, monster_level),
-                                   panels->hero.level);
+    if (!Hirelings_AddExperience(panels->hireling_table, hireling,
+                                 Combat_ScaleExperience(experience, hireling->level, monster_level),
+                                 panels->hero.level)) {
+        return false;
+    }
+    GameSound_Play(&panels->hireling_sound);
+    return true;
 }
 
 void GamePanels_SetHirelingLife(GamePanels *panels, double part) { panels->hireling_life = part; }
@@ -1806,6 +1814,7 @@ void GamePanels_AddExperience(GamePanels *panels, int experience, int monster_le
             SDL_min(hero->attribute_points + ((hero->level - old) * HERO_LEVEL_POINTS), HERO_ATTRIBUTE_MAX);
         snprintf(text, sizeof(text), "Welcome to level %d!", hero->level);
         GamePanels__ShowMessage(panels, text);
+        GameSound_Play(&panels->level_sound);
         GamePanels__Save(panels);
     }
 }
